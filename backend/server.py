@@ -8089,6 +8089,8 @@ async def list_tasks_paginated(
     project_code: Optional[str] = None,
     assigned_to: Optional[str] = None,
     assigned_by: Optional[str] = None,
+    due_from: Optional[str] = None,
+    due_to: Optional[str] = None,
     sort_by: Optional[str] = "created_at",
     sort_dir: Optional[str] = "desc"
 ):
@@ -8196,6 +8198,21 @@ async def list_tasks_paginated(
         })
         
     total_all = await db.tasks.count_documents(base_query)
+
+    # Due-date range filter (due_date stored as YYYY-MM-DD or ISO datetime string)
+    if due_from or due_to:
+        date_q: dict = {}
+        if due_from:
+            date_q["$gte"] = due_from[:10]
+        if due_to:
+            try:
+                end_dt = datetime.strptime(due_to[:10], "%Y-%m-%d") + timedelta(days=1)
+                date_q["$lt"] = end_dt.strftime("%Y-%m-%d")
+            except Exception:
+                date_q["$lte"] = due_to[:10] + "T23:59:59"
+        base_query["$and"] = base_query.get("$and", [])
+        base_query["$and"].append({"due_date": date_q})
+
     pending_query = base_query.copy()
     pending_query["status"] = {"$in": ["pending", None, ""]}
     total_pending = await db.tasks.count_documents(pending_query)

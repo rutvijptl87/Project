@@ -277,6 +277,7 @@ const EngineeringTasksPage = () => {
   const [projectFilter, setProjectFilter] = useState('');
   const [assignedToFilter, setAssignedToFilter] = useState('');
   const [assignedByFilter, setAssignedByFilter] = useState('');
+  const [dueWeekFilter, setDueWeekFilter] = useState(false);
   const [filterOptions, setFilterOptions] = useState({ project_numbers: [], assigned_to: [], assigned_by: [], statuses: [] });
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const filterDropdownRef = useRef(null);
@@ -317,6 +318,16 @@ const EngineeringTasksPage = () => {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      // Compute current calendar week (Mon–Sun) when the "Due This Week" pill is on
+      let dueFrom, dueTo;
+      if (dueWeekFilter) {
+        const today = new Date();
+        const dow = (today.getDay() + 6) % 7; // 0 = Monday
+        const monday = new Date(today); monday.setDate(today.getDate() - dow);
+        const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+        const toISO = (d) => d.toISOString().slice(0, 10);
+        dueFrom = toISO(monday); dueTo = toISO(sunday);
+      }
       const calls = [
         api.get('/tasks/paginated', {
           params: {
@@ -328,6 +339,8 @@ const EngineeringTasksPage = () => {
             project_code: projectFilter || undefined,
             assigned_to: assignedToFilter || undefined,
             assigned_by: assignedByFilter || undefined,
+            due_from: dueFrom,
+            due_to: dueTo,
             sort_by: sortBy,
             sort_dir: sortDir
           }
@@ -349,7 +362,7 @@ const EngineeringTasksPage = () => {
       if (filterOptRes?.data) setFilterOptions(filterOptRes.data);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, debouncedSearch, statusFilters, projectFilter, assignedToFilter, assignedByFilter, sortBy, sortDir]);
+  }, [page, debouncedSearch, statusFilters, projectFilter, assignedToFilter, assignedByFilter, dueWeekFilter, sortBy, sortDir]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -395,13 +408,14 @@ const EngineeringTasksPage = () => {
     { value: 'cancelled', label: 'Cancelled' }
   ], []);
 
-  const hasActiveFilters = Boolean(projectFilter || assignedToFilter || assignedByFilter || statusFilters.length > 0);
+  const hasActiveFilters = Boolean(projectFilter || assignedToFilter || assignedByFilter || statusFilters.length > 0 || dueWeekFilter);
 
   const clearAllFilters = () => {
     setProjectFilter('');
     setAssignedToFilter('');
     setAssignedByFilter('');
     setStatusFilters([]);
+    setDueWeekFilter(false);
     setPage(1);
   };
 
@@ -568,6 +582,22 @@ const EngineeringTasksPage = () => {
                 <span>{totalCancelled} CANCELLED</span>
                 {statusFilters.includes('cancelled') && <span className="w-1.5 h-1.5 rounded-full bg-gray-600 animate-pulse" />}
               </button>
+
+              <button
+                type="button"
+                onClick={() => { setDueWeekFilter(prev => !prev); setPage(1); }}
+                className={`badge cursor-pointer select-none transition-all duration-150 px-3 py-1 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-xs hover:shadow ${
+                  dueWeekFilter
+                    ? 'ring-2 ring-blue-500 scale-105 shadow-md font-extrabold'
+                    : 'hover:brightness-95 opacity-85 hover:opacity-100'
+                }`}
+                style={{ background: '#EFF6FF', color: '#1D4ED8', borderColor: '#60A5FA' }}
+                title="Show tasks due within the current week (Mon–Sun)"
+                data-testid="filter-due-this-week"
+              >
+                <span>DUE THIS WEEK</span>
+                {dueWeekFilter && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />}
+              </button>
             </div>
           </div>
         </div>
@@ -624,6 +654,12 @@ const EngineeringTasksPage = () => {
       {hasActiveFilters && (
         <div className="flex items-center flex-wrap gap-2 mb-4 p-2.5 bg-gray-50/80 border border-gray-200 rounded-lg text-xs">
           <span className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Active Filters:</span>
+          {dueWeekFilter && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-medium" data-testid="active-filter-due-week">
+              Due: <span className="font-bold">This Week (Mon–Sun)</span>
+              <button type="button" onClick={() => { setDueWeekFilter(false); setPage(1); }} className="hover:text-red-600 ml-0.5"><X size={12} /></button>
+            </span>
+          )}
           {projectFilter && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
               Project: <span className="font-bold">{projectFilter}</span>
