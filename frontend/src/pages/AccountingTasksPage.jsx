@@ -117,7 +117,12 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
   const combinedOptions = [
     ...projectList.map(p => ({
       value: `proj_${p.id}`,
-      label: p.job_no ? `(Project) ${p.name} (Job: ${p.job_no})` : (p.project_code ? `(Project) ${p.name} (${p.project_code})` : `(Project) ${p.name}`)
+      label: [
+        p.job_no ? `(Project) ${p.name} (Job: ${p.job_no})` : (p.project_code ? `(Project) ${p.name} (${p.project_code})` : `(Project) ${p.name}`),
+        p.client_name,
+        p.architect_name,
+        p.site_location,
+      ].filter(Boolean).join(' — ')
     })),
     ...auditList.map(a => ({
       value: `audit_${a.id}`,

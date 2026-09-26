@@ -161,7 +161,12 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
           <SearchableSelect
             options={projectList.map(p => ({
               value: p.id,
-              label: p.job_no ? `${p.name} (Job: ${p.job_no})` : (p.project_code ? `${p.name} (${p.project_code})` : p.name)
+              label: [
+                p.job_no ? `${p.name} (Job: ${p.job_no})` : (p.project_code ? `${p.name} (${p.project_code})` : p.name),
+                p.client_name,
+                p.architect_name,
+                p.site_location,
+              ].filter(Boolean).join(' — ')
             }))}
             value={form.project_id}
             onChange={(val) => handleProjectChange(val)}
