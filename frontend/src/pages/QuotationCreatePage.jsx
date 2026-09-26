@@ -26,6 +26,7 @@ import { downloadFile } from '../lib/download';
 import { useAuth } from '../lib/auth';
 import { ArrowLeft, Save, Plus, Trash2, Settings, Edit3, Paperclip, Tag, Share2, UserPlus, Heart, MessageSquare, MoreHorizontal, Printer, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Copy, FileText, X , ArrowUpDown} from 'lucide-react';
 import { toast } from 'react-toastify';
+import Swal from 'sweetalert2';
 import { formatINR } from '../lib/format';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -561,7 +562,6 @@ const QuotationCreatePage = () => {
       toast.error('Failed to delete');
     } finally {
       setSaving(false);
-      setShowDeleteConfirm(false);
     }
   };
 

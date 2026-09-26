@@ -500,3 +500,8 @@ User asked for two follow-ups on the account role:
 - **Issue**: In "New Engineering Task" (and Accounting Task) modal, the Project dropdown only matched project name/Job No — typing client name, architect name, or site location returned nothing.
 - **Fix**: Option labels now include `name (Job/Code) — client_name — architect_name — site_location` (react-select filters on label). Applied to `EngineeringTasksPage.jsx` and `AccountingTasksPage.jsx`.
 - **Verified by testing agent**: 7/7 checks passed (client/architect/site/job-no searches, selection + site autofill, accounting modal parity). Report: `/app/test_reports/iteration_2.json`.
+
+## 2026-02-26 (contd) — Feature: "Due This Week" quick filter on Engineering Tasks
+- **Backend**: `GET /api/tasks/paginated` now accepts `due_from` / `due_to` (inclusive range on `due_date`, next-day `$lt` for datetime safety).
+- **Frontend**: Blue `DUE THIS WEEK` pill (`data-testid="filter-due-this-week"`) in the Engineering Tasks status-pill row; filters to current calendar week (Mon–Sun), combines with status pills (AND), removable chip in Active Filters bar, reset by Clear Filters.
+- **Verified by testing agent**: backend 100%, frontend 100% including 390px mobile overflow check. Report: `/app/test_reports/iteration_3.json`. Seed tasks "DueFilter test - inside/outside week" left in DB for regression.
