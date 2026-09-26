@@ -30,7 +30,7 @@ async def main():
         inv_date = inv.get("invoice_date", "")
         try:
             dt = datetime.strptime(inv_date, "%Y-%m-%d")
-        except:
+        except Exception:
             dt = datetime.now()
                 
         fy = _get_financial_year(dt)

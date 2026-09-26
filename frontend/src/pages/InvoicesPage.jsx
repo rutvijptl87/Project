@@ -83,8 +83,16 @@ const InvoicesPage = () => {
     try {
       let url = `/invoices/export/excel`;
       const params = new URLSearchParams();
-      if (exportDates.start) params.append('start_date', exportDates.start);
-      if (exportDates.end) params.append('end_date', exportDates.end);
+      params.append('type', 'tax');
+      if (exportDates.start) params.append('from_date', exportDates.start);
+      if (exportDates.end) params.append('to_date', exportDates.end);
+      if (debouncedSearch) params.append('q', debouncedSearch);
+      if (filterPaymentStatus) params.append('payment_status', filterPaymentStatus);
+      if (filterMonth) params.append('month', filterMonth);
+      if (filterYear) params.append('year', filterYear);
+      if (filterFromDate && !exportDates.start) params.append('from_date', filterFromDate);
+      if (filterToDate && !exportDates.end) params.append('to_date', filterToDate);
+      if (filterClientId) params.append('client_id', filterClientId);
       if (params.toString()) url += `?${params.toString()}`;
       
       await downloadFile(url, `Tax_Invoices_Export.xlsx`);
@@ -115,6 +123,15 @@ const InvoicesPage = () => {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Advanced Filters (Tax Invoices)
+  const [filterPaymentStatus, setFilterPaymentStatus] = useState('');
+  const [filterMonth, setFilterMonth] = useState('');
+  const [filterYear, setFilterYear] = useState('');
+  const [filterFromDate, setFilterFromDate] = useState('');
+  const [filterToDate, setFilterToDate] = useState('');
+  const [filterClientId, setFilterClientId] = useState('');
+  const [summary, setSummary] = useState({ count: 0, payable_total: 0, received_total: 0, balance_total: 0, paid_count: 0, partial_count: 0, pending_count: 0 });
 
   // Form Draft State (using empty strings for numbers to support backspacing)
   const initialForm = {
@@ -164,11 +181,19 @@ const InvoicesPage = () => {
       const loadInvoices = async () => {
         try {
           setLoading(true);
-          const r = await api.get('/invoices/paginated', {
-            params: { page, limit, q: debouncedSearch, type: formType }
-          });
+          const params = { page, limit, q: debouncedSearch, type: formType };
+          if (formType === 'tax') {
+            if (filterPaymentStatus) params.payment_status = filterPaymentStatus;
+            if (filterMonth) params.month = filterMonth;
+            if (filterYear) params.year = filterYear;
+            if (filterFromDate) params.from_date = filterFromDate;
+            if (filterToDate) params.to_date = filterToDate;
+            if (filterClientId) params.client_id = filterClientId;
+          }
+          const r = await api.get('/invoices/paginated', { params });
           setInvoices(r.data.data || []);
           setTotal(r.data.total || 0);
+          setSummary(r.data.summary || { count: 0, payable_total: 0, received_total: 0, balance_total: 0, paid_count: 0, partial_count: 0, pending_count: 0 });
         } catch (err) {
           console.error(err);
         } finally {
@@ -177,7 +202,7 @@ const InvoicesPage = () => {
       };
       loadInvoices();
     }
-  }, [page, debouncedSearch, formType, view, refreshKey]);
+  }, [page, debouncedSearch, formType, view, refreshKey, filterPaymentStatus, filterMonth, filterYear, filterFromDate, filterToDate, filterClientId]);
 
   useEffect(() => {
     const loadStaticData = async () => {
@@ -547,6 +572,15 @@ const InvoicesPage = () => {
                   <FileText size={16} /> Ledger
                 </button>
               )}
+              {formType === 'tax' && (
+                <a
+                  href="/monthly-statement"
+                  className="btn btn-outline"
+                  data-testid="btn-open-monthly-statement"
+                >
+                  <Calendar size={16} /> Monthly Statement
+                </a>
+              )}
               {(formType === 'tax' || formType === 'proforma') && (
                 <>
                   <input
@@ -609,6 +643,134 @@ const InvoicesPage = () => {
             />
           </div>
 
+          {/* Advanced Filter Bar — Tax Invoices only */}
+          {formType === 'tax' && (
+            <div className="card p-3 mb-4 border" style={{ borderColor: 'var(--cc-border)' }} data-testid="invoice-filter-bar">
+              <div className="flex flex-wrap gap-2 items-end">
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">Status</label>
+                  <select
+                    className="input h-9 text-xs"
+                    value={filterPaymentStatus}
+                    onChange={(e) => { setFilterPaymentStatus(e.target.value); setPage(1); }}
+                    data-testid="filter-payment-status"
+                  >
+                    <option value="">All</option>
+                    <option value="paid">Paid</option>
+                    <option value="partial">Partial</option>
+                    <option value="pending">Pending</option>
+                  </select>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">Month</label>
+                  <select
+                    className="input h-9 text-xs"
+                    value={filterMonth}
+                    onChange={(e) => { setFilterMonth(e.target.value); setPage(1); }}
+                    data-testid="filter-month"
+                  >
+                    <option value="">Any</option>
+                    {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((m, i) => (
+                      <option key={m} value={i + 1}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">Year</label>
+                  <select
+                    className="input h-9 text-xs"
+                    value={filterYear}
+                    onChange={(e) => { setFilterYear(e.target.value); setPage(1); }}
+                    data-testid="filter-year"
+                  >
+                    <option value="">Any</option>
+                    {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">From Date</label>
+                  <input
+                    type="date"
+                    className="input h-9 text-xs"
+                    value={filterFromDate}
+                    onChange={(e) => { setFilterFromDate(e.target.value); setPage(1); }}
+                    data-testid="filter-from-date"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">To Date</label>
+                  <input
+                    type="date"
+                    className="input h-9 text-xs"
+                    value={filterToDate}
+                    onChange={(e) => { setFilterToDate(e.target.value); setPage(1); }}
+                    data-testid="filter-to-date"
+                  />
+                </div>
+                <div className="flex flex-col min-w-[180px]">
+                  <label className="text-[10px] font-semibold text-gray-600 uppercase mb-1">Client</label>
+                  <select
+                    className="input h-9 text-xs"
+                    value={filterClientId}
+                    onChange={(e) => { setFilterClientId(e.target.value); setPage(1); }}
+                    data-testid="filter-client"
+                  >
+                    <option value="">All Clients</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                {(filterPaymentStatus || filterMonth || filterYear || filterFromDate || filterToDate || filterClientId) && (
+                  <button
+                    onClick={() => {
+                      setFilterPaymentStatus(''); setFilterMonth(''); setFilterYear('');
+                      setFilterFromDate(''); setFilterToDate(''); setFilterClientId(''); setPage(1);
+                    }}
+                    className="btn btn-outline btn-sm h-9 text-xs"
+                    data-testid="filter-clear"
+                  >
+                    <X size={12} /> Clear Filters
+                  </button>
+                )}
+              </div>
+
+              {/* Summary Strip */}
+              <div className="mt-3 pt-3 border-t grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs" style={{ borderColor: 'var(--cc-border)' }} data-testid="invoice-summary-strip">
+                <div className="p-2 rounded bg-gray-50">
+                  <div className="text-[10px] text-gray-500 uppercase font-semibold">Count</div>
+                  <div className="font-bold text-sm">{summary.count}</div>
+                </div>
+                <div className="p-2 rounded bg-emerald-50 border border-emerald-200">
+                  <div className="text-[10px] text-emerald-700 uppercase font-semibold">Paid</div>
+                  <div className="font-bold text-sm text-emerald-700">{summary.paid_count}</div>
+                </div>
+                <div className="p-2 rounded bg-amber-50 border border-amber-200">
+                  <div className="text-[10px] text-amber-700 uppercase font-semibold">Partial</div>
+                  <div className="font-bold text-sm text-amber-700">{summary.partial_count}</div>
+                </div>
+                <div className="p-2 rounded bg-red-50 border border-red-200">
+                  <div className="text-[10px] text-red-700 uppercase font-semibold">Pending</div>
+                  <div className="font-bold text-sm text-red-700">{summary.pending_count}</div>
+                </div>
+                <div className="p-2 rounded bg-gray-50">
+                  <div className="text-[10px] text-gray-500 uppercase font-semibold">Payable Total</div>
+                  <div className="font-mono-data font-bold text-sm">{formatINR(summary.payable_total || 0)}</div>
+                </div>
+                <div className="p-2 rounded bg-gray-50">
+                  <div className="text-[10px] text-gray-500 uppercase font-semibold">Received</div>
+                  <div className="font-mono-data font-bold text-sm text-emerald-700">{formatINR(summary.received_total || 0)}</div>
+                </div>
+                <div className="p-2 rounded bg-gray-50">
+                  <div className="text-[10px] text-gray-500 uppercase font-semibold">Balance</div>
+                  <div className="font-mono-data font-bold text-sm text-red-600">{formatINR(summary.balance_total || 0)}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* List Table */}
           <div className="card overflow-hidden">
             <div className="overflow-x-auto">
@@ -642,9 +804,42 @@ const InvoicesPage = () => {
                       const tax = base * (inv.gst_percent / 100);
                       const tdsDeduction = base * (inv.tds_percent / 100);
                       const payable = (base + tax) - tdsDeduction;
+                      const received = inv.received_amount || 0;
+                      const balance = payable - received;
+                      // Prefer server-derived payment_status; fall back to client compute
+                      let paymentStatus = inv.payment_status;
+                      if (!paymentStatus) {
+                        if (payable <= 0 || balance <= 0.5) paymentStatus = 'paid';
+                        else if (received <= 0.5) paymentStatus = 'pending';
+                        else paymentStatus = 'partial';
+                      }
+                      const statusStyles = {
+                        paid: { bg: 'rgba(16, 185, 129, 0.06)', border: '#10b981', chipBg: '#D1FAE5', chipColor: '#065F46' },
+                        partial: { bg: 'rgba(245, 158, 11, 0.06)', border: '#f59e0b', chipBg: '#FEF3C7', chipColor: '#92400E' },
+                        pending: { bg: 'rgba(239, 68, 68, 0.06)', border: '#ef4444', chipBg: '#FEE2E2', chipColor: '#991B1B' },
+                      };
+                      const st = statusStyles[paymentStatus] || statusStyles.pending;
                       return (
-                        <tr key={inv.id} data-testid={`invoice-row-${inv.invoice_no}`}>
-                          <td className="font-mono-data font-semibold text-sm">{inv.invoice_no}</td>
+                        <tr
+                          key={inv.id}
+                          data-testid={`invoice-row-${inv.invoice_no}`}
+                          data-payment-status={paymentStatus}
+                          style={ formType === 'tax' ? { backgroundColor: st.bg, boxShadow: `inset 4px 0 0 ${st.border}` } : undefined }
+                        >
+                          <td className="font-mono-data font-semibold text-sm">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span>{inv.invoice_no}</span>
+                              {formType === 'tax' && (
+                                <span
+                                  className="text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase"
+                                  style={{ background: st.chipBg, color: st.chipColor }}
+                                  data-testid={`invoice-status-chip-${inv.invoice_no}`}
+                                >
+                                  {paymentStatus}
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="font-medium">{inv.client_name}</td>
                           <td className="text-xs font-mono-data hidden sm:table-cell">{inv.invoice_date}</td>
                           {formType === 'proforma' && (
@@ -655,10 +850,10 @@ const InvoicesPage = () => {
                             {formatINR(tax)} ({inv.gst_percent}%)
                           </td>
                           <td className="num font-mono-data hidden lg:table-cell" style={{ color: 'var(--cc-text-muted)' }}>
-                            {formatINR(inv.received_amount || 0)}
+                            {formatINR(received)}
                           </td>
                           <td className="num font-mono-data hidden lg:table-cell text-red-600">
-                            {formatINR(payable - (inv.received_amount || 0))}
+                            {formatINR(balance)}
                           </td>
                           <td className="num font-mono-data font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
                             {formatINR(payable)}

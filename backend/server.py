@@ -989,6 +989,29 @@ class PaginatedInvoices(BaseModel):
     total: int
 
 
+# ---------------------- RECEIPT (Without-Bill Collection) MODELS ----------------------
+
+class ReceiptIn(BaseModel):
+    date: str  # YYYY-MM-DD
+    client_id: Optional[str] = ""
+    client_name: Optional[str] = ""
+    project_id: Optional[str] = ""
+    project_name: Optional[str] = ""
+    description: Optional[str] = ""
+    amount: float = 0.0
+    mode: Optional[str] = "cash"  # cash | bank | upi | cheque | other
+    reference: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class Receipt(ReceiptIn):
+    id: str
+    receipt_no: Optional[str] = ""
+    created_by_user_id: Optional[str] = None
+    created_by_username: Optional[str] = ""
+    created_at: str
+
+
 class QuotationItem(BaseModel):
     model_config = ConfigDict(extra="allow")
     item_code: Optional[str] = ""
@@ -8708,7 +8731,7 @@ def _get_financial_year(dt: datetime) -> str:
 async def _next_proforma_no(project_name: str = "General", invoice_date: str = "") -> str:
     try:
         dt = datetime.strptime(invoice_date, "%Y-%m-%d")
-    except:
+    except Exception:
         dt = datetime.now()
         
     fy = _get_financial_year(dt)
@@ -8739,7 +8762,7 @@ async def _next_proforma_no(project_name: str = "General", invoice_date: str = "
 async def _next_tax_invoice_no(project_name: str = "General", invoice_date: str = "") -> str:
     try:
         dt = datetime.strptime(invoice_date, "%Y-%m-%d")
-    except:
+    except Exception:
         dt = datetime.now()
         
     fy = _get_financial_year(dt)
@@ -8788,21 +8811,82 @@ async def _next_quotation_no(job_sub_type: Optional[str] = None) -> str:
     return f"STR/{type_str}/{year}/{seq:03d}"
 
 
-@api_router.get("/invoices/paginated", response_model=PaginatedInvoices)
-async def list_invoices_paginated(
-    page: int = 1, 
-    limit: int = 25, 
+# ----------------- INVOICE FILTER / STATUS HELPERS -----------------
+
+def _compute_invoice_amounts(inv: dict) -> dict:
+    """Compute base, payable, received, balance and derived payment_status for an invoice."""
+    items = inv.get("items") or []
+    if items:
+        base = sum(float(it.get("qty", 1.0) or 0) * float(it.get("rate", 0.0) or 0) for it in items)
+    else:
+        base = float(inv.get("qty", 1.0) or 0) * float(inv.get("rate", 0.0) or 0)
+    gst_percent = float(inv.get("gst_percent", 18) or 0)
+    tds_percent = float(inv.get("tds_percent", 0) or 0)
+    gst_amount = base * (gst_percent / 100)
+    tds_amount = base * (tds_percent / 100)
+    payable = round(base + gst_amount - tds_amount, 2)
+    received = float(inv.get("received_amount", 0) or 0)
+    balance = round(payable - received, 2)
+    if payable <= 0:
+        status = "paid" if received >= 0 else "pending"
+    elif balance <= 0.5:  # small tolerance for float rounding
+        status = "paid"
+    elif received <= 0.5:
+        status = "pending"
+    else:
+        status = "partial"
+    return {
+        "base": round(base, 2),
+        "gst_amount": round(gst_amount, 2),
+        "tds_amount": round(tds_amount, 2),
+        "payable": payable,
+        "received": round(received, 2),
+        "balance": balance,
+        "payment_status": status,
+    }
+
+
+def _build_invoice_filter_query(
     q: Optional[str] = None,
     type: Optional[str] = None,
-    client_id: Optional[str] = None
-):
-    skip = (page - 1) * limit
-    query = {}
+    client_id: Optional[str] = None,
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+) -> dict:
+    query: dict = {}
     if type:
         query["type"] = type
     if client_id:
         query["client_id"] = client_id
-        
+    # Date range filters (invoice_date is stored as YYYY-MM-DD string, so lex compare works)
+    date_query: dict = {}
+    if from_date:
+        date_query["$gte"] = from_date
+    if to_date:
+        date_query["$lte"] = to_date
+    if month and year:
+        try:
+            m = int(month); y = int(year)
+            start = f"{y:04d}-{m:02d}-01"
+            if m == 12:
+                end = f"{y+1:04d}-01-01"
+            else:
+                end = f"{y:04d}-{m+1:02d}-01"
+            date_query["$gte"] = start
+            date_query["$lt"] = end
+        except Exception:
+            pass
+    elif year and not month:
+        try:
+            y = int(year)
+            date_query.setdefault("$gte", f"{y:04d}-01-01")
+            date_query.setdefault("$lt", f"{y+1:04d}-01-01")
+        except Exception:
+            pass
+    if date_query:
+        query["invoice_date"] = date_query
     if q:
         s = q.strip()
         query["$or"] = [
@@ -8810,12 +8894,62 @@ async def list_invoices_paginated(
             {"client_name": {"$regex": s, "$options": "i"}},
             {"client_gstin": {"$regex": s, "$options": "i"}},
             {"client_pan": {"$regex": s, "$options": "i"}},
-            {"place_of_supply": {"$regex": s, "$options": "i"}}
+            {"place_of_supply": {"$regex": s, "$options": "i"}},
+            {"po_no": {"$regex": s, "$options": "i"}},
         ]
-        
-    total = await db.invoices.count_documents(query)
-    items = await db.invoices.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
-    return {"data": items, "total": total}
+    return query
+
+
+@api_router.get("/invoices/paginated")
+async def list_invoices_paginated(
+    page: int = 1,
+    limit: int = 25,
+    q: Optional[str] = None,
+    type: Optional[str] = None,
+    client_id: Optional[str] = None,
+    payment_status: Optional[str] = None,  # paid | partial | pending
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    skip = (page - 1) * limit
+    query = _build_invoice_filter_query(q, type, client_id, month, year, from_date, to_date)
+
+    # Fetch all matching invoices (for status filter we need to derive per-doc)
+    docs_cursor = db.invoices.find(query, {"_id": 0}).sort("created_at", -1)
+    all_docs = await docs_cursor.to_list(50000)
+
+    # Attach derived amounts and payment_status
+    enriched = []
+    for inv in all_docs:
+        amt = _compute_invoice_amounts(inv)
+        inv_out = {**inv, **{f"_{k}": v for k, v in amt.items()}}
+        inv_out["payment_status"] = amt["payment_status"]
+        enriched.append(inv_out)
+
+    if payment_status and payment_status.lower() in ("paid", "partial", "pending"):
+        enriched = [x for x in enriched if x["payment_status"] == payment_status.lower()]
+
+    # Summary strip
+    summary = {
+        "count": len(enriched),
+        "payable_total": round(sum(x["_payable"] for x in enriched), 2),
+        "received_total": round(sum(x["_received"] for x in enriched), 2),
+        "balance_total": round(sum(x["_balance"] for x in enriched), 2),
+        "paid_count": sum(1 for x in enriched if x["payment_status"] == "paid"),
+        "partial_count": sum(1 for x in enriched if x["payment_status"] == "partial"),
+        "pending_count": sum(1 for x in enriched if x["payment_status"] == "pending"),
+    }
+
+    total = len(enriched)
+    items = enriched[skip: skip + limit]
+    # Strip helper _ keys before response (client can recompute) but keep payment_status
+    cleaned = []
+    for it in items:
+        clean = {k: v for k, v in it.items() if not k.startswith("_")}
+        cleaned.append(clean)
+    return {"data": cleaned, "total": total, "summary": summary}
 
 
 @api_router.get("/quotations/{quotation_id}/connections")
@@ -8882,7 +9016,7 @@ async def list_sales_orders_paginated(
         if db_field == "grand_total":
             try:
                 val = float(val)
-            except:
+            except Exception:
                 pass
         if filterOp == "Equals":
             query[db_field] = val
@@ -9318,17 +9452,34 @@ async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_modu
 
 
 @api_router.get("/invoices/export/excel")
-async def export_invoices_excel(start_date: Optional[str] = None, end_date: Optional[str] = None):
-    query = {"type": "tax"}
-    if start_date or end_date:
-        date_query = {}
-        if start_date:
-            date_query["$gte"] = start_date
-        if end_date:
-            date_query["$lte"] = end_date
-        query["invoice_date"] = date_query
+async def export_invoices_excel(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    q: Optional[str] = None,
+    type: Optional[str] = "tax",
+    client_id: Optional[str] = None,
+    payment_status: Optional[str] = None,
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    # Backward-compat: legacy start_date/end_date map to from_date/to_date
+    if start_date and not from_date:
+        from_date = start_date
+    if end_date and not to_date:
+        to_date = end_date
 
-    invoices = await db.invoices.find(query, {"_id": 0}).sort("invoice_date", -1).to_list(10000)
+    query = _build_invoice_filter_query(
+        q=q, type=(type or "tax"), client_id=client_id,
+        month=month, year=year, from_date=from_date, to_date=to_date,
+    )
+    invoices = await db.invoices.find(query, {"_id": 0}).sort("invoice_date", -1).to_list(50000)
+
+    # Apply payment_status filter on derived status
+    if payment_status and payment_status.lower() in ("paid", "partial", "pending"):
+        wanted = payment_status.lower()
+        invoices = [inv for inv in invoices if _compute_invoice_amounts(inv)["payment_status"] == wanted]
 
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment
@@ -9341,8 +9492,9 @@ async def export_invoices_excel(start_date: Optional[str] = None, end_date: Opti
     
     headers = [
         "Invoice No", "Date", "Client Name", "Client GSTIN", "Place of Supply",
-        "Project Linked", "Total Base Value (INR)", "GST %", "GST Amount (INR)", 
-        "TDS %", "TDS Amount (INR)", "Payable Amount (INR)", "Received Amount (INR)"
+        "Project Linked", "Total Base Value (INR)", "GST %", "GST Amount (INR)",
+        "TDS %", "TDS Amount (INR)", "Payable Amount (INR)", "Received Amount (INR)",
+        "Balance (INR)", "Payment Status"
     ]
     ws.append(headers)
     
@@ -9365,6 +9517,9 @@ async def export_invoices_excel(start_date: Optional[str] = None, end_date: Opti
         tds_amount = base_value * (tds_percent / 100) if tds_percent > 0 else 0
         
         payable_amount = round(total_amount_with_gst - tds_amount, 2)
+        received_amount = float(inv.get("received_amount", 0) or 0)
+        balance_amount = round(payable_amount - received_amount, 2)
+        derived = _compute_invoice_amounts(inv)
         
         ws.append([
             inv.get("invoice_no", ""),
@@ -9379,7 +9534,9 @@ async def export_invoices_excel(start_date: Optional[str] = None, end_date: Opti
             tds_percent,
             round(tds_amount, 2),
             payable_amount,
-            float(inv.get("received_amount", 0) or 0)
+            received_amount,
+            balance_amount,
+            derived["payment_status"].title(),
         ])
 
     for col_idx, col in enumerate(ws.columns, 1):
@@ -9390,7 +9547,7 @@ async def export_invoices_excel(start_date: Optional[str] = None, end_date: Opti
     wb.save(buf)
     buf.seek(0)
     
-    filename = f"Tax_Invoices_Export_{start_date or 'ALL'}_to_{end_date or 'ALL'}.xlsx"
+    filename = f"Tax_Invoices_Export_{from_date or 'ALL'}_to_{to_date or 'ALL'}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -10319,6 +10476,452 @@ async def serve_invoice_pdf(invoice_id: str):
     )
 
 
+# ============================================================
+# RECEIPTS (Without-Bill Cash / Non-GST Collections)
+# ============================================================
+
+async def _next_receipt_no(dt: datetime) -> str:
+    fy = _get_financial_year(dt)
+    counter_id = f"receipt_{fy.replace('/', '_')}"
+    counter = await db.counters.find_one_and_update(
+        {"_id": counter_id},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=True,
+    )
+    seq = (counter or {}).get("seq", 1)
+    return f"CC-RCP-{fy}-{seq:04d}"
+
+
+@api_router.get("/receipts", response_model=List[Receipt])
+async def list_receipts(
+    q: Optional[str] = None,
+    client_id: Optional[str] = None,
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    mode: Optional[str] = None,
+):
+    query: dict = {}
+    if client_id:
+        query["client_id"] = client_id
+    if mode:
+        query["mode"] = mode
+    date_query: dict = {}
+    if from_date:
+        date_query["$gte"] = from_date
+    if to_date:
+        date_query["$lte"] = to_date
+    if month and year:
+        try:
+            m = int(month); y = int(year)
+            start = f"{y:04d}-{m:02d}-01"
+            end = f"{y+1:04d}-01-01" if m == 12 else f"{y:04d}-{m+1:02d}-01"
+            date_query["$gte"] = start
+            date_query["$lt"] = end
+        except Exception:
+            pass
+    elif year and not month:
+        try:
+            y = int(year)
+            date_query.setdefault("$gte", f"{y:04d}-01-01")
+            date_query.setdefault("$lt", f"{y+1:04d}-01-01")
+        except Exception:
+            pass
+    if date_query:
+        query["date"] = date_query
+    if q:
+        s = q.strip()
+        query["$or"] = [
+            {"receipt_no": {"$regex": s, "$options": "i"}},
+            {"client_name": {"$regex": s, "$options": "i"}},
+            {"description": {"$regex": s, "$options": "i"}},
+            {"reference": {"$regex": s, "$options": "i"}},
+            {"notes": {"$regex": s, "$options": "i"}},
+        ]
+    items = await db.receipts.find(query, {"_id": 0}).sort("date", -1).to_list(10000)
+    return items
+
+
+@api_router.post("/receipts", response_model=Receipt)
+async def create_receipt(data: ReceiptIn, current_user: dict = Depends(auth_module.get_current_user)):
+    try:
+        dt = datetime.strptime(data.date, "%Y-%m-%d")
+    except Exception:
+        dt = datetime.now()
+    receipt_no = await _next_receipt_no(dt)
+    doc = data.model_dump()
+    doc["id"] = _new_id()
+    doc["receipt_no"] = receipt_no
+    doc["created_by_user_id"] = current_user.get("id") if current_user else None
+    doc["created_by_username"] = current_user.get("username", "") if current_user else ""
+    doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    # Auto-fill client name if not provided
+    if doc.get("client_id") and not doc.get("client_name"):
+        client = await db.clients.find_one({"id": doc["client_id"]}, {"_id": 0, "name": 1})
+        if client:
+            doc["client_name"] = client.get("name", "")
+    if doc.get("project_id") and not doc.get("project_name"):
+        project = await db.projects.find_one({"id": doc["project_id"]}, {"_id": 0, "name": 1})
+        if project:
+            doc["project_name"] = project.get("name", "")
+    await db.receipts.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.put("/receipts/{receipt_id}", response_model=Receipt)
+async def update_receipt(receipt_id: str, data: ReceiptIn, current_user: dict = Depends(auth_module.get_current_user)):
+    existing = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Receipt not found")
+    upd = data.model_dump()
+    upd["last_edited_by_user_id"] = current_user.get("id") if current_user else None
+    upd["last_edited_by_username"] = current_user.get("username", "") if current_user else ""
+    upd["last_edited_at"] = datetime.now(timezone.utc).isoformat()
+    if upd.get("client_id") and not upd.get("client_name"):
+        client = await db.clients.find_one({"id": upd["client_id"]}, {"_id": 0, "name": 1})
+        if client:
+            upd["client_name"] = client.get("name", "")
+    if upd.get("project_id") and not upd.get("project_name"):
+        project = await db.projects.find_one({"id": upd["project_id"]}, {"_id": 0, "name": 1})
+        if project:
+            upd["project_name"] = project.get("name", "")
+    await db.receipts.update_one({"id": receipt_id}, {"$set": upd})
+    doc = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    return doc
+
+
+@api_router.delete("/receipts/{receipt_id}")
+async def delete_receipt(receipt_id: str, current_user: dict = Depends(auth_module.get_current_user)):
+    res = await db.receipts.delete_one({"id": receipt_id})
+    if not res.deleted_count:
+        raise HTTPException(404, "Receipt not found")
+    return {"success": True}
+
+
+# ============================================================
+# MONTHLY STATEMENT
+# ============================================================
+
+def _month_range(month: int, year: int):
+    start = f"{year:04d}-{month:02d}-01"
+    if month == 12:
+        end = f"{year+1:04d}-01-01"
+    else:
+        end = f"{year:04d}-{month+1:02d}-01"
+    return start, end
+
+
+async def _build_monthly_statement(month: int, year: int) -> dict:
+    start, end = _month_range(month, year)
+
+    # 1) Billed (tax invoices)
+    inv_docs = await db.invoices.find(
+        {"type": "tax", "invoice_date": {"$gte": start, "$lt": end}}, {"_id": 0}
+    ).sort("invoice_date", 1).to_list(10000)
+    billed = []
+    billed_base_total = 0.0
+    billed_gst_total = 0.0
+    billed_payable_total = 0.0
+    billed_received_total = 0.0
+    billed_balance_total = 0.0
+    for inv in inv_docs:
+        amt = _compute_invoice_amounts(inv)
+        billed.append({
+            "date": inv.get("invoice_date", ""),
+            "invoice_no": inv.get("invoice_no", ""),
+            "client_name": inv.get("client_name", ""),
+            "base": amt["base"],
+            "gst_amount": amt["gst_amount"],
+            "payable": amt["payable"],
+            "received": amt["received"],
+            "balance": amt["balance"],
+            "payment_status": amt["payment_status"],
+        })
+        billed_base_total += amt["base"]
+        billed_gst_total += amt["gst_amount"]
+        billed_payable_total += amt["payable"]
+        billed_received_total += amt["received"]
+        billed_balance_total += amt["balance"]
+
+    # 2) Without-Bill Receipts
+    receipts_docs = await db.receipts.find(
+        {"date": {"$gte": start, "$lt": end}}, {"_id": 0}
+    ).sort("date", 1).to_list(10000)
+    without_bill = []
+    without_bill_total = 0.0
+    for r in receipts_docs:
+        amt = float(r.get("amount", 0) or 0)
+        without_bill.append({
+            "date": r.get("date", ""),
+            "receipt_no": r.get("receipt_no", ""),
+            "client_name": r.get("client_name", ""),
+            "project_name": r.get("project_name", ""),
+            "description": r.get("description", ""),
+            "mode": r.get("mode", ""),
+            "reference": r.get("reference", ""),
+            "amount": amt,
+        })
+        without_bill_total += amt
+
+    # 3) Payments (Project payments collection) — includes invoice-linked payments too
+    proj_payments = await db.payments.find(
+        {"payment_date": {"$gte": start, "$lt": end}}, {"_id": 0}
+    ).sort("payment_date", 1).to_list(10000)
+    payments = []
+    payments_total = 0.0
+    for p in proj_payments:
+        amt = float(p.get("amount", 0) or 0)
+        # Try to enrich client name from project
+        client_name = ""
+        proj_id = p.get("project_id")
+        if proj_id:
+            proj = await db.projects.find_one({"id": proj_id}, {"_id": 0, "client_name": 1, "name": 1, "project_code": 1})
+            if proj:
+                client_name = proj.get("client_name", "")
+        payments.append({
+            "date": p.get("payment_date", "")[:10],
+            "project_code": p.get("project_code", ""),
+            "client_name": client_name,
+            "invoice_no": p.get("invoice_no", ""),
+            "notes": p.get("notes", ""),
+            "amount": amt,
+            "source": "project",
+        })
+        payments_total += amt
+
+    # Also include without-bill receipts as payments (grouped separately in totals)
+    for r in receipts_docs:
+        amt = float(r.get("amount", 0) or 0)
+        payments.append({
+            "date": r.get("date", ""),
+            "project_code": "",
+            "client_name": r.get("client_name", ""),
+            "invoice_no": r.get("receipt_no", ""),
+            "notes": r.get("description", "") or r.get("notes", ""),
+            "amount": amt,
+            "source": "receipt",
+            "mode": r.get("mode", ""),
+        })
+        payments_total += amt
+
+    # Group payments by mode (receipts only for mode grouping since project payments don't have mode)
+    mode_totals: dict = {}
+    for r in receipts_docs:
+        m = (r.get("mode") or "other").lower()
+        mode_totals[m] = mode_totals.get(m, 0.0) + float(r.get("amount", 0) or 0)
+
+    totals = {
+        "billed": {
+            "count": len(billed),
+            "base": round(billed_base_total, 2),
+            "gst": round(billed_gst_total, 2),
+            "payable": round(billed_payable_total, 2),
+            "received": round(billed_received_total, 2),
+            "balance": round(billed_balance_total, 2),
+        },
+        "without_bill": {
+            "count": len(without_bill),
+            "amount": round(without_bill_total, 2),
+        },
+        "payments": {
+            "count": len(payments),
+            "amount": round(payments_total, 2),
+            "by_mode": {k: round(v, 2) for k, v in mode_totals.items()},
+        },
+        "grand_total_collected": round(billed_received_total + without_bill_total, 2),
+    }
+
+    return {
+        "month": month,
+        "year": year,
+        "period": {"from": start, "to": end},
+        "billed": billed,
+        "without_bill": without_bill,
+        "payments": sorted(payments, key=lambda x: x.get("date", "")),
+        "totals": totals,
+    }
+
+
+@api_router.get("/reports/monthly-statement")
+async def get_monthly_statement(month: int, year: int):
+    if not (1 <= month <= 12):
+        raise HTTPException(400, "Invalid month")
+    return await _build_monthly_statement(month, year)
+
+
+@api_router.get("/reports/monthly-statement/excel")
+async def export_monthly_statement_excel(month: int, year: int):
+    if not (1 <= month <= 12):
+        raise HTTPException(400, "Invalid month")
+    data = await _build_monthly_statement(month, year)
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    wb = openpyxl.Workbook()
+
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor="061A11")
+    section_fill = PatternFill("solid", fgColor="D1FAE5")
+
+    def _style_header(ws, ncols):
+        for col in range(1, ncols + 1):
+            c = ws.cell(row=1, column=col)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal="center")
+
+    # Billed
+    ws1 = wb.active
+    ws1.title = "Billed (Tax Invoices)"
+    ws1.append(["Date", "Invoice No", "Client", "Base", "GST", "Payable", "Received", "Balance", "Status"])
+    _style_header(ws1, 9)
+    for r in data["billed"]:
+        ws1.append([r["date"], r["invoice_no"], r["client_name"], r["base"], r["gst_amount"], r["payable"], r["received"], r["balance"], r["payment_status"].title()])
+    t = data["totals"]["billed"]
+    ws1.append(["", "", "TOTAL", t["base"], t["gst"], t["payable"], t["received"], t["balance"], ""])
+
+    # Without Bill
+    ws2 = wb.create_sheet("Without Bill (Receipts)")
+    ws2.append(["Date", "Receipt No", "Client", "Project", "Mode", "Reference", "Description", "Amount"])
+    _style_header(ws2, 8)
+    for r in data["without_bill"]:
+        ws2.append([r["date"], r["receipt_no"], r["client_name"], r["project_name"], r["mode"], r["reference"], r["description"], r["amount"]])
+    ws2.append(["", "", "", "", "", "", "TOTAL", data["totals"]["without_bill"]["amount"]])
+
+    # Payments
+    ws3 = wb.create_sheet("Payments")
+    ws3.append(["Date", "Source", "Project Code / Ref", "Client", "Invoice/Receipt No", "Mode", "Notes", "Amount"])
+    _style_header(ws3, 8)
+    for r in data["payments"]:
+        ws3.append([r["date"], r.get("source", ""), r.get("project_code", ""), r.get("client_name", ""), r.get("invoice_no", ""), r.get("mode", ""), r.get("notes", ""), r["amount"]])
+    ws3.append(["", "", "", "", "", "", "TOTAL", data["totals"]["payments"]["amount"]])
+
+    # Totals
+    ws4 = wb.create_sheet("Totals")
+    ws4.append(["Section", "Metric", "Value"])
+    _style_header(ws4, 3)
+    tb = data["totals"]["billed"]
+    ws4.append(["Billed", "Count", tb["count"]])
+    ws4.append(["Billed", "Base", tb["base"]])
+    ws4.append(["Billed", "GST", tb["gst"]])
+    ws4.append(["Billed", "Payable", tb["payable"]])
+    ws4.append(["Billed", "Received", tb["received"]])
+    ws4.append(["Billed", "Balance", tb["balance"]])
+    tw = data["totals"]["without_bill"]
+    ws4.append(["Without Bill", "Count", tw["count"]])
+    ws4.append(["Without Bill", "Amount", tw["amount"]])
+    tp = data["totals"]["payments"]
+    ws4.append(["Payments", "Count", tp["count"]])
+    ws4.append(["Payments", "Total Amount", tp["amount"]])
+    for k, v in tp.get("by_mode", {}).items():
+        ws4.append(["Payments (by mode)", k.title(), v])
+    ws4.append(["Grand Total Collected", "", data["totals"]["grand_total_collected"]])
+
+    for ws in [ws1, ws2, ws3, ws4]:
+        ws.cell(row=1, column=1).fill = section_fill if False else header_fill
+        for col_idx, col in enumerate(ws.columns, 1):
+            max_len = max((len(str(c.value)) for c in col if c.value is not None), default=10)
+            ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 4, 40)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fn = f"Monthly_Statement_{year:04d}_{month:02d}.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{fn}"'},
+    )
+
+
+@api_router.get("/reports/monthly-statement/pdf")
+async def export_monthly_statement_pdf(month: int, year: int):
+    if not (1 <= month <= 12):
+        raise HTTPException(400, "Invalid month")
+    data = await _build_monthly_statement(month, year)
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors as rl_colors
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=15*mm, rightMargin=15*mm, topMargin=12*mm, bottomMargin=12*mm)
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("t", parent=styles["Title"], fontSize=16, textColor=rl_colors.HexColor("#061A11"))
+    section_style = ParagraphStyle("s", parent=styles["Heading2"], fontSize=12, textColor=rl_colors.HexColor("#065F46"))
+    normal = styles["Normal"]
+
+    month_names = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    story = []
+    story.append(Paragraph(f"Monthly Statement — {month_names[month]} {year}", title_style))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(f"Period: {data['period']['from']} to {data['period']['to']}", normal))
+    story.append(Spacer(1, 10))
+
+    def _tbl(header, rows, col_widths=None):
+        data_ = [header] + rows
+        t = Table(data_, colWidths=col_widths, repeatRows=1)
+        t.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), rl_colors.HexColor('#061A11')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), rl_colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('GRID', (0, 0), (-1, -1), 0.25, rl_colors.grey),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [rl_colors.white, rl_colors.HexColor('#F0FDF4')]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        return t
+
+    # Billed
+    story.append(Paragraph("1. Billed (Tax Invoices)", section_style))
+    header = ["Date", "Invoice No", "Client", "Base", "GST", "Payable", "Received", "Balance", "Status"]
+    rows = [[r["date"], r["invoice_no"], (r["client_name"] or "")[:30], f'{r["base"]:.2f}', f'{r["gst_amount"]:.2f}', f'{r["payable"]:.2f}', f'{r["received"]:.2f}', f'{r["balance"]:.2f}', r["payment_status"].title()] for r in data["billed"]]
+    tb = data["totals"]["billed"]
+    rows.append(["", "", "TOTAL", f'{tb["base"]:.2f}', f'{tb["gst"]:.2f}', f'{tb["payable"]:.2f}', f'{tb["received"]:.2f}', f'{tb["balance"]:.2f}', ""])
+    story.append(_tbl(header, rows))
+    story.append(Spacer(1, 10))
+
+    # Without Bill
+    story.append(Paragraph("2. Without Bill (Cash / Non-GST Receipts)", section_style))
+    header = ["Date", "Receipt No", "Client", "Project", "Mode", "Reference", "Description", "Amount"]
+    rows = [[r["date"], r["receipt_no"], (r["client_name"] or "")[:22], (r["project_name"] or "")[:20], r["mode"], (r["reference"] or "")[:15], (r["description"] or "")[:25], f'{r["amount"]:.2f}'] for r in data["without_bill"]]
+    tw = data["totals"]["without_bill"]
+    rows.append(["", "", "", "", "", "", "TOTAL", f'{tw["amount"]:.2f}'])
+    story.append(_tbl(header, rows))
+    story.append(Spacer(1, 10))
+
+    # Payments
+    story.append(Paragraph("3. Payments (Projects, Invoices & Receipts)", section_style))
+    header = ["Date", "Source", "Project / Ref", "Client", "Inv/Rcp No", "Mode", "Notes", "Amount"]
+    rows = [[r["date"], r.get("source", ""), (r.get("project_code") or "")[:14], (r.get("client_name") or "")[:24], r.get("invoice_no", ""), r.get("mode", ""), (r.get("notes") or "")[:30], f'{r["amount"]:.2f}'] for r in data["payments"]]
+    tp = data["totals"]["payments"]
+    rows.append(["", "", "", "", "", "", "TOTAL", f'{tp["amount"]:.2f}'])
+    story.append(_tbl(header, rows))
+    story.append(Spacer(1, 10))
+
+    # Totals summary
+    story.append(Paragraph("4. Totals Summary", section_style))
+    summary_rows = [
+        ["Billed - Count", str(tb["count"]), "", "Payable", f'{tb["payable"]:.2f}'],
+        ["Billed - Received", f'{tb["received"]:.2f}', "", "Balance", f'{tb["balance"]:.2f}'],
+        ["Without Bill - Count", str(tw["count"]), "", "Amount", f'{tw["amount"]:.2f}'],
+        ["Payments - Count", str(tp["count"]), "", "Total Amount", f'{tp["amount"]:.2f}'],
+        ["Grand Total Collected", "", "", "", f'{data["totals"]["grand_total_collected"]:.2f}'],
+    ]
+    story.append(_tbl(["Metric", "Value", "", "Metric", "Value"], summary_rows))
+
+    doc.build(story)
+    buf.seek(0)
+    fn = f"Monthly_Statement_{year:04d}_{month:02d}.pdf"
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fn}"'},
+    )
+
+
 @api_router.post("/quotations/bulk-action")
 async def bulk_action_quotations(payload: BulkActionPayload):
     if not payload.ids:
@@ -10412,7 +11015,7 @@ async def list_quotations_paginated(
         if db_field == "grand_total":
             try:
                 val = float(val)
-            except:
+            except Exception:
                 pass
                 
         if filterOp == "Equals":
