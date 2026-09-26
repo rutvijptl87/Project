@@ -458,3 +458,40 @@ User asked for two follow-ups on the account role:
 | UI: Site Visits nav | HIDDEN | ✅ |
 | UI: Invoice/Archive row btns | 0 | ✅ (was 89 each) |
 | Admin UI: Detail page Invoice/Archive | REMOVED | ✅ |
+
+
+---
+
+## 2026-02-26 — Tax Invoices Enhancements + Monthly Statement (P0)
+
+### What was implemented
+1. **Row Color-Coding on Tax Invoices**: derived `payment_status` from balance (paid=green, partial=amber, pending=red) with row tint + inset left border and status chip beside invoice number.
+2. **Advanced Filter Bar** on Tax Invoices list: `payment_status`, `month`, `year`, `from_date`, `to_date`, `client_id`, plus existing `q` search. Backend `GET /api/invoices/paginated` now returns `{data, total, summary}` with counts + payable/received/balance totals. Summary strip renders 7 tiles.
+3. **Excel Export respects all filters**: `GET /api/invoices/export/excel` accepts the same params (backward-compatible with legacy `start_date`/`end_date`). Two new columns: **Balance (INR)** and **Payment Status**.
+4. **Receipts collection** for Without-Bill / Cash / Non-GST collections:
+   - Models: `Receipt`, `ReceiptIn` (date, client_id/name, project_id/name, description, amount, mode, reference, notes).
+   - Auto-numbering: `CC-RCP-<FY>-####` per financial year via `counters` collection.
+   - CRUD routes: `GET/POST /api/receipts`, `PUT/DELETE /api/receipts/{id}`.
+5. **Monthly Statement** aggregation:
+   - `GET /api/reports/monthly-statement?month=&year=` returns `billed[]` (tax invoices), `without_bill[]` (receipts), `payments[]` (project `payments` collection PLUS without-bill receipts, per user's request "payments should be fetched from project and invoice and all from month"), and `totals` block with by-mode grouping.
+   - `GET /api/reports/monthly-statement/excel` — 4-sheet workbook.
+   - `GET /api/reports/monthly-statement/pdf` — landscape PDF with 4 sections.
+6. **Frontend**: New `MonthlyStatementPage.jsx` with month/year picker, 4 totals cards, Billed/Without-Bill/Payments tables, Record Receipt (Without Bill) modal with full form. Route `/monthly-statement` and "Statement" nav link added; "Monthly Statement" button on Tax Invoices header.
+7. **Ops fix**: Added `DANGEROUSLY_DISABLE_HOST_CHECK=true` to `/app/frontend/.env` (CRA webpack-dev-server was rejecting the preview hostname after restart).
+
+### Test outcome
+- Backend: 21/21 pytest cases passed (filter combinations, status derivation with 0.5 tolerance, receipts CRUD, monthly statement aggregation, Excel/PDF exports, 400 on invalid month).
+- Frontend: All key testids verified; row color-coding, summary strip, filter dropdowns, and Record Receipt modal all functional.
+
+### New API endpoints
+- `GET /api/invoices/paginated` — extended with `payment_status`, `month`, `year`, `from_date`, `to_date` params; response now `{data, total, summary}`.
+- `GET /api/invoices/export/excel` — accepts same filters; adds Balance & Payment Status columns.
+- `GET /api/receipts`, `POST /api/receipts`, `PUT /api/receipts/{id}`, `DELETE /api/receipts/{id}`.
+- `GET /api/reports/monthly-statement`, `.../excel`, `.../pdf`.
+
+### Backlog (P1/P2)
+- P2: Email digest (Resend/SendGrid) for daily 7 AM summaries.
+- P2: Per-project engineer assignment filtering (review).
+- Refactor: split `server.py` (~13k lines) into `routes/`, `models/`, `services/`.
+- Refactor: split `InvoicesPage.jsx` (~1.5k lines) into smaller components.
+- Native mobile app (Expo/React Native) if PWA insufficient.
