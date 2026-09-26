@@ -1,0 +1,24 @@
+{
+  "summary": "Verified bug-fix: Project SearchableSelect in New Engineering Task modal (/engineering-tasks) and combined Project/Audit select in New Accounting Task modal (/accounting-tasks) now correctly filter matching projects when typing client name, architect name, or site location — in addition to project name/Job No. Logged in as admin, opened both modals, typed 4 different search terms in the Eng modal and 2 terms in the Acc modal, verified matching options appear. Selecting a matched project auto-fills the Site Location field. All 7 checks PASSED.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Engineering/Accounting Task modal — Project dropdown", "issues": ["Enriched option label 'name (Job/Code) — client — architect — site' is long. When a match has a long site_location the option wraps to 2-3 lines inside a narrow react-select control — still readable at 1920 desktop but could truncate/wrap awkwardly on narrower widths. Consider truncating client/architect/site to N chars or showing them muted."]}
+  ],
+  "test_report_links": ["/app/test_reports/eng_modal_final.png", "/app/test_reports/acc_modal_final.png"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "EngineeringTasksPage.jsx (956 lines) and AccountingTasksPage.jsx (1015 lines) both exceed the 700-line guideline. The label-building expression is duplicated across the two files — extract a small helper `projectSearchLabel(p)` (in e.g. utils/projectLabel.js) to keep both dropdowns consistent when future fields (e.g. status, PO no) are added.",
+    "The join separator ' — ' uses em-dash which is fine but the same char appears inside some real site_locations (e.g. 'Plot No – Rtc – 91 …' contains en-dashes). Splitting the label back to fields for display formatting would need care — currently only used for react-select's default filterOption (substring match on label) so it is safe."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend-only run)", "frontend": "100% (7/7 checks: client search, architect search, site search, job no regression, project selection + site autofill, accounting client search, accounting site search)"},
+  "test_credentials": "rutvij0213 / Rutvij4141* (admin) — from /app/memory/test_credentials.md",
+  "seed_data_creation": "None. Used existing projects (e.g. project '3325 (CC-0125)' — client 'Bygging Lift & weld PVT.LTD', architect 'Tanay Mehta', site 'Rabale') for search matches.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Task chooser page /tasks has clickable CARDS (data-testid=tasks-option-engineering / tasks-option-accounting) — the inner button has pointer-events-none so clicks land on the card. To skip that, navigate directly to /engineering-tasks or /accounting-tasks. New-task buttons are data-testid='btn-new-eng-task' and 'btn-new-acc-task'. Modal is data-testid='eng-task-modal' (accounting modal has no top-level testid). Project SearchableSelect is a react-select whose input is `input[role=\"combobox\"]` inside the modal; clicking the placeholder text can fail because the input-container intercepts pointer events — click the combobox input directly. To type inside it, click then use page.keyboard.press('Control+A')+Delete+keyboard.type(). Sample project used: '3325 (CC-0125)' has client_name='Bygging Lift & weld PVT.LTD', architect_name='Tanay Mehta', site_location='Rabale'.",
+  "rca of the issue": "Original bug: react-select's default filterOption filters based only on option.label. Before the fix, the label was just the project name (or 'name (Job: xxx)'), so typing a client/architect/site substring never matched. Fix: option label is now built as [name-with-code, client_name, architect_name, site_location].filter(Boolean).join(' — '), so react-select's substring match now matches these fields too. Same enrichment applied to AccountingTasksPage.jsx combinedOptions with '(Project)' prefix. Verified working end-to-end."
+}

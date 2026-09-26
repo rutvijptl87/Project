@@ -495,3 +495,8 @@ User asked for two follow-ups on the account role:
 - Refactor: split `server.py` (~13k lines) into `routes/`, `models/`, `services/`.
 - Refactor: split `InvoicesPage.jsx` (~1.5k lines) into smaller components.
 - Native mobile app (Expo/React Native) if PWA insufficient.
+
+## 2026-02-26 (contd) — Bug Fix: Project search in Task modals
+- **Issue**: In "New Engineering Task" (and Accounting Task) modal, the Project dropdown only matched project name/Job No — typing client name, architect name, or site location returned nothing.
+- **Fix**: Option labels now include `name (Job/Code) — client_name — architect_name — site_location` (react-select filters on label). Applied to `EngineeringTasksPage.jsx` and `AccountingTasksPage.jsx`.
+- **Verified by testing agent**: 7/7 checks passed (client/architect/site/job-no searches, selection + site autofill, accounting modal parity). Report: `/app/test_reports/iteration_2.json`.
