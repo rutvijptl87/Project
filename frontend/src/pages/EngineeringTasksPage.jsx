@@ -263,6 +263,7 @@ const EngineeringTasksPage = () => {
   const [totalInProgress, setTotalInProgress] = useState(0);
   const [totalDone, setTotalDone]       = useState(0);
   const [totalCancelled, setTotalCancelled] = useState(0);
+  const [totalOverdue, setTotalOverdue] = useState(0);
   const [page, setPage]         = useState(1);
   const limit = 25;
   const [users, setUsers]       = useState([]);
@@ -278,6 +279,7 @@ const EngineeringTasksPage = () => {
   const [assignedToFilter, setAssignedToFilter] = useState('');
   const [assignedByFilter, setAssignedByFilter] = useState('');
   const [dueWeekFilter, setDueWeekFilter] = useState(false);
+  const [overdueFilter, setOverdueFilter] = useState(false);
   const [filterOptions, setFilterOptions] = useState({ project_numbers: [], assigned_to: [], assigned_by: [], statuses: [] });
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const filterDropdownRef = useRef(null);
@@ -341,6 +343,7 @@ const EngineeringTasksPage = () => {
             assigned_by: assignedByFilter || undefined,
             due_from: dueFrom,
             due_to: dueTo,
+            overdue: overdueFilter || undefined,
             sort_by: sortBy,
             sort_dir: sortDir
           }
@@ -357,12 +360,13 @@ const EngineeringTasksPage = () => {
       setTotalInProgress(tasksRes.data.total_in_progress || 0);
       setTotalDone(tasksRes.data.total_done || 0);
       setTotalCancelled(tasksRes.data.total_cancelled || 0);
+      setTotalOverdue(tasksRes.data.total_overdue || 0);
       setProjects(projRes.data);
       if (usersRes) setUsers(usersRes.data);
       if (filterOptRes?.data) setFilterOptions(filterOptRes.data);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, debouncedSearch, statusFilters, projectFilter, assignedToFilter, assignedByFilter, dueWeekFilter, sortBy, sortDir]);
+  }, [page, debouncedSearch, statusFilters, projectFilter, assignedToFilter, assignedByFilter, dueWeekFilter, overdueFilter, sortBy, sortDir]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -408,7 +412,7 @@ const EngineeringTasksPage = () => {
     { value: 'cancelled', label: 'Cancelled' }
   ], []);
 
-  const hasActiveFilters = Boolean(projectFilter || assignedToFilter || assignedByFilter || statusFilters.length > 0 || dueWeekFilter);
+  const hasActiveFilters = Boolean(projectFilter || assignedToFilter || assignedByFilter || statusFilters.length > 0 || dueWeekFilter || overdueFilter);
 
   const clearAllFilters = () => {
     setProjectFilter('');
@@ -416,6 +420,7 @@ const EngineeringTasksPage = () => {
     setAssignedByFilter('');
     setStatusFilters([]);
     setDueWeekFilter(false);
+    setOverdueFilter(false);
     setPage(1);
   };
 
@@ -585,6 +590,22 @@ const EngineeringTasksPage = () => {
 
               <button
                 type="button"
+                onClick={() => { setOverdueFilter(prev => !prev); setPage(1); }}
+                className={`badge cursor-pointer select-none transition-all duration-150 px-3 py-1 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-xs hover:shadow ${
+                  overdueFilter
+                    ? 'ring-2 ring-red-600 scale-105 shadow-md font-extrabold'
+                    : 'hover:brightness-95 opacity-85 hover:opacity-100'
+                }`}
+                style={{ background: '#7F1D1D', color: '#FFFFFF', borderColor: '#991B1B' }}
+                title="Show tasks past their due date that are not done/cancelled"
+                data-testid="filter-overdue"
+              >
+                <span>{totalOverdue} OVERDUE</span>
+                {overdueFilter && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => { setDueWeekFilter(prev => !prev); setPage(1); }}
                 className={`badge cursor-pointer select-none transition-all duration-150 px-3 py-1 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-xs hover:shadow ${
                   dueWeekFilter
@@ -658,6 +679,12 @@ const EngineeringTasksPage = () => {
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-medium" data-testid="active-filter-due-week">
               Due: <span className="font-bold">This Week (Mon–Sun)</span>
               <button type="button" onClick={() => { setDueWeekFilter(false); setPage(1); }} className="hover:text-red-600 ml-0.5"><X size={12} /></button>
+            </span>
+          )}
+          {overdueFilter && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-800 border border-red-200 font-medium" data-testid="active-filter-overdue">
+              Due: <span className="font-bold">Overdue</span>
+              <button type="button" onClick={() => { setOverdueFilter(false); setPage(1); }} className="hover:text-red-600 ml-0.5"><X size={12} /></button>
             </span>
           )}
           {projectFilter && (

@@ -1007,6 +1007,9 @@ class ReceiptIn(BaseModel):
 class Receipt(ReceiptIn):
     id: str
     receipt_no: Optional[str] = ""
+    attachment_filename: Optional[str] = ""
+    attachment_name: Optional[str] = ""
+    attachment_content_type: Optional[str] = ""
     created_by_user_id: Optional[str] = None
     created_by_username: Optional[str] = ""
     created_at: str
@@ -7012,6 +7015,7 @@ SITE_VISIT_UPLOAD_DIR = UPLOAD_ROOT / "site-visits"
 SITE_VISIT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 _photo_bucket = None
+_receipt_bucket = None
 
 # ---------- Letterhead overlay (Creator Consultant branded PDF background) ----------
 # The PDF at /app/backend/assets/letterhead.pdf is rendered as a background on
@@ -7950,6 +7954,7 @@ class PaginatedTasks(BaseModel):
     total_in_progress: int = 0
     total_done: int = 0
     total_cancelled: int = 0
+    total_overdue: int = 0
 
 async def _enrich_task(t: dict):
     if t.get("assigned_to_user_id"):
@@ -8153,6 +8158,7 @@ async def list_tasks_paginated(
     assigned_by: Optional[str] = None,
     due_from: Optional[str] = None,
     due_to: Optional[str] = None,
+    overdue: Optional[bool] = None,
     sort_by: Optional[str] = "created_at",
     sort_dir: Optional[str] = "desc"
 ):
@@ -8275,6 +8281,18 @@ async def list_tasks_paginated(
         base_query["$and"] = base_query.get("$and", [])
         base_query["$and"].append({"due_date": date_q})
 
+    # Overdue filter: due_date before today AND not done/cancelled
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    overdue_query = copy.deepcopy(base_query)
+    overdue_query["$and"] = overdue_query.get("$and", [])
+    overdue_query["$and"].append({
+        "due_date": {"$nin": [None, ""], "$lt": today_str},
+        "status": {"$nin": ["done", "cancelled"]},
+    })
+    total_overdue = await db.tasks.count_documents(overdue_query)
+    if overdue:
+        base_query = overdue_query
+
     pending_query = base_query.copy()
     pending_query["status"] = {"$in": ["pending", None, ""]}
     total_pending = await db.tasks.count_documents(pending_query)
@@ -8333,7 +8351,7 @@ async def list_tasks_paginated(
         t["sr_no"] = skip + idx + 1
         await _enrich_task(t)
         
-    return {"data": items, "total": total, "total_all": total_all, "total_pending": total_pending, "total_in_progress": total_in_progress, "total_done": total_done, "total_cancelled": total_cancelled}
+    return {"data": items, "total": total, "total_all": total_all, "total_pending": total_pending, "total_in_progress": total_in_progress, "total_done": total_done, "total_cancelled": total_cancelled, "total_overdue": total_overdue}
 
 @api_router.post("/tasks")
 async def create_task(data: TaskIn):
@@ -10687,7 +10705,101 @@ async def delete_receipt(receipt_id: str, current_user: dict = Depends(auth_modu
     proj_id = existing.get("project_id") or ""
     if proj_id:
         await _recalculate_project_received(proj_id)
+    # Remove attachment from GridFS (if any)
+    await _delete_receipt_attachment(existing)
     await db.receipts.delete_one({"id": receipt_id})
+    return {"success": True}
+
+
+# ----------------- RECEIPT ATTACHMENTS (GridFS, same bucket pattern as site visits) -----------------
+
+async def _delete_receipt_attachment(receipt: dict) -> None:
+    fname = (receipt or {}).get("attachment_filename") or ""
+    if not fname:
+        return
+    try:
+        files = await db["receipt_attachments.files"].find({"filename": fname}, {"_id": 1}).to_list(100)
+        for f in files:
+            await _receipt_bucket.delete(f["_id"])
+    except Exception as e:
+        logger.error(f"Failed to delete receipt attachment {fname}: {e}")
+
+
+@api_router.post("/receipts/{receipt_id}/attachment")
+async def upload_receipt_attachment(receipt_id: str, file: UploadFile = File(...), current_user: dict = Depends(auth_module.get_current_user)):
+    receipt = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    if not receipt:
+        raise HTTPException(404, "Receipt not found")
+    if not file.filename:
+        raise HTTPException(400, "Missing filename")
+    ext = (file.filename.rsplit(".", 1)[-1] or "").lower()
+    if ext not in {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "pdf"}:
+        raise HTTPException(400, "Only image files or PDF are allowed")
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "Empty upload")
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "File too large (max 10 MB)")
+    content_type = file.content_type or ("application/pdf" if ext == "pdf" else f"image/{'jpeg' if ext == 'jpg' else ext}")
+    # Remove previous attachment first so storage stays clean
+    await _delete_receipt_attachment(receipt)
+    fname = f"rcpt_{receipt_id}_{secrets.token_urlsafe(8)}.{ext}"
+    await _receipt_bucket.upload_from_stream(
+        fname, io.BytesIO(data), metadata={"content_type": content_type},
+    )
+    await db.receipts.update_one(
+        {"id": receipt_id},
+        {"$set": {
+            "attachment_filename": fname,
+            "attachment_name": file.filename,
+            "attachment_content_type": content_type,
+        }},
+    )
+    return {"attachment_filename": fname, "attachment_name": file.filename}
+
+
+@api_router.get("/receipts/{receipt_id}/attachment")
+async def get_receipt_attachment(receipt_id: str):
+    receipt = await db.receipts.find_one({"id": receipt_id}, {"_id": 0, "attachment_filename": 1, "attachment_name": 1, "attachment_content_type": 1})
+    if not receipt or not receipt.get("attachment_filename"):
+        raise HTTPException(404, "No attachment on this receipt")
+    fname = receipt["attachment_filename"]
+    try:
+        stream = await _receipt_bucket.open_download_stream_by_name(fname)
+        ct = receipt.get("attachment_content_type") or (getattr(stream, "metadata", None) or {}).get("content_type") or "application/octet-stream"
+
+        async def gen():
+            try:
+                while True:
+                    chunk = await stream.readchunk()
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        return StreamingResponse(
+            gen(),
+            media_type=ct,
+            headers={"Content-Disposition": f'inline; filename="{receipt.get("attachment_name") or fname}"'},
+        )
+    except Exception:
+        raise HTTPException(404, "Attachment file not found")
+
+
+@api_router.delete("/receipts/{receipt_id}/attachment")
+async def delete_receipt_attachment(receipt_id: str, current_user: dict = Depends(auth_module.get_current_user)):
+    receipt = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    if not receipt:
+        raise HTTPException(404, "Receipt not found")
+    await _delete_receipt_attachment(receipt)
+    await db.receipts.update_one(
+        {"id": receipt_id},
+        {"$set": {"attachment_filename": "", "attachment_name": "", "attachment_content_type": ""}},
+    )
     return {"success": True}
 
 
@@ -10781,14 +10893,20 @@ async def _build_monthly_statement(month: int, year: int) -> dict:
     for r in receipts_docs:
         amt = float(r.get("amount", 0) or 0)
         without_bill.append({
+            "id": r.get("id", ""),
             "date": r.get("date", ""),
             "receipt_no": r.get("receipt_no", ""),
+            "client_id": r.get("client_id", ""),
             "client_name": r.get("client_name", ""),
+            "project_id": r.get("project_id", ""),
             "project_name": r.get("project_name", ""),
             "description": r.get("description", ""),
             "mode": r.get("mode", ""),
             "reference": r.get("reference", ""),
+            "notes": r.get("notes", ""),
             "amount": amt,
+            "attachment_filename": r.get("attachment_filename", ""),
+            "attachment_name": r.get("attachment_name", ""),
         })
         without_bill_total += amt
 
@@ -12868,7 +12986,9 @@ logger = logging.getLogger(__name__)
 @app.on_event("startup")
 async def on_startup():
     global _photo_bucket
+    global _receipt_bucket
     _photo_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="site_visit_photos")
+    _receipt_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="receipt_attachments")
     # Auto-seed demo data on first run
     try:
         if await db.projects.count_documents({}) == 0:

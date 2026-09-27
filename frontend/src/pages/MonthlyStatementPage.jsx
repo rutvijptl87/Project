@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { downloadFile } from '../lib/download';
 import Modal from '../components/Modal';
@@ -14,6 +14,9 @@ import {
   Pencil,
   Receipt as ReceiptIcon,
   IndianRupee,
+  Paperclip,
+  Eye,
+  X,
 } from 'lucide-react';
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -48,6 +51,10 @@ const MonthlyStatementPage = () => {
   const [editingReceiptId, setEditingReceiptId] = useState(null);
   const [receiptDraft, setReceiptDraft] = useState(emptyReceipt);
   const [savingReceipt, setSavingReceipt] = useState(false);
+  const [receiptAttachment, setReceiptAttachment] = useState(null); // existing attachment info {name, filename}
+  const [pendingFile, setPendingFile] = useState(null); // File chosen in modal, uploaded after save
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const receiptFileRef = useRef(null);
 
   const loadStatement = async () => {
     setLoading(true);
@@ -85,6 +92,12 @@ const MonthlyStatementPage = () => {
   }, [clients, architects]);
 
   const openReceiptModal = (receipt = null) => {
+    setPendingFile(null);
+    setReceiptAttachment(
+      receipt && receipt.attachment_filename
+        ? { name: receipt.attachment_name || 'Attachment', filename: receipt.attachment_filename }
+        : null
+    );
     if (receipt) {
       setEditingReceiptId(receipt.id);
       setReceiptDraft({
@@ -117,19 +130,60 @@ const MonthlyStatementPage = () => {
         ...receiptDraft,
         amount: Number(receiptDraft.amount),
       };
+      let savedId = editingReceiptId;
       if (editingReceiptId) {
         await api.put(`/receipts/${editingReceiptId}`, payload);
         toast.success('Receipt updated');
       } else {
-        await api.post('/receipts', payload);
+        const r = await api.post('/receipts', payload);
+        savedId = r.data?.id;
         toast.success('Receipt recorded');
       }
+      // Upload attachment chosen in the modal (after receipt exists)
+      if (pendingFile && savedId) {
+        const fd = new FormData();
+        fd.append('file', pendingFile);
+        await api.post(`/receipts/${savedId}/attachment`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+      }
       setShowReceiptModal(false);
+      setPendingFile(null);
       loadStatement();
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Failed to save receipt');
     } finally {
       setSavingReceipt(false);
+    }
+  };
+
+  const handleViewAttachment = async (receiptId) => {
+    try {
+      const res = await api.get(`/receipts/${receiptId}/attachment`, { responseType: 'blob' });
+      const blobUrl = window.URL.createObjectURL(res.data);
+      window.open(blobUrl, '_blank', 'noopener');
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+      toast.error('Could not open attachment');
+    }
+  };
+
+  const handleRemoveAttachment = async (receiptId) => {
+    const res = await Swal.fire({
+      title: 'Remove attachment?',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      confirmButtonText: 'Yes, remove',
+    });
+    if (!res.isConfirmed) return;
+    try {
+      await api.delete(`/receipts/${receiptId}/attachment`);
+      setReceiptAttachment(null);
+      toast.success('Attachment removed');
+      loadStatement();
+    } catch (err) {
+      toast.error('Failed to remove attachment');
     }
   };
 
@@ -393,6 +447,16 @@ const MonthlyStatementPage = () => {
                           <td className="num font-mono-data font-semibold">{fmtINR(r.amount)}</td>
                           <td>
                             <div className="flex gap-1 justify-center">
+                              {r.attachment_filename && (
+                                <button
+                                  onClick={() => handleViewAttachment(r.id)}
+                                  className="btn btn-outline btn-sm px-2"
+                                  title="View attachment"
+                                  data-testid={`btn-view-receipt-attachment-${r.receipt_no}`}
+                                >
+                                  <Paperclip size={12} />
+                                </button>
+                              )}
                               <button
                                 onClick={() => openReceiptModal(r)}
                                 className="btn btn-outline btn-sm px-2"
@@ -601,6 +665,62 @@ const MonthlyStatementPage = () => {
               onChange={(e) => setReceiptDraft({ ...receiptDraft, notes: e.target.value })}
               data-testid="receipt-notes"
             />
+          </div>
+
+          {/* Attachment (cheque / UPI screenshot) */}
+          <div>
+            <label className="label">Attachment (photo / PDF — optional)</label>
+            <input
+              type="file"
+              ref={receiptFileRef}
+              accept="image/*,.pdf"
+              className="hidden"
+              onChange={(e) => setPendingFile(e.target.files?.[0] || null)}
+              data-testid="receipt-attachment-input"
+            />
+            {receiptAttachment ? (
+              <div className="flex items-center gap-2 p-2 rounded border bg-gray-50" style={{ borderColor: 'var(--cc-border)' }} data-testid="receipt-attachment-existing">
+                <Paperclip size={14} className="text-gray-500" />
+                <span className="text-xs font-medium truncate flex-1">{receiptAttachment.name}</span>
+                {editingReceiptId && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleViewAttachment(editingReceiptId)}
+                      className="btn btn-outline btn-sm px-2"
+                      title="View attachment"
+                      data-testid="receipt-attachment-view"
+                    >
+                      <Eye size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(editingReceiptId)}
+                      className="btn btn-danger btn-sm px-2"
+                      title="Remove attachment"
+                      data-testid="receipt-attachment-remove"
+                    >
+                      <X size={12} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => receiptFileRef.current?.click()}
+                className="btn btn-outline w-full text-xs"
+                data-testid="receipt-attachment-pick"
+              >
+                <Paperclip size={14} /> {pendingFile ? pendingFile.name : 'Attach cheque / UPI screenshot'}
+              </button>
+            )}
+            {pendingFile && !receiptAttachment && (
+              <div className="text-[11px] text-gray-500 mt-1 flex items-center gap-1">
+                <Paperclip size={11} /> Will upload on save: <span className="font-semibold">{pendingFile.name}</span>
+                <button type="button" className="text-red-500 ml-1" onClick={() => setPendingFile(null)} data-testid="receipt-attachment-clear">clear</button>
+              </div>
+            )}
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
