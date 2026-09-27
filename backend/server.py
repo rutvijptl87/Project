@@ -10584,6 +10584,8 @@ async def create_receipt(data: ReceiptIn, current_user: dict = Depends(auth_modu
         if project:
             doc["project_name"] = project.get("name", "")
     await db.receipts.insert_one(doc)
+    # Mirror as a project payment (so the project Received/Outstanding + Dashboard KPIs stay in sync)
+    await _sync_receipt_payment_mirror(doc)
     doc.pop("_id", None)
     return doc
 
@@ -10607,15 +10609,60 @@ async def update_receipt(receipt_id: str, data: ReceiptIn, current_user: dict = 
             upd["project_name"] = project.get("name", "")
     await db.receipts.update_one({"id": receipt_id}, {"$set": upd})
     doc = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    # Re-sync mirror payment; also recompute the OLD project if it changed
+    old_project_id = (existing or {}).get("project_id") or None
+    await _sync_receipt_payment_mirror(doc, previous_project_id=old_project_id)
     return doc
 
 
 @api_router.delete("/receipts/{receipt_id}")
 async def delete_receipt(receipt_id: str, current_user: dict = Depends(auth_module.get_current_user)):
-    res = await db.receipts.delete_one({"id": receipt_id})
-    if not res.deleted_count:
+    existing = await db.receipts.find_one({"id": receipt_id}, {"_id": 0})
+    if not existing:
         raise HTTPException(404, "Receipt not found")
+    # Remove mirror payment and recompute the linked project (if any)
+    await db.payments.delete_many({"receipt_ref": receipt_id})
+    proj_id = existing.get("project_id") or ""
+    if proj_id:
+        await _recalculate_project_received(proj_id)
+    await db.receipts.delete_one({"id": receipt_id})
     return {"success": True}
+
+
+async def _sync_receipt_payment_mirror(receipt: dict, previous_project_id: Optional[str] = None) -> None:
+    """Keep a mirror row in `payments` collection for a receipt so that a project's
+    received/outstanding stays in sync when a Without-Bill receipt is attached to a project.
+    Deletes any prior mirror rows for this receipt, then inserts a fresh one if a project is set.
+    Finally recomputes affected project totals."""
+    receipt_id = receipt.get("id")
+    if not receipt_id:
+        return
+    await db.payments.delete_many({"receipt_ref": receipt_id})
+    new_project_id = receipt.get("project_id") or ""
+    if new_project_id:
+        project = await db.projects.find_one({"id": new_project_id}, {"_id": 0, "project_code": 1})
+        mirror = {
+            "id": _new_id(),
+            "project_id": new_project_id,
+            "project_code": (project or {}).get("project_code", ""),
+            "amount": float(receipt.get("amount", 0) or 0),
+            "payment_date": receipt.get("date", "") or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "notes": f"Without-Bill Receipt {receipt.get('receipt_no','')} — {receipt.get('mode','')}"
+                     + (f" — {receipt.get('description') or receipt.get('notes','')}"
+                        if (receipt.get('description') or receipt.get('notes')) else ""),
+            "invoice_no": receipt.get("receipt_no", ""),
+            "receipt_ref": receipt_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await db.payments.insert_one(mirror)
+    # Recompute totals on both affected projects (old + new)
+    affected: set = set()
+    if previous_project_id:
+        affected.add(previous_project_id)
+    if new_project_id:
+        affected.add(new_project_id)
+    for pid in affected:
+        await _recalculate_project_received(pid)
 
 
 # ============================================================
@@ -10684,8 +10731,13 @@ async def _build_monthly_statement(month: int, year: int) -> dict:
         without_bill_total += amt
 
     # 3) Payments (Project payments collection) — includes invoice-linked payments too
+    #    Exclude mirror rows created by Without-Bill receipts (they are appended separately below)
     proj_payments = await db.payments.find(
-        {"payment_date": {"$gte": start, "$lt": end}}, {"_id": 0}
+        {
+            "payment_date": {"$gte": start, "$lt": end},
+            "$or": [{"receipt_ref": {"$exists": False}}, {"receipt_ref": None}, {"receipt_ref": ""}],
+        },
+        {"_id": 0},
     ).sort("payment_date", 1).to_list(10000)
     payments = []
     payments_total = 0.0

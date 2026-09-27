@@ -42,6 +42,7 @@ const MonthlyStatementPage = () => {
   const [exporting, setExporting] = useState(false);
 
   const [clients, setClients] = useState([]);
+  const [architects, setArchitects] = useState([]);
   const [projects, setProjects] = useState([]);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [editingReceiptId, setEditingReceiptId] = useState(null);
@@ -65,15 +66,23 @@ const MonthlyStatementPage = () => {
   useEffect(() => {
     const loadStatic = async () => {
       try {
-        const [c, p] = await Promise.all([api.get('/clients'), api.get('/projects')]);
+        const [c, p, a] = await Promise.all([api.get('/clients'), api.get('/projects'), api.get('/architects')]);
         setClients(c.data || []);
         setProjects(p.data || []);
+        setArchitects(a.data || []);
       } catch (err) {
         console.error(err);
       }
     };
     loadStatic();
   }, []);
+
+  // Unified client/architect list for the receipt "Client" dropdown
+  const clientArchitectOptions = useMemo(() => {
+    const cs = (clients || []).map((c) => ({ id: c.id, name: c.name, isArchitect: false }));
+    const as = (architects || []).map((a) => ({ id: a.id, name: a.name, isArchitect: true }));
+    return [...cs, ...as].sort((x, y) => (x.name || '').localeCompare(y.name || ''));
+  }, [clients, architects]);
 
   const openReceiptModal = (receipt = null) => {
     if (receipt) {
@@ -158,7 +167,8 @@ const MonthlyStatementPage = () => {
 
   const filteredProjects = useMemo(() => {
     if (!receiptDraft.client_id) return projects;
-    return projects.filter((p) => p.client_id === receiptDraft.client_id);
+    // Match either client_id or architect_id (unified selector)
+    return projects.filter((p) => p.client_id === receiptDraft.client_id || p.architect_id === receiptDraft.client_id);
   }, [projects, receiptDraft.client_id]);
 
   const t = data?.totals;
@@ -514,19 +524,19 @@ const MonthlyStatementPage = () => {
               </div>
             </div>
             <div>
-              <label className="label">Client</label>
+              <label className="label">Client / Architect</label>
               <select
                 className="input"
                 value={receiptDraft.client_id}
                 onChange={(e) => {
-                  const c = clients.find((x) => x.id === e.target.value);
+                  const c = clientArchitectOptions.find((x) => x.id === e.target.value);
                   setReceiptDraft({ ...receiptDraft, client_id: e.target.value, client_name: c?.name || '', project_id: '', project_name: '' });
                 }}
                 data-testid="receipt-client"
               >
                 <option value="">— Select —</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
+                {clientArchitectOptions.map((c) => (
+                  <option key={c.id} value={c.id}>{c.isArchitect ? `${c.name} (Architect)` : c.name}</option>
                 ))}
               </select>
             </div>
