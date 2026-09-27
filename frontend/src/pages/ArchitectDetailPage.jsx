@@ -683,9 +683,9 @@ const ArchitectDetailPage = () => {
 };
 
 const Kpi = ({ label, value, color }) => (
-  <div className="card p-4">
+  <div className="card p-4 min-w-0">
     <div className="text-xs uppercase tracking-widest" style={{ color: 'var(--cc-text-muted)' }}>{label}</div>
-    <div className="font-mono-data text-2xl font-semibold mt-1" style={{ color: color || 'var(--cc-dark-green)' }}>{value}</div>
+    <div className="font-mono-data text-lg sm:text-2xl font-semibold mt-1 break-words" style={{ color: color || 'var(--cc-dark-green)', overflowWrap: 'anywhere' }}>{value}</div>
   </div>
 );
 

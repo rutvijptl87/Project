@@ -515,3 +515,9 @@ User asked for two follow-ups on the account role:
 - **Backend**: `GET /api/clients/{id}` now returns an `architects` array — unique architects derived from the client's projects + audits (via `architect_id`), each with name/phone/email/company + `project_count` + `audit_count`, sorted by name.
 - **Frontend**: `ClientDetailPage.jsx` has a new "Architects linked to {client}" card with a table (Name / Company / Phone / Email / Projects / Audits) and an "Open architect" button → `/architects/:id`. Empty state shows when none linked.
 - **Verified by testing agent**: 100% backend (4/4 pytest) + 100% frontend incl. mobile overflow + regressions. Report: `/app/test_reports/iteration_5.json`. Regression test: `/app/backend/tests/test_client_detail_architects.py`.
+
+## 2026-02-27 (contd) — Architect Detail Merge: clients brought by architect
+- **Backend**: `GET /api/architects/{id}` now returns a `clients` array — unique clients aggregated from the architect's projects + audits (audits bridged via client_id), each with name/phone/email/company + project_count/audit_count + quoted_total/received_total/outstanding_total.
+- **Frontend**: `ArchitectDetailPage.jsx` has a new "Clients brought by {architect}" card (Client / Company / Phone / Projects / Audits / Quoted / Received / Outstanding — red when >0) with "Open client" button → `/clients/:id`.
+- **Bonus fix**: KPI cards on Architect Detail now wrap large INR values on mobile (were clipped, e.g. "₹ 37,62,000.0|0").
+- **Verified by testing agent**: 100% backend + frontend. Report: `/app/test_reports/iteration_6.json`. Regression: `/app/backend/tests/test_architect_clients.py`.

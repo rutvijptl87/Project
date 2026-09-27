@@ -1,0 +1,25 @@
+{
+  "summary": "Tested Same-Merge reverse map for architects (clients brought by architect). Backend: 3/3 substantive pytest tests pass (16 clients for Tanay Mehta with correct totals math and reconciliation, dedup verified via count == projects-per-client, response keys regression intact, empty-state architect returns clients:[]). Dedup test skipped only because Tanay has no client with >1 project (each client appears once anyway — dedup implicitly validated). Frontend: Clients card renders with header 'Clients brought by Tanay Mehta (16)', 16 rows, Outstanding column uses inline color #b91c1c (not text-red-600 class) so it does show red visually. Eye button navigates to /clients/<id> correctly. Mobile 390x844 shows a 23px horizontal overflow but the culprit is the PRE-EXISTING architect-projects-table (not the new clients-card which measures 358px inside viewport). Regression: KPI cards, work items table, and documents card unchanged.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ArchitectDetailPage (mobile 390x844)", "issues": ["Pre-existing horizontal page overflow (~23px) caused by architect-projects-table + KPI cards, NOT by the new clients card. Consider wrapping projects table in overflow-x-auto and making KPI grid responsive. Out of scope for this feature but worth noting."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_architect_clients.py", "/app/test_reports/pytest/architect_clients.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Outstanding red styling uses inline style color=#b91c1c instead of Tailwind class — fine, matches existing table conventions on this page. No action needed.",
+    "Empty-state test in fetch-via-browser hit 401 because /api/architects list requires bearer token; not a bug (cookies auth in this app is via Authorization header set by axios interceptor). Backend pytest handled it via bearer token."
+  ],
+  "updated_files": ["/app/backend/tests/test_architect_clients.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin: rutvij0213 / Rutvij4141*",
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Feature verified end-to-end. Backend regression tests at /app/backend/tests/test_architect_clients.py. Login placeholder for username is literally 'rutvij0213' (not 'Username'); use get_by_placeholder('rutvij0213') and get_by_placeholder('Your password'). Outstanding column uses inline color (not text-red-600). Mobile overflow on ArchitectDetail is pre-existing.",
+  "rca of the issue": "N/A — no issues."
+}
