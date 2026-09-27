@@ -521,3 +521,9 @@ User asked for two follow-ups on the account role:
 - **Frontend**: `ArchitectDetailPage.jsx` has a new "Clients brought by {architect}" card (Client / Company / Phone / Projects / Audits / Quoted / Received / Outstanding — red when >0) with "Open client" button → `/clients/:id`.
 - **Bonus fix**: KPI cards on Architect Detail now wrap large INR values on mobile (were clipped, e.g. "₹ 37,62,000.0|0").
 - **Verified by testing agent**: 100% backend + frontend. Report: `/app/test_reports/iteration_6.json`. Regression: `/app/backend/tests/test_architect_clients.py`.
+
+## 2026-02-27 (contd) — Overdue pill + Receipt attachments
+- **OVERDUE pill (Engineering Tasks)**: `GET /api/tasks/paginated` accepts `overdue=true` (due_date < today, status not done/cancelled) and always returns `total_overdue`. Red pill (`filter-overdue`) with live count, AND-combines with other pills, removable chip in Active Filters bar.
+- **Receipt attachments**: GridFS bucket `receipt_attachments`. `POST/GET/DELETE /api/receipts/{id}/attachment` (images + PDF, max 10 MB, upload replaces old, receipt delete cascades). Frontend: attachment section in Record Receipt modal (choose file → uploads after save; View/Remove for existing), paperclip button per row in Without-Bill table opens attachment in a new tab.
+- **Latent bug fixed**: monthly-statement `without_bill` rows now include `id`, `client_id`, `project_id`, `notes`, attachment fields — edit-from-statement previously would have hit `PUT /receipts/undefined`.
+- **Verified by testing agent**: 11/11 backend pytest + full frontend incl. mobile. Report: `/app/test_reports/iteration_7.json`. Regression: `/app/backend/tests/test_iteration7_overdue_and_attachment.py`.

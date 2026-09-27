@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 7 tested overdue filter (Engineering Tasks) and receipt attachment (Monthly Statement). Backend: 11/11 pytest cases pass covering total_overdue, overdue=true filtering, exclusion of done/null due, GridFS attachment upload/get/delete/replace, txt rejection, missing receipt 404, cascade delete-receipt-removes-attachment, and monthly-statement without_bill row shape (id + attachment fields). Frontend: OVERDUE pill visible with count '1 OVERDUE', clicking filters to only 'DueFilter test - inside week' (outside-week correctly excluded); active filter chip 'Due: Overdue' appears and X clears it restoring full list (3 rows). Receipt attachment upload works end-to-end: paperclip button appears with testid btn-view-receipt-attachment-<no>, click opens blob: URL in new tab. Edit modal shows existing chip, View/Remove buttons, Remove opens SweetAlert confirmation. Amount edit regression (id in without_bill) works: 888.88 persists. Mobile 390x844: no horizontal overflow, pills wrap, modal attachment section usable.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration7_overdue_and_attachment.py",
+    "/app/test_reports/pytest/iteration7.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: status pills (filter-pending, filter-in-progress, filter-done, filter-cancelled, filter-all) in EngineeringTasksPage lack data-testid; only filter-overdue is testid-attributed. Adding testids to sibling pills would help future automated tests.",
+    "PaginatedTasks response uses 'data' key for the items array (not 'items'); consider naming consistency across paginated list endpoints for future maintenance."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration7_overdue_and_attachment.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin rutvij0213 / Rutvij4141* (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Test receipts created and deleted per test (TEST_ prefixed notes). No lingering seed data.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Login button label is 'Sign in' (lowercase 'in'). Post-login URL is '/' not '/dashboard'. Paginated tasks endpoint returns items under 'data' key. Receipt POST field is 'date' (not 'receipt_date'); there is no 'without_bill' flag — all receipts in the receipts collection are treated as without-bill in monthly-statement. Attachment remove flow uses SweetAlert (swal2) dialog, not native browser dialog — must click 'Yes, remove' button explicitly. Monthly statement endpoint is /api/reports/monthly-statement (not /api/monthly-statement)."
+}
