@@ -1813,11 +1813,43 @@ async def get_architect_detail(architect_id: str):
         sum(1 for p in projects if p.get("status") == "Settled")
         + sum(1 for a in audits if a.get("status") == "Settled")
     )
+
+    # Reverse map: unique clients this architect has brought work from
+    # (projects linked directly; audits bridged via client_id of those projects)
+    all_client_ids = list(dict.fromkeys(
+        [p.get("client_id") for p in projects if p.get("client_id")]
+        + [a.get("client_id") for a in audits if a.get("client_id")]
+    ))
+    linked_clients = []
+    if all_client_ids:
+        client_docs = await db.clients.find({"id": {"$in": all_client_ids}}, {"_id": 0}).to_list(500)
+        client_map = {cd["id"]: cd for cd in client_docs if cd.get("id")}
+        for cid in all_client_ids:
+            cdoc = client_map.get(cid)
+            c_projects = [p for p in projects if p.get("client_id") == cid]
+            c_audits = [a for a in audits if a.get("client_id") == cid]
+            quoted = sum(p.get("quoted_amount", 0) for p in c_projects) + sum(a.get("total_amount", 0) for a in c_audits)
+            received = sum(p.get("received_amount", 0) for p in c_projects) + sum(a.get("received_amount", 0) for a in c_audits)
+            linked_clients.append({
+                "id": cid,
+                "name": (cdoc or {}).get("name", "—"),
+                "phone": (cdoc or {}).get("phone", ""),
+                "email": (cdoc or {}).get("email", ""),
+                "company": (cdoc or {}).get("company", ""),
+                "project_count": len(c_projects),
+                "audit_count": len(c_audits),
+                "quoted_total": round(quoted, 2),
+                "received_total": round(received, 2),
+                "outstanding_total": round(quoted - received, 2),
+            })
+        linked_clients.sort(key=lambda x: (x["name"] or "").lower())
+
     return {
         "architect": architect,
         "projects": projects,
         "audits": audits,
         "documents": documents,
+        "clients": linked_clients,
         "stats": {
             "total_projects": len(projects),
             "total_audits": len(audits),
