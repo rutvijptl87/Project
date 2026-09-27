@@ -1990,11 +1990,41 @@ async def get_client_detail(client_id: str):
         sum(1 for p in projects if p.get("status") == "Settled")
         + sum(1 for a in audits if a.get("status") == "Settled")
     )
+
+    # Unique architects who worked on this client's projects / audits
+    arch_ids = []
+    for p in projects:
+        if p.get("architect_id"):
+            arch_ids.append(p["architect_id"])
+    for a in audits:
+        if a.get("architect_id"):
+            arch_ids.append(a["architect_id"])
+    uniq_arch_ids = list(dict.fromkeys(arch_ids))
+    linked_architects = []
+    if uniq_arch_ids:
+        arch_docs = await db.architects.find({"id": {"$in": uniq_arch_ids}}, {"_id": 0}).to_list(500)
+        arch_map = {a["id"]: a for a in arch_docs if a.get("id")}
+        for aid in uniq_arch_ids:
+            arch = arch_map.get(aid)
+            proj_cnt = sum(1 for p in projects if p.get("architect_id") == aid)
+            aud_cnt = sum(1 for a in audits if a.get("architect_id") == aid)
+            linked_architects.append({
+                "id": aid,
+                "name": (arch or {}).get("name", "—"),
+                "phone": (arch or {}).get("phone", ""),
+                "email": (arch or {}).get("email", ""),
+                "company": (arch or {}).get("company", ""),
+                "project_count": proj_cnt,
+                "audit_count": aud_cnt,
+            })
+        linked_architects.sort(key=lambda x: (x["name"] or "").lower())
+
     return {
         "client": client_doc,
         "projects": projects,
         "audits": audits,
         "documents": documents,
+        "architects": linked_architects,
         "stats": {
             "total_projects": len(projects),
             "total_audits": len(audits),

@@ -105,6 +105,7 @@ const ClientDetailPage = () => {
   const { client: c, projects, stats } = data;
   const audits = data.audits || [];
   const documents = data.documents || [];
+  const linkedArchitects = data.architects || [];
   // Combined list of projects + audits so they show in one "work items" table.
   const combined = [
     ...projects.map((p) => ({ ...p, __kind: 'project' })),
@@ -417,6 +418,50 @@ const ClientDetailPage = () => {
                         <FileText size={13}/>
                       </button>
                     </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Architects linked to this client (via projects / audits) */}
+      <div className="card overflow-hidden mt-6" data-testid="client-architects-card">
+        <div className="p-5 border-b flex items-center justify-between flex-wrap gap-2" style={{ borderColor: 'var(--cc-border)' }}>
+          <h2 className="font-head text-xl font-bold flex items-center gap-2" style={{ color: 'var(--cc-dark-green)' }}>
+            <Users size={18}/> Architects linked to {c.name} ({linkedArchitects.length})
+          </h2>
+          <Link to="/architects" className="btn btn-outline btn-sm" data-testid="client-go-to-architects">Manage Architects</Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="cc-table" data-testid="client-architects-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th className="hidden sm:table-cell">Company</th>
+                <th className="hidden sm:table-cell">Phone</th>
+                <th className="hidden md:table-cell">Email</th>
+                <th className="text-center">Projects</th>
+                <th className="text-center">Audits</th>
+                <th className="text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linkedArchitects.length === 0 ? (
+                <tr><td colSpan={7} className="text-center py-8" style={{ color: 'var(--cc-text-muted)' }}>No architects linked to this client yet.</td></tr>
+              ) : linkedArchitects.map((a) => (
+                <tr key={a.id} data-testid={`client-architect-row-${a.id}`}>
+                  <td className="font-medium">{a.name}</td>
+                  <td className="text-sm hidden sm:table-cell">{a.company || <span className="text-gray-400">—</span>}</td>
+                  <td className="text-sm hidden sm:table-cell font-mono-data">{a.phone || <span className="text-gray-400">—</span>}</td>
+                  <td className="text-sm hidden md:table-cell">{a.email || <span className="text-gray-400">—</span>}</td>
+                  <td className="text-center font-semibold">{a.project_count}</td>
+                  <td className="text-center font-semibold">{a.audit_count}</td>
+                  <td className="text-center">
+                    <Link to={`/architects/${a.id}`} className="btn btn-outline btn-sm" title="Open architect" data-testid={`client-architect-open-${a.id}`}>
+                      <Eye size={13}/>
+                    </Link>
                   </td>
                 </tr>
               ))}
