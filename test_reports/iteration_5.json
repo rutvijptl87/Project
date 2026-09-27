@@ -1,0 +1,24 @@
+{
+  "summary": "Tested Client Detail Merge (architects linked to a client). Backend: 4/4 pytest tests pass — Bygging client returns Tanay Mehta with project_count=1, client 'sdd' returns architects:[], existing fields (client/projects/audits/documents/stats) unchanged, architects deduped across projects+audits. Frontend: verified Architects card renders (data-testid='client-architects-card'), Tanay Mehta row shown with correct counts, Open architect button navigates to /architects/<id>, empty-state text shown for client 'sdd', mobile 390x844 has no horizontal page overflow, Documents card + Projects/Audits work-items table still render (regression OK).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_client_detail_architects.py",
+    "/app/test_reports/pytest/iter5_client_arch.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: linked_architects.sort() is inside the `if uniq_arch_ids` block — fine, but consider always returning a stable list; currently empty list is returned untouched which is OK.",
+    "Nit (existing pre-existing warning, not part of this feature): recharts container width/height(-1) warnings on dashboard — not blocking."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_client_detail_architects.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin rutvij0213 / Rutvij4141* (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None — used existing data (client fc9029e0... Bygging Lift & weld PVT.LTD with architect Tanay Mehta, client 'sdd' with no projects).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Feature verified end-to-end. Backend test file /app/backend/tests/test_client_detail_architects.py can be reused for regression. Data-testids on ClientDetailPage architects card: client-architects-card, client-architects-table, client-architect-row-<id>, client-architect-open-<id>, client-go-to-architects.",
+  "rca of the issue": "N/A — no issues found."
+}
