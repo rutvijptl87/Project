@@ -1,0 +1,24 @@
+{
+  "summary": "Iteration 20 — Without-Bill Receipt ↔ Project sync + Monthly Statement de-dup + Architect option in Record Receipt modal. Backend: 4/4 pytest passed (create receipt with project_id increments project.received_amount; PUT amount 7500→3000 updates mirror to 3000; project swap A→B reverses A and applies to B; DELETE reverts totals and removes mirror; monthly-statement shows receipt exactly once — no mirror leak; receipt without project has no mirror and appears once in without_bill+payments; /api/architects works). Frontend: Monthly Statement receipt modal Client/Architect dropdown lists 8 architects with '(Architect)' suffix and includes 'Tanay Mehta (Architect)'. Selecting an architect (Tanay Mehta) filters Project dropdown correctly (1 project '3332' linked via architect_id).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration20_receipts_project_sync.py",
+    "/app/test_reports/pytest/iter20.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py Payment model has extra='ignore' and doesn't declare receipt_ref → the mirror flag is stored in Mongo but stripped in /api/payments responses. Not a bug (intended), but future callers wanting to identify mirror rows via API must rely on invoice_no matching receipt_no or add receipt_ref to the Payment schema.",
+    "_sync_receipt_payment_mirror correctly handles edit-with-project-change by recomputing both old and new project totals — verified end-to-end.",
+    "_build_monthly_statement de-dup filter uses $or exists/None/'' — works correctly; existing pre-mirror payment rows without the field also pass through as expected.",
+    "server.py is 13015 lines — still exceeds the 700-line guideline (noted in prior iterations, not blocking)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration20_receipts_project_sync.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin rutvij0213 / Rutvij4141*",
+  "seed_data_creation": "Two throwaway projects (TEST_RCP_P1_*, TEST_RCP_P2_*) auto-created and auto-deleted by the fixture in test_iteration20_receipts_project_sync.py — no residual data.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 20 feature (receipt→project sync + architect selector) verified. Backend test file /app/backend/tests/test_iteration20_receipts_project_sync.py can be reused as regression. UI: Record Receipt modal is opened from /monthly-statement button 'Record Receipt (Without Bill)' — selectors: receipt-client, receipt-project, receipt-amount, receipt-mode, receipt-date, btn-cancel-receipt. Login page inputs are placeholder-based (input[placeholder='rutvij0213'] and input[type='password']); use press_sequentially (not fill) to avoid detached-handle errors observed in Playwright container.",
+  "rca of the issue": "N/A — no issues found."
+}
