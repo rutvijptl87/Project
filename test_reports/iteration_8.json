@@ -1,0 +1,21 @@
+{
+  "summary": "Backend duplicate-blocking + GET /api/clients/recent and all frontend duplicate/alert/use-existing/open-existing flows verified. 12/12 backend pytest cases pass. All 7 frontend scenarios (recent clients section + hiding on type + select, inline client dup 'sdd', inline architect dup 'Sagar Todankar', empty-name validation, Clients page dup, Architects page dup) pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_duplicates_and_recent.py",
+    "/app/test_reports/pytest/dup_recent.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "backend _find_duplicate_contact loads full collection into memory for every create/update – fine for current ~<1k rows but should move to indexed queries (normalised name_lower, phone_digits, email_lower fields) if the dataset grows.",
+    "GET /api/clients/recent loads 200 projects + 200 audits each call with no auth check on the usage of created_at ordering – acceptable but could be a single aggregation."
+  ],
+  "updated_files": ["/app/backend/tests/test_duplicates_and_recent.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% (7/7 scenarios)"},
+  "test_credentials": "admin rutvij0213 / Rutvij4141* (login API returns {token,...})",
+  "seed_data_creation": "Fixture creates TEST_DupClient_A/B, TEST_DupArch_A/B, TEST_Recent_C0/C1 + TEST_RecProj_* projects and TEST_FreshClient_Z1 / TEST_FreshArch_Z1 — all deleted in fixture teardown.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Login payload returns 'token' (not 'access_token'). Project form client InlinePicker testid prefix is 'project-form-client-' so search-input = 'project-form-client-search-input', add-new-btn = 'project-form-client-add-new-btn'. Clients/Architects page add modals use data-testid='client-form-name' / 'architect-form-name' and 'client-form-save' / 'architect-form-save'. Duplicate alert testids: 'inline-client-duplicate-alert', 'inline-architect-duplicate-alert', 'client-form-duplicate-alert', 'architect-form-duplicate-alert', with child testids '*-use-existing-btn' / '*-open-existing-link'. Existing seed records: client 'sdd' (id d8ec3efe-...), architect 'Sagar Todankar' phone 9833712135 (id 1ce69f0b-...)."
+}

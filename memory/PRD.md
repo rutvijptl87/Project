@@ -531,3 +531,9 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Bug Fix: Clients/Architects missing from Project form picker
 - Root cause: `GET /api/clients` and `GET /api/architects` hard-capped results at 1000 (`to_list(1000)`), so clients beyond the first 1000 never reached the InlinePicker ("Showing 0 of 1000 clients").
 - Fix: removed the cap on both list endpoints (`to_list(None)`). Verified with 1110 seeded clients → all returned, oldest client searchable in New Project form. Test data cleaned up.
+
+## 2026-06 — Duplicate Client/Architect Warning + Recent Clients First
+- Duplicate check (name / phone last-10-digits / email) BLOCKS save on POST+PUT /clients and /architects with structured 409 `{message, field, duplicate}`.
+- New `DuplicateAlert` component: red "Duplicate <field> — not saved" banner; "Use existing" (InlinePicker popups on Project/Audit/Documents forms) or "Open existing" link (Clients/Architects pages).
+- `GET /api/clients/recent?limit=5` — clients from newest projects/audits; InlinePicker shows "Recently used" section at top when search is empty.
+- Testing: iteration_8.json — backend 12/12, frontend 7/7 passed.
