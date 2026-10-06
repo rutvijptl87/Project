@@ -1464,7 +1464,7 @@ async def verify_gstin(gstin: str, exclude_id: Optional[str] = None):
 
 @api_router.get("/clients", response_model=List[Client])
 async def list_clients():
-    items = await db.clients.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    items = await db.clients.find({}, {"_id": 0}).sort("created_at", -1).to_list(None)
     return items
 
 
@@ -1746,7 +1746,7 @@ async def delete_client(client_id: str):
 # ---------------------- ARCHITECTS ----------------------
 @api_router.get("/architects", response_model=List[Architect])
 async def list_architects():
-    items = await db.architects.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    items = await db.architects.find({}, {"_id": 0}).sort("created_at", -1).to_list(None)
     return items
 
 class PaginatedArchitects(BaseModel):

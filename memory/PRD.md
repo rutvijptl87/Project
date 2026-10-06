@@ -527,3 +527,7 @@ User asked for two follow-ups on the account role:
 - **Receipt attachments**: GridFS bucket `receipt_attachments`. `POST/GET/DELETE /api/receipts/{id}/attachment` (images + PDF, max 10 MB, upload replaces old, receipt delete cascades). Frontend: attachment section in Record Receipt modal (choose file → uploads after save; View/Remove for existing), paperclip button per row in Without-Bill table opens attachment in a new tab.
 - **Latent bug fixed**: monthly-statement `without_bill` rows now include `id`, `client_id`, `project_id`, `notes`, attachment fields — edit-from-statement previously would have hit `PUT /receipts/undefined`.
 - **Verified by testing agent**: 11/11 backend pytest + full frontend incl. mobile. Report: `/app/test_reports/iteration_7.json`. Regression: `/app/backend/tests/test_iteration7_overdue_and_attachment.py`.
+
+## 2026-06 — Bug Fix: Clients/Architects missing from Project form picker
+- Root cause: `GET /api/clients` and `GET /api/architects` hard-capped results at 1000 (`to_list(1000)`), so clients beyond the first 1000 never reached the InlinePicker ("Showing 0 of 1000 clients").
+- Fix: removed the cap on both list endpoints (`to_list(None)`). Verified with 1110 seeded clients → all returned, oldest client searchable in New Project form. Test data cleaned up.
