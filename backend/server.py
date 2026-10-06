@@ -9684,6 +9684,8 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
         
     doc["type"] = t
     doc["invoice_no"] = inv_no
+    if existing.get("invoice_date"):
+        doc["invoice_date"] = existing["invoice_date"]
     
     await db.invoices.replace_one({"id": invoice_id}, doc)
     

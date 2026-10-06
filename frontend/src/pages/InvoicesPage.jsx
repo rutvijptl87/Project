@@ -241,6 +241,7 @@ const InvoicesPage = () => {
     setFormType(inv.type);
     setEditingId(inv.id);
     setDraft({
+      invoice_date: inv.invoice_date || '',
       expiry_date: inv.expiry_date || '',
       hsn_code: inv.hsn_code || '998332',
       client_id: inv.client_id || '',
@@ -411,7 +412,7 @@ const InvoicesPage = () => {
         })),
         tds_percent: draft.tds_percent === '' ? 0 : parseInt(draft.tds_percent, 10) || 0,
         type: formType,
-        invoice_date: new Date().toISOString().split('T')[0]
+        invoice_date: editingId ? (draft.invoice_date || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0]
       };
 
       let r;
@@ -956,7 +957,7 @@ const InvoicesPage = () => {
                   {/* Flat Read-Only Date */}
                   <FlatReadOnlyField
                     label="Invoice Date"
-                    value={editingId ? draft.invoice_date : new Date().toLocaleDateString('en-IN')}
+                    value={editingId && draft.invoice_date ? new Date(draft.invoice_date + 'T00:00:00').toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}
                   />
 
                   {/* Editable HSN Code */}

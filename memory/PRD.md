@@ -537,3 +537,7 @@ User asked for two follow-ups on the account role:
 - New `DuplicateAlert` component: red "Duplicate <field> — not saved" banner; "Use existing" (InlinePicker popups on Project/Audit/Documents forms) or "Open existing" link (Clients/Architects pages).
 - `GET /api/clients/recent?limit=5` — clients from newest projects/audits; InlinePicker shows "Recently used" section at top when search is empty.
 - Testing: iteration_8.json — backend 12/12, frontend 7/7 passed.
+
+## 2026-06 — Bug Fix: Invoice date reset on edit
+- Root cause: InvoicesPage handleSubmit always sent `invoice_date = today`, even on edit (e.g. marking payment received), so saved/downloaded invoices showed the current date.
+- Fix: edit form keeps original `invoice_date`; backend PUT /invoices/{id} always preserves existing invoice_date. Verified via curl + UI (CC > ARL > 058 kept 2026-09-26).

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { toast } from 'react-toastify';
-import { Plus, ArrowUpDown, RefreshCw, Menu, Trash2 } from 'lucide-react';
+import { Plus, ArrowUpDown, RefreshCw, Menu, Trash2, X } from 'lucide-react';
 import Pagination from '../components/Pagination';
 
 const TaxCategoryListPage = () => {
@@ -159,17 +159,11 @@ const TaxCategoryListPage = () => {
       }
       
       setSelectedItems([]);
-      if (typeof load === 'function') load();
-      else if (typeof fetchOpportunityTypes === 'function') fetchOpportunityTypes();
-      else if (typeof fetchCampaigns === 'function') fetchCampaigns();
-      else if (typeof fetchEmailTemplates === 'function') fetchEmailTemplates();
+      load();
     } catch (err) {
       console.error(err);
       import('react-toastify').then(m => m.toast.error('An error occurred during deletion'));
-      if (typeof load === 'function') load();
-      else if (typeof fetchOpportunityTypes === 'function') fetchOpportunityTypes();
-      else if (typeof fetchCampaigns === 'function') fetchCampaigns();
-      else if (typeof fetchEmailTemplates === 'function') fetchEmailTemplates();
+      load();
     }
   };
 

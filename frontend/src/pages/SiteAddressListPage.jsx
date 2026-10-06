@@ -149,17 +149,11 @@ const SiteAddressListPage = () => {
       }
       
       setSelectedItems([]);
-      if (typeof load === 'function') load();
-      else if (typeof fetchOpportunityTypes === 'function') fetchOpportunityTypes();
-      else if (typeof fetchCampaigns === 'function') fetchCampaigns();
-      else if (typeof fetchEmailTemplates === 'function') fetchEmailTemplates();
+      load();
     } catch (err) {
       console.error(err);
       import('react-toastify').then(m => m.toast.error('An error occurred during deletion'));
-      if (typeof load === 'function') load();
-      else if (typeof fetchOpportunityTypes === 'function') fetchOpportunityTypes();
-      else if (typeof fetchCampaigns === 'function') fetchCampaigns();
-      else if (typeof fetchEmailTemplates === 'function') fetchEmailTemplates();
+      load();
     }
   };
 
