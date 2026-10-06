@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, API } from '../lib/api';
+import { parseSaveError } from '../components/DuplicateAlert';
 import { formatINR } from '../lib/format';
 import { ArrowLeft, Phone, Mail, Eye, FileText, Users, Building2, FileSignature, Pencil, Trash2, Save, X, ArrowRightLeft, CheckSquare, Download } from 'lucide-react';
 import { downloadFile } from '../lib/download';
@@ -137,7 +138,7 @@ const ClientDetailPage = () => {
       setEditOpen(false);
       load();
     } catch (err) {
-      setEditError(err?.response?.data?.detail || 'Failed to save');
+      setEditError(parseSaveError(err).message);
     } finally { setEditSaving(false); }
   };
 

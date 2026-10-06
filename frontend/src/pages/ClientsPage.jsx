@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useUndo } from '../lib/undo';
 import Modal from '../components/Modal';
+import DuplicateAlert, { parseSaveError } from '../components/DuplicateAlert';
 import { Plus, Pencil, Trash2, Users, Phone, Mail, Search, Upload, Eye, X, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
@@ -161,7 +162,7 @@ const ClientsPage = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return setError('Name is required');
+    if (!form.name.trim()) return setError({ message: 'Name is required' });
     setSaving(true);
     try {
       const payload = {
@@ -180,7 +181,7 @@ const ClientsPage = () => {
       setModalOpen(false);
       load();
     } catch (err) {
-      setError(err?.response?.data?.detail || 'Failed to save');
+      setError(parseSaveError(err));
     } finally { setSaving(false); }
   };
 
@@ -410,7 +411,7 @@ const ClientsPage = () => {
             <label className="label">Address</label>
             <textarea className="textarea" rows={2} value={form.address || ''} onChange={(e) => update('address', e.target.value)} placeholder="e.g. 123 Main St, City, State, ZIP" data-testid="client-form-address" />
           </div>
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          <DuplicateAlert error={error} entityType="client" testIdPrefix="client-form-" />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setModalOpen(false)} className="btn btn-outline">Cancel</button>
             <button type="submit" disabled={saving || (duplicateGstin && form.gstin.toUpperCase() === duplicateGstin)} className="btn btn-primary" data-testid="client-form-save">{saving ? 'Saving...' : 'Save'}</button>

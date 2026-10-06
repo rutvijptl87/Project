@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useUndo } from '../lib/undo';
 import Modal from '../components/Modal';
+import DuplicateAlert, { parseSaveError } from '../components/DuplicateAlert';
 import { Plus, Pencil, Trash2, Compass, Phone, Mail, Search , X } from 'lucide-react';
 import { toast } from 'react-toastify';
 
@@ -101,7 +102,7 @@ const ArchitectsPage = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return setError('Name is required');
+    if (!form.name.trim()) return setError({ message: 'Name is required' });
     setSaving(true);
     try {
       const payload = {
@@ -114,8 +115,7 @@ const ArchitectsPage = () => {
       setModalOpen(false);
       load();
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Failed to save';
-      setError(detail);
+      setError(parseSaveError(err));
     } finally { setSaving(false); }
   };
 
@@ -258,7 +258,7 @@ const ArchitectsPage = () => {
             <label className="label">Place of Supply (Code or State)</label>
             <input className="input" value={form.place_of_supply} onChange={(e) => update('place_of_supply', e.target.value)} data-testid="architect-form-pos" placeholder="e.g. 27 or Maharashtra" />
           </div>
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          <DuplicateAlert error={error} entityType="architect" testIdPrefix="architect-form-" />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setModalOpen(false)} className="btn btn-outline">Cancel</button>
             <button type="submit" disabled={saving} className="btn btn-primary" data-testid="architect-form-save">{saving ? 'Saving...' : 'Save'}</button>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, API } from '../lib/api';
+import { parseSaveError } from '../components/DuplicateAlert';
 import { formatINR } from '../lib/format';
 import { ArrowLeft, Phone, Mail, Pencil, FileText, Eye, Compass, IndianRupee, Briefcase, FileSignature, Trash2, ArrowRightLeft, Save, X, MapPin } from 'lucide-react';
 import { downloadFile } from '../lib/download';
@@ -197,7 +198,7 @@ const ArchitectDetailPage = () => {
       setEditOpen(false);
       load();
     } catch (err) {
-      setEditError(err?.response?.data?.detail || 'Failed to save');
+      setEditError(parseSaveError(err).message);
     } finally { setEditSaving(false); }
   };
 

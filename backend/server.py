@@ -1503,14 +1503,41 @@ async def list_clients_paginated(
     return {"data": items, "total": total}
 
 
+@api_router.get("/clients/recent", response_model=List[Client])
+async def list_recent_clients(limit: int = 5):
+    """Clients used on the most recently created projects/audits, newest first."""
+    projs = await db.projects.find({"client_id": {"$nin": [None, ""]}}, {"_id": 0, "client_id": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+    audits = await db.audits.find({"client_id": {"$nin": [None, ""]}}, {"_id": 0, "client_id": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+    usage = sorted(projs + audits, key=lambda r: r.get("created_at") or "", reverse=True)
+    ordered_ids = list(dict.fromkeys(r["client_id"] for r in usage))
+    docs = await db.clients.find({"id": {"$in": ordered_ids}}, {"_id": 0}).to_list(None)
+    by_id = {d["id"]: d for d in docs}
+    return [by_id[cid] for cid in ordered_ids if cid in by_id][:limit]
+
+
+def _dup_error(kind: str, dup: dict, data, prefix: str) -> HTTPException:
+    if _norm(dup.get("name")) == _norm(data.name):
+        field, val = "name", dup.get("name")
+    elif _digits(dup.get("phone")) == _digits(data.phone):
+        field, val = "phone", dup.get("phone")
+    else:
+        field, val = "email", dup.get("email")
+    return HTTPException(409, {
+        "message": f"{prefix} {kind} with this {field} '{val}' already exists: {dup.get('name')}.",
+        "field": field,
+        "duplicate": {k: dup.get(k, "") for k in ("id", "name", "phone", "email", "company", "firm")},
+    })
+
+
 def _norm(s: Optional[str]) -> str:
     """Normalise a string for duplicate comparison (trim, lowercase, collapse spaces)."""
     return " ".join((s or "").strip().lower().split())
 
 
 def _digits(s: Optional[str]) -> str:
-    """Keep only digits — used so '+91 98765-43210' matches '9876543210'."""
-    return "".join(ch for ch in (s or "") if ch.isdigit())
+    """Keep only digits, ignoring country code — '+91 98765-43210' matches '9876543210'."""
+    d = "".join(ch for ch in (s or "") if ch.isdigit())
+    return d[-10:] if len(d) > 10 else d
 
 
 async def _find_duplicate_contact(
@@ -1528,7 +1555,7 @@ async def _find_duplicate_contact(
         return None
     # Fetch and compare in Python so we can do digits-only / case-insensitive match
     # without needing extra indexes. Collections are small (typically <1000 rows).
-    rows = await collection.find({}, {"_id": 0}).to_list(5000)
+    rows = await collection.find({}, {"_id": 0}).to_list(None)
     for r in rows:
         if exclude_id and r.get("id") == exclude_id:
             continue
@@ -1688,12 +1715,7 @@ async def bulk_import_clients(file: UploadFile = File(...)):
 async def create_client(data: ClientIn):
     dup = await _find_duplicate_contact(db.clients, data.name, data.phone, data.email)
     if dup:
-        reason = (
-            f"name '{dup.get('name')}'" if _norm(dup.get("name")) == _norm(data.name)
-            else f"phone {dup.get('phone')}" if _digits(dup.get("phone")) == _digits(data.phone)
-            else f"email {dup.get('email')}"
-        )
-        raise HTTPException(409, f"A client with this {reason} already exists. Open '{dup.get('name')}' instead, or change the details.")
+        raise _dup_error("client", dup, data, "A")
     doc = data.model_dump()
     doc["id"] = _new_id()
     doc["created_at"] = _now()
@@ -1707,12 +1729,7 @@ async def create_client(data: ClientIn):
 async def update_client(client_id: str, data: ClientIn):
     dup = await _find_duplicate_contact(db.clients, data.name, data.phone, data.email, exclude_id=client_id)
     if dup:
-        reason = (
-            f"name '{dup.get('name')}'" if _norm(dup.get("name")) == _norm(data.name)
-            else f"phone {dup.get('phone')}" if _digits(dup.get("phone")) == _digits(data.phone)
-            else f"email {dup.get('email')}"
-        )
-        raise HTTPException(409, f"Another client with this {reason} already exists.")
+        raise _dup_error("client", dup, data, "Another")
     update = data.model_dump()
     update["place_of_supply"] = format_place_of_supply(update.get("place_of_supply"), update.get("gstin"))
     _stamp_edit(update)
@@ -2077,12 +2094,7 @@ async def get_client_detail(client_id: str):
 async def create_architect(data: ArchitectIn):
     dup = await _find_duplicate_contact(db.architects, data.name, data.phone, data.email)
     if dup:
-        reason = (
-            f"name '{dup.get('name')}'" if _norm(dup.get("name")) == _norm(data.name)
-            else f"phone {dup.get('phone')}" if _digits(dup.get("phone")) == _digits(data.phone)
-            else f"email {dup.get('email')}"
-        )
-        raise HTTPException(409, f"An architect with this {reason} already exists. Open '{dup.get('name')}' instead, or change the details.")
+        raise _dup_error("architect", dup, data, "An")
     doc = data.model_dump()
     doc["id"] = _new_id()
     doc["created_at"] = _now()
@@ -2096,12 +2108,7 @@ async def create_architect(data: ArchitectIn):
 async def update_architect(architect_id: str, data: ArchitectIn):
     dup = await _find_duplicate_contact(db.architects, data.name, data.phone, data.email, exclude_id=architect_id)
     if dup:
-        reason = (
-            f"name '{dup.get('name')}'" if _norm(dup.get("name")) == _norm(data.name)
-            else f"phone {dup.get('phone')}" if _digits(dup.get("phone")) == _digits(data.phone)
-            else f"email {dup.get('email')}"
-        )
-        raise HTTPException(409, f"Another architect with this {reason} already exists.")
+        raise _dup_error("architect", dup, data, "Another")
     update = data.model_dump()
     _stamp_edit(update)
     result = await db.architects.find_one_and_update(

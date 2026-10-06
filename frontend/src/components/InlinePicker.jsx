@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { api } from '../lib/api';
 import Modal from './Modal';
-import { UserPlus, Compass, Plus, Search, X, Check } from 'lucide-react';
+import DuplicateAlert, { parseSaveError } from './DuplicateAlert';
+import { UserPlus, Compass, Plus, Search, X, Check, Clock } from 'lucide-react';
 
 /**
  * Searchable combobox + inline "+ New" creator.
@@ -21,9 +22,17 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
 
   const [openList, setOpenList] = useState(false);
   const [query, setQuery] = useState('');
+  const [recent, setRecent] = useState([]);
   const wrapRef = useRef(null);
 
+  useEffect(() => {
+    if (!isClient) return;
+    api.get('/clients/recent', { params: { limit: 5 } }).then((r) => setRecent(r.data || [])).catch(() => setRecent([]));
+  }, [isClient]);
+
   const selected = useMemo(() => items.find((it) => it.id === value) || null, [items, value]);
+  const showRecent = isClient && !query.trim() && recent.length > 0;
+  const recentIds = useMemo(() => new Set(recent.map((r) => r.id)), [recent]);
 
   const displayValue = (it) => {
     if (!it) return '';
@@ -34,14 +43,14 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
   // Filter items by name + phone + email + company
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 200);
+    if (!q) return items.filter((it) => !recentIds.has(it.id)).slice(0, 200);
     return items
       .filter((it) =>
         ['name', 'phone', 'email', 'company', 'firm']
           .some((k) => (it[k] || '').toString().toLowerCase().includes(q))
       )
       .slice(0, 200);
-  }, [items, query]);
+  }, [items, query, recentIds]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -63,10 +72,36 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
     setQuery('');
   };
 
+  const renderOption = (it, idPrefix) => (
+    <button
+      key={`${idPrefix}${it.id}`}
+      type="button"
+      onClick={() => selectItem(it)}
+      className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-start gap-2"
+      data-testid={`${testIdPrefix}${idPrefix}option-${it.id}`}
+    >
+      {value === it.id
+        ? <Check size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--cc-dark-green)' }}/>
+        : <span className="w-3.5 shrink-0"/>}
+      <span className="flex-1">
+        <span className="font-medium">{it.name}</span>
+        {(isClient ? it.company : it.firm) && (
+          <span className="text-xs ml-1.5" style={{ color: 'var(--cc-text-muted)' }}>· {isClient ? it.company : it.firm}</span>
+        )}
+        {it.phone && (
+          <span className="text-xs ml-1.5 font-mono-data" style={{ color: 'var(--cc-text-muted)' }}>{it.phone}</span>
+        )}
+        {it.email && (
+          <span className="text-xs ml-1.5" style={{ color: 'var(--cc-text-muted)' }}>{it.email}</span>
+        )}
+      </span>
+    </button>
+  );
+
   // ---- New-entity modal ----
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(null);
   const [form, setForm] = useState(
     isClient
       ? { name: '', phone: '', email: '', company: '', address: '' }
@@ -77,15 +112,22 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
     setForm(isClient
       ? { name: '', phone: '', email: '', company: '', address: '' }
       : { name: '', phone: '', email: '', firm: '' });
-    setErr('');
+    setErr(null);
   };
 
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
+  const useExisting = (dup) => {
+    if (!items.some((it) => it.id === dup.id)) onItemsChange([...items, dup]);
+    onChange(dup.id);
+    setOpen(false);
+    reset();
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     e.stopPropagation();  // don't let the submit bubble to a parent <form> via React tree (modals are portaled)
-    if (!form.name.trim()) { setErr('Name is required'); return; }
+    if (!form.name.trim()) { setErr({ message: 'Name is required' }); return; }
     setSaving(true);
     try {
       const r = await api.post(path, form);
@@ -98,7 +140,7 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
       setOpen(false);
       reset();
     } catch (ex) {
-      setErr(ex?.response?.data?.detail || `Failed to create ${label.toLowerCase()}`);
+      setErr(parseSaveError(ex, `Failed to create ${label.toLowerCase()}`));
     } finally {
       setSaving(false);
     }
@@ -148,35 +190,22 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
               >
                 — None —
               </button>
-              {filtered.length === 0 ? (
+              {showRecent && (
+                <>
+                  <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1" style={{ color: 'var(--cc-text-muted)' }} data-testid={`${testIdPrefix}recent-header`}>
+                    <Clock size={10} /> Recently used
+                  </div>
+                  {recent.map((it) => renderOption(it, 'recent-'))}
+                  <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider border-t" style={{ color: 'var(--cc-text-muted)', borderColor: 'var(--cc-border)' }}>
+                    All clients
+                  </div>
+                </>
+              )}
+              {filtered.length === 0 && !showRecent ? (
                 <div className="px-3 py-3 text-sm" style={{ color: 'var(--cc-text-muted)' }}>
                   No matches. Click <strong>+ New {label}</strong> on the right to add one.
                 </div>
-              ) : filtered.map((it) => (
-                <button
-                  key={it.id}
-                  type="button"
-                  onClick={() => selectItem(it)}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-start gap-2"
-                  data-testid={`${testIdPrefix}option-${it.id}`}
-                >
-                  {value === it.id
-                    ? <Check size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--cc-dark-green)' }}/>
-                    : <span className="w-3.5 shrink-0"/>}
-                  <span className="flex-1">
-                    <span className="font-medium">{it.name}</span>
-                    {(isClient ? it.company : it.firm) && (
-                      <span className="text-xs ml-1.5" style={{ color: 'var(--cc-text-muted)' }}>· {isClient ? it.company : it.firm}</span>
-                    )}
-                    {it.phone && (
-                      <span className="text-xs ml-1.5 font-mono-data" style={{ color: 'var(--cc-text-muted)' }}>{it.phone}</span>
-                    )}
-                    {it.email && (
-                      <span className="text-xs ml-1.5" style={{ color: 'var(--cc-text-muted)' }}>{it.email}</span>
-                    )}
-                  </span>
-                </button>
-              ))}
+              ) : filtered.map((it) => renderOption(it, ''))}
               <div className="px-3 py-1.5 text-[11px] border-t" style={{ borderColor: 'var(--cc-border)', color: 'var(--cc-text-muted)' }}>
                 Showing {filtered.length} of {items.length} {label.toLowerCase()}{items.length === 1 ? '' : 's'}
               </div>
@@ -245,7 +274,7 @@ const InlinePicker = ({ entityType, value, onChange, items, onItemsChange, testI
             </div>
           )}
 
-          {err && <div className="text-sm text-red-600" data-testid={`inline-${entityType}-error`}>{err}</div>}
+          <DuplicateAlert error={err} entityType={entityType} onUseExisting={useExisting} testIdPrefix={`inline-${entityType}-`} />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpen(false)} className="btn btn-outline">Cancel</button>
