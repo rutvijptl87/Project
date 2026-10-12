@@ -424,7 +424,6 @@ const SalesOrderCreatePage = () => {
   const [showSalesTaxTemplateModal, setShowSalesTaxTemplateModal] = useState(false);
   const [showPriceListModal, setShowPriceListModal] = useState(false);
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
-  const [showUOMModal, setShowUOMModal] = useState(false);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [newModalQuery, setNewModalQuery] = useState('');
   const [leads, setLeads] = useState([]);
@@ -600,6 +599,21 @@ const SalesOrderCreatePage = () => {
     };
     fetchData();
 
+    const fetchSalesOrder = async () => {
+      try {
+        const res = await api.get(`/sales-orders/${id}`);
+        setForm(prev => ({
+          ...prev,
+          ...res.data,
+          items: Array.isArray(res.data.items) ? res.data.items : (prev.items || []),
+          taxes: Array.isArray(res.data.taxes) ? res.data.taxes : (prev.taxes || []),
+          payment_schedule: Array.isArray(res.data.payment_schedule) ? res.data.payment_schedule : (prev.payment_schedule || []),
+        }));
+      } catch (e) {
+        console.error(e);
+        toast.error('Failed to load sales order');
+      }
+    };
     if (isEdit) {
       fetchSalesOrder();
     }
@@ -3238,11 +3252,7 @@ const SalesOrderCreatePage = () => {
                     <select 
                       value={form.items[showEditRowModal].uom || ''} 
                       onChange={e => {
-                        if (e.target.value === 'CREATE_NEW') {
-                          setShowUOMModal(true);
-                        } else {
-                          updateItem(showEditRowModal, 'uom', e.target.value);
-                        }
+                        updateItem(showEditRowModal, 'uom', e.target.value);
                       }} 
                       className="w-full bg-gray-50 border border-gray-200 rounded px-3 py-2 text-[13px] text-gray-900 focus:outline-none focus:border-blue-500"
                     >
@@ -3250,7 +3260,6 @@ const SalesOrderCreatePage = () => {
                       {uoms.map(u => (
                         <option key={u.id} value={u.uom_name}>{u.uom_name}</option>
                       ))}
-                      <option value="CREATE_NEW" className="font-medium text-blue-600">+ Create new UOM</option>
                     </select>
                   </div>
                   <div className="col-start-2">
@@ -3506,17 +3515,6 @@ const SalesOrderCreatePage = () => {
         </div>
       )}
 
-      <UOMCreateModal 
-        open={showUOMModal} 
-        onClose={() => setShowUOMModal(false)}
-        defaultData={newModalQuery}
-        onSaved={u => {
-          setUoms(prev => [...prev, u]);
-          if (showEditRowModal !== null) {
-            updateItem(showEditRowModal, 'uom', u.uom_name);
-          }
-        }}
-      />
     </div>
   );
 };

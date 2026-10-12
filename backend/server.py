@@ -8832,67 +8832,134 @@ def _get_financial_year(dt: datetime) -> str:
     else:
         return f"{(dt.year - 1) % 100:02d}/{dt.strftime('%y')}"
 
-async def _next_proforma_no(project_name: str = "General", invoice_date: str = "") -> str:
+_INVOICE_SERIES_DEFAULTS = {
+    "tax": {"prefix": "CC-TAX", "pad": 3, "include_month": True, "include_fy": True, "include_project": True},
+    "proforma": {"prefix": "CC-PIC", "pad": 3, "include_month": True, "include_fy": True, "include_project": True},
+}
+
+
+async def _invoice_series_config(kind: str) -> dict:
+    base = _INVOICE_SERIES_DEFAULTS[kind]
+    doc = await db.settings.find_one({"_id": f"invoice_series_{kind}"}) or {}
+    return {
+        "prefix": (doc.get("prefix") or base["prefix"]).strip().strip("-"),
+        "pad": int(doc.get("pad") or base["pad"]),
+        "include_month": bool(doc.get("include_month", base["include_month"])),
+        "include_fy": bool(doc.get("include_fy", base["include_fy"])),
+        "include_project": bool(doc.get("include_project", base["include_project"])),
+    }
+
+
+def _format_invoice_no(cfg: dict, dt: datetime, seq: int, project_name: str = "General") -> str:
+    parts = [cfg["prefix"]]
+    period = (dt.strftime('%b').upper() if cfg["include_month"] else "") + (_get_financial_year(dt) if cfg["include_fy"] else "")
+    if period:
+        parts.append(period)
+    parts.append(str(seq).zfill(cfg["pad"]))
+    if cfg["include_project"]:
+        parts.append(str(project_name).strip() or "General")
+    return "-".join(parts)
+
+
+def _invoice_counter_id(kind: str, fy: str) -> str:
+    return f"{'tax_invoice' if kind == 'tax' else 'proforma_invoice'}_{fy.replace('/', '_')}"
+
+
+async def _ensure_invoice_counter(kind: str, fy: str) -> str:
+    counter_id = _invoice_counter_id(kind, fy)
+    if not await db.counters.find_one({"_id": counter_id}):
+        start_seq = 0
+        if fy == "26/27":
+            legacy = await db.counters.find_one({"_id": "tax_invoice" if kind == "tax" else "proforma_invoice"})
+            start_seq = legacy.get("seq", 0) if legacy else 0
+        await db.counters.update_one({"_id": counter_id}, {"$setOnInsert": {"seq": start_seq}}, upsert=True)
+    return counter_id
+
+
+async def _next_invoice_no(kind: str, project_name: str = "General", invoice_date: str = "") -> str:
     try:
         dt = datetime.strptime(invoice_date, "%Y-%m-%d")
     except Exception:
         dt = datetime.now()
-        
-    fy = _get_financial_year(dt)
-    mo = dt.strftime('%b').upper()
-    
-    counter_id = f"proforma_invoice_{fy.replace('/', '_')}"
-    counter = await db.counters.find_one({"_id": counter_id})
-    if not counter:
-        start_seq = 0
-        if fy == "26/27":
-            legacy = await db.counters.find_one({"_id": "proforma_invoice"})
-            start_seq = legacy.get("seq", 0) if legacy else 0
-        await db.counters.update_one(
-            {"_id": counter_id},
-            {"$setOnInsert": {"seq": start_seq}},
-            upsert=True
-        )
-        
-    counter = await db.counters.find_one_and_update(
-        {"_id": counter_id},
-        {"$inc": {"seq": 1}},
-        return_document=True,
-    )
-    seq = (counter or {}).get("seq", 1)
-    clean_project = str(project_name).strip()
-    return f"CC-PIC-{mo}{fy}-{seq:03d}-{clean_project}"
+    counter_id = await _ensure_invoice_counter(kind, _get_financial_year(dt))
+    counter = await db.counters.find_one_and_update({"_id": counter_id}, {"$inc": {"seq": 1}}, return_document=True)
+    cfg = await _invoice_series_config(kind)
+    return _format_invoice_no(cfg, dt, (counter or {}).get("seq", 1), project_name)
+
+
+async def _next_proforma_no(project_name: str = "General", invoice_date: str = "") -> str:
+    return await _next_invoice_no("proforma", project_name, invoice_date)
+
 
 async def _next_tax_invoice_no(project_name: str = "General", invoice_date: str = "") -> str:
-    try:
-        dt = datetime.strptime(invoice_date, "%Y-%m-%d")
-    except Exception:
-        dt = datetime.now()
-        
-    fy = _get_financial_year(dt)
-    mo = dt.strftime('%b').upper()
-    
-    counter_id = f"tax_invoice_{fy.replace('/', '_')}"
-    counter = await db.counters.find_one({"_id": counter_id})
-    if not counter:
-        start_seq = 0
-        if fy == "26/27":
-            legacy = await db.counters.find_one({"_id": "tax_invoice"})
-            start_seq = legacy.get("seq", 0) if legacy else 0
-        await db.counters.update_one(
-            {"_id": counter_id},
-            {"$setOnInsert": {"seq": start_seq}},
-            upsert=True
-        )
+    return await _next_invoice_no("tax", project_name, invoice_date)
 
-    counter = await db.counters.find_one_and_update(
-        {"_id": counter_id},
-        {"$inc": {"seq": 1}},
-        return_document=True,
-    )
-    seq = (counter or {}).get("seq", 1)
-    clean_project = str(project_name).strip()
-    return f"CC-TAX-{mo}{fy}-{seq:03d}-{clean_project}"
+
+@api_router.get("/invoices/series/{kind}")
+async def get_invoice_series(kind: str):
+    if kind not in _INVOICE_SERIES_DEFAULTS:
+        raise HTTPException(404, "Unknown series")
+    _deny_engineer()
+    cfg = await _invoice_series_config(kind)
+    dt = datetime.now()
+    fy = _get_financial_year(dt)
+    counter_id = await _ensure_invoice_counter(kind, fy)
+    seq = ((await db.counters.find_one({"_id": counter_id})) or {}).get("seq", 0)
+    return {
+        **cfg,
+        "kind": kind,
+        "fy": fy,
+        "month": dt.strftime('%b').upper(),
+        "current_seq": seq,
+        "next_seq": seq + 1,
+        "next_code": _format_invoice_no(cfg, dt, seq + 1, "ProjectName"),
+    }
+
+
+@api_router.put("/invoices/series/{kind}")
+async def set_invoice_series(kind: str, payload: dict = Body(...)):
+    if kind not in _INVOICE_SERIES_DEFAULTS:
+        raise HTTPException(404, "Unknown series")
+    _require_admin()
+    cfg = await _invoice_series_config(kind)
+    new_prefix = str(payload.get("prefix", cfg["prefix"])).strip().strip("-")
+    if not new_prefix:
+        raise HTTPException(400, "Prefix cannot be empty")
+    try:
+        new_pad = int(payload.get("pad", cfg["pad"]))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "pad must be a positive integer")
+    if new_pad < 1 or new_pad > 6:
+        raise HTTPException(400, "pad must be between 1 and 6")
+    new_cfg = {
+        "prefix": new_prefix,
+        "pad": new_pad,
+        "include_month": bool(payload.get("include_month", cfg["include_month"])),
+        "include_fy": bool(payload.get("include_fy", cfg["include_fy"])),
+        "include_project": bool(payload.get("include_project", cfg["include_project"])),
+    }
+    dt = datetime.now()
+    fy = _get_financial_year(dt)
+    counter_id = await _ensure_invoice_counter(kind, fy)
+    current_seq = ((await db.counters.find_one({"_id": counter_id})) or {}).get("seq", 0)
+    if "next_seq" in payload:
+        try:
+            next_seq = int(payload["next_seq"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "next_seq must be a positive integer")
+        if next_seq < 1:
+            raise HTTPException(400, "next_seq must be at least 1")
+    else:
+        next_seq = current_seq + 1
+    # Clash check: any existing invoice whose number starts with the new prefix+period+serial
+    stem = _format_invoice_no({**new_cfg, "include_project": False}, dt, next_seq)
+    import re as _re
+    clash = await db.invoices.find_one({"type": kind, "invoice_no": {"$regex": f"^{_re.escape(stem)}(-|$)"}}, {"_id": 0, "invoice_no": 1})
+    if clash:
+        raise HTTPException(400, f"Invoice {clash['invoice_no']} already uses number {stem}. Pick a different starting serial.")
+    await db.settings.update_one({"_id": f"invoice_series_{kind}"}, {"$set": new_cfg}, upsert=True)
+    await db.counters.update_one({"_id": counter_id}, {"$set": {"seq": next_seq - 1}}, upsert=True)
+    return {"ok": True, **new_cfg, "fy": fy, "next_seq": next_seq, "next_code": _format_invoice_no(new_cfg, dt, next_seq, "ProjectName")}
 
 
 async def _next_quotation_no(job_sub_type: Optional[str] = None) -> str:
