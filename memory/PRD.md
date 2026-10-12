@@ -541,3 +541,9 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Bug Fix: Invoice date reset on edit
 - Root cause: InvoicesPage handleSubmit always sent `invoice_date = today`, even on edit (e.g. marking payment received), so saved/downloaded invoices showed the current date.
 - Fix: edit form keeps original `invoice_date`; backend PUT /invoices/{id} always preserves existing invoice_date. Verified via curl + UI (CC > ARL > 058 kept 2026-09-26).
+
+## 2026-06 — Feature: Invoice numbering settings (Tax + Proforma)
+- Settings → "Tax Invoice Numbering" / "Proforma Invoice Numbering" cards (InvoiceSeriesCard.jsx): prefix, padding, next serial, toggles for Month / Financial Year / Project name, live preview; counters stay per-FY.
+- Backend: `GET/PUT /api/invoices/series/{tax|proforma}`; config in `settings` collection (`invoice_series_<kind>`); generators refactored into `_next_invoice_no`; clash check refuses a starting serial already used by an existing invoice.
+- Also fixed pre-existing lint blockers: SalesOrderCreatePage (undefined fetchSalesOrder → implemented edit load; removed non-existent UOMCreateModal), dead fetch* fallbacks in 12 list pages, missing X icon import.
+- Testing: iteration_9.json — backend 10/10, frontend passed.
