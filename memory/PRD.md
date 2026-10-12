@@ -547,3 +547,6 @@ User asked for two follow-ups on the account role:
 - Backend: `GET/PUT /api/invoices/series/{tax|proforma}`; config in `settings` collection (`invoice_series_<kind>`); generators refactored into `_next_invoice_no`; clash check refuses a starting serial already used by an existing invoice.
 - Also fixed pre-existing lint blockers: SalesOrderCreatePage (undefined fetchSalesOrder → implemented edit load; removed non-existent UOMCreateModal), dead fetch* fallbacks in 12 list pages, missing X icon import.
 - Testing: iteration_9.json — backend 10/10, frontend passed.
+
+## 2026-06 — Feature: Admin-only invoice number edit
+- Edit Invoice form shows an "Invoice Number (admin edit)" input for admins (read-only for other roles). PUT /invoices/{id} accepts `invoice_no`; non-admin change → 403; duplicate number → 400; linked payment records (`payments.invoice_no`) are re-pointed on rename. Verified via curl (admin OK, engineer 403) and UI (rename + restore).

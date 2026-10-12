@@ -974,6 +974,7 @@ class InvoiceIn(BaseModel):
     tds_section: str = "194J"
     received_amount: float = 0.0
     po_no: Optional[str] = ""
+    invoice_no: Optional[str] = None  # only honoured on edit, admin only
 
 
 class Invoice(InvoiceIn):
@@ -9530,6 +9531,7 @@ async def bulk_import_invoices_b2b(type: str = "tax", file: UploadFile = File(..
 @api_router.post("/invoices", response_model=Invoice)
 async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_module.get_current_user)):
     invoice_data = data.model_dump()
+    invoice_data.pop("invoice_no", None)
     invoice_data["place_of_supply"] = format_place_of_supply(invoice_data.get("place_of_supply"), invoice_data.get("client_gstin"))
     
     project_name = "General"
@@ -9743,6 +9745,16 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
     }
     
     inv_no = existing.get("invoice_no", "")
+    old_inv_no = inv_no
+    requested_no = (invoice_data.pop("invoice_no", None) or "").strip()
+    doc.pop("invoice_no", None)
+    if requested_no and requested_no != old_inv_no:
+        if current_user.get("role") != "admin":
+            raise HTTPException(403, "Only an admin can change the invoice number")
+        clash = await db.invoices.find_one({"invoice_no": requested_no, "id": {"$ne": invoice_id}}, {"_id": 0, "id": 1})
+        if clash:
+            raise HTTPException(400, f"Invoice number {requested_no} is already used by another invoice")
+        inv_no = requested_no
     t = existing.get("type", invoice_data.get("type", "tax"))
     if "CC / ARL" in inv_no.upper() or "CC/ARL" in inv_no.upper():
         t = "tax"
@@ -9755,6 +9767,8 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
         doc["invoice_date"] = existing["invoice_date"]
     
     await db.invoices.replace_one({"id": invoice_id}, doc)
+    if old_inv_no and inv_no != old_inv_no:
+        await db.payments.update_many({"invoice_no": old_inv_no}, {"$set": {"invoice_no": inv_no}})
     
     if invoice_data["client_id"]:
         update_fields = {}

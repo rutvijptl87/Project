@@ -25,6 +25,7 @@ import {
 , X } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
+import { useAuth } from '../lib/auth';
 
 const BACKEND = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -42,6 +43,8 @@ const FlatReadOnlyField = ({ label, value }) => (
 );
 
 const InvoicesPage = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   // Navigation views: "dashboard", "proforma_list", "tax_list", "create_form"
   const [view, setView] = useState('dashboard');
   const [formType, setFormType] = useState('proforma');
@@ -241,6 +244,7 @@ const InvoicesPage = () => {
     setFormType(inv.type);
     setEditingId(inv.id);
     setDraft({
+      invoice_no: inv.invoice_no || '',
       invoice_date: inv.invoice_date || '',
       expiry_date: inv.expiry_date || '',
       hsn_code: inv.hsn_code || '998332',
@@ -954,6 +958,23 @@ const InvoicesPage = () => {
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  {editingId && (
+                    isAdmin ? (
+                      <div>
+                        <label className="label">Invoice Number <span className="text-[10px] font-normal text-amber-600">(admin edit)</span></label>
+                        <input
+                          type="text"
+                          required
+                          className="input font-mono-data"
+                          value={draft.invoice_no || ''}
+                          onChange={(e) => handleInputChange('invoice_no', e.target.value)}
+                          data-testid="invoice-no-input"
+                        />
+                      </div>
+                    ) : (
+                      <FlatReadOnlyField label="Invoice Number" value={draft.invoice_no} />
+                    )
+                  )}
                   {/* Flat Read-Only Date */}
                   <FlatReadOnlyField
                     label="Invoice Date"
