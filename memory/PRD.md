@@ -550,3 +550,9 @@ User asked for two follow-ups on the account role:
 
 ## 2026-06 — Feature: Admin-only invoice number edit
 - Edit Invoice form shows an "Invoice Number (admin edit)" input for admins (read-only for other roles). PUT /invoices/{id} accepts `invoice_no`; non-admin change → 403; duplicate number → 400; linked payment records (`payments.invoice_no`) are re-pointed on rename. Verified via curl (admin OK, engineer 403) and UI (rename + restore).
+
+## 2026-06 — Feature: Invoice → auto Accounting Task
+- Creating a Proforma/Tax invoice auto-creates an accounting "Follow up payment — <kind> Invoice <no> (₹payable)" task (notes: client, date, payable/received/balance; contact from client; start_date=invoice date; follow-up date left blank; assigned_to_user_id = default accountant). Task fields `invoice_id`/`invoice_no` added to TaskOut.
+- Invoice edit re-syncs task text and auto-marks done when fully paid (reverts to pending if unpaid); invoice_no rename propagates; invoice delete removes pending linked task (done tasks kept).
+- Settings → "Invoice Follow-up Tasks" card (AccountingDefaultsCard.jsx) with GET/PUT /api/settings/accounting-defaults. Accounting Tasks table shows "Auto · Invoice" badge.
+- Testing: iteration_10.json backend 11/11; badge bug (TaskOut stripped invoice_id) and Assign-To field fixed and self-verified.

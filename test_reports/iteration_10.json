@@ -1,0 +1,42 @@
+{
+  "summary": "Verified Invoice -> Auto Accounting Task feature. Backend 11/11 passing: settings/accounting-defaults GET/PUT (incl. 404 on unknown id, clear), auto task creation for proforma & tax (with project fields), sync on full payment -> done + revert to pending, invoice_no rename syncs task.work, delete-invoice removes pending task but keeps done task. Frontend: Settings card renders with all 4 options (admin+account users), save disabled correctly. CRITICAL BUG on Accounting Tasks UI: 'Auto · Invoice' badge is NEVER rendered because backend TaskOut Pydantic model strips invoice_id/invoice_no from responses — frontend checks `task.invoice_id` which is always undefined.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/tasks/paginated (TaskOut model)", "issue": "TaskOut model (server.py L7913-7954) does NOT expose invoice_id or invoice_no, so the auto-created accounting tasks never carry these fields in the API response. This breaks the frontend 'Auto · Invoice' badge requirement which keys on task.invoice_id. Also makes it impossible for any UI to differentiate auto-invoice tasks from manual ones.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/tasks/paginated", "issue": "Accounting tasks created via auto-flow show `assigned_to_user_id` null (expected — they use assigned_to_accountant_id). The UI 'ASSIGN TO' column renders '—' even though assigned_accountant_name/username are present in the row payload. Consider showing the accountant there or add a separate column."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AccountingTasksPage.jsx (line 842)", "issue": "Badge rendering is gated on `task.invoice_id` which is never present in API response (see backend critical bug). Confirmed via browser: zero `[data-testid^='acc-task-invoice-badge-']` elements rendered after creating a proforma invoice; page HTML does not contain 'Auto · Invoice' text at all.", "selector": "[data-testid^='acc-task-invoice-badge-']", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "Invoice create -> accounting task visibility", "issue": "Auto task appears correctly in Accounting Tasks list with correct work text / contact / assign-by, but there is no visual indicator that it is linked to an invoice because `invoice_id` is stripped by the response model.", "affected_selectors": ["[data-testid^='acc-task-invoice-badge-']"]}
+    ],
+    "design_issues": [
+      {"screen": "SettingsPage", "issues": ["Minor React hydration warning: '<span> cannot be a child of <option>' — comes from AccountingDefaultsCard select option rendering an icon/span inside <option>. Non-blocking but should be cleaned up."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_invoice_autotask.py", "/app/test_reports/pytest/invoice_autotask.xml"],
+  "action_items": [
+    "Add `invoice_id: Optional[str] = None` and `invoice_no: str = \"\"` to TaskOut Pydantic model in /app/backend/server.py (around line 7913). This single change will make the 'Auto · Invoice' badge render on the Accounting Tasks page and satisfy the spec.",
+    "(Optional) Remove the <span>/icon markup that currently sits inside <option> elements of AccountingDefaultsCard select to silence the hydration warning.",
+    "(Optional) In AccountingTasksPage, consider showing `assigned_accountant_name` in the 'Assign To' column for accounting tasks whose assigned_to_user_id is null."
+  ],
+  "critical_code_review_comments": [
+    "TaskOut response model omits invoice_id/invoice_no — root cause of the frontend badge not appearing. Must be fixed for the feature to be usable.",
+    "backend/server.py is 13K+ lines; the new invoice-task helpers are inline near 8990. Consider extracting invoice-related helpers to a module (file-size code review guideline).",
+    "_sync_invoice_task fetches tasks only by invoice_id — correct. _create_invoice_task validates default accountant exists before assigning — correct. delete_invoice only removes non-done tasks — correct and matches spec.",
+    "Minor: _compute_invoice_amounts uses tolerance (balance <= 0.5) to decide 'paid' — fine. Overpayment (received > payable) also marked paid due to balance tolerance — OK."
+  ],
+  "updated_files": ["/app/backend/tests/test_invoice_autotask.py (created)", "/app/test_reports/pytest/invoice_autotask.xml (generated)"],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "60% - card + settings flow work, badge rendering broken"},
+  "test_credentials": "admin rutvij0213 / Rutvij4141* (from /app/memory/test_credentials.md). Login token key in localStorage is `cc_auth_token`. API field is `token` (not `access_token`).",
+  "seed_data_creation": "During tests invoices were created and then deleted. One done-task from the 'delete paid invoice keeps done task' test and 2 leftover 'AutoTask QA' tasks from earlier run were cleaned up via DELETE /api/tasks/{id}. Default accountant has been restored to admin id 8e0e080d-e794-4d00-8d6f-a7370e622f69.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests are in /app/backend/tests/test_invoice_autotask.py — run with REACT_APP_BACKEND_URL env var set. After main agent adds invoice_id/invoice_no to TaskOut model, re-run the playwright badge check: create a proforma invoice, open /accounting-tasks, verify an element matching [data-testid^='acc-task-invoice-badge-'] exists and reads 'Auto · Invoice' linking to /invoices.",
+  "rca of the issue": "Spec requires the Accounting Tasks page to show a green 'Auto · Invoice' badge on rows that came from auto-created invoice follow-ups, keyed on task.invoice_id. Backend code correctly stores invoice_id/invoice_no on the task document (server.py _create_invoice_task). However the TaskOut Pydantic response model at server.py:7913 does not list these fields, so FastAPI's response serialization drops them. Frontend AccountingTasksPage.jsx:842 does `{task.invoice_id && (<Link ... data-testid=\\\"acc-task-invoice-badge-...\\\">)}` — because task.invoice_id is undefined, the badge is never rendered. Fix: add `invoice_id: Optional[str] = None` and `invoice_no: str = \"\"` to TaskOut. Reproduction: login as admin, POST /api/invoices (proforma), GET /api/tasks/paginated?category=accounting — observe invoice_id missing. Visit /accounting-tasks — observe no 'Auto · Invoice' badge."
+}

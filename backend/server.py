@@ -7952,6 +7952,8 @@ class TaskOut(BaseModel):
     created_by_user_id: Optional[str] = None
     created_by_username: str = ""
     created_at: str
+    invoice_id: Optional[str] = None
+    invoice_no: Optional[str] = ""
 
 
 class PaginatedTasks(BaseModel):
@@ -9043,8 +9045,8 @@ async def _create_invoice_task(inv: dict, user: Optional[dict]):
         "site_visit_date": None, "site_visit_status": "todo",
         "submission_date": None, "submission_status": "todo",
         "preparation_date": None, "preparation_status": "todo",
-        "assigned_to_user_id": None,
-        "assigned_to_accountant_id": accountant_id,
+        "assigned_to_user_id": accountant_id,
+        "assigned_to_accountant_id": None,
         "invoice_id": inv.get("id"),
         "invoice_no": inv.get("invoice_no", ""),
         "status": "done" if amounts["payment_status"] == "paid" else "pending",
