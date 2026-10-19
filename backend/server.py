@@ -8985,6 +8985,105 @@ async def _next_quotation_no(job_sub_type: Optional[str] = None) -> str:
 
 # ----------------- INVOICE FILTER / STATUS HELPERS -----------------
 
+@api_router.get("/settings/accounting-defaults")
+async def get_accounting_defaults():
+    _deny_engineer()
+    doc = await db.settings.find_one({"_id": "accounting_defaults"}) or {}
+    acc_id = doc.get("default_accountant_id") or ""
+    acc = await db.users.find_one({"id": acc_id}, {"_id": 0, "id": 1, "username": 1, "display_name": 1, "role": 1}) if acc_id else None
+    return {"default_accountant_id": acc_id if acc else "", "default_accountant": acc}
+
+
+@api_router.put("/settings/accounting-defaults")
+async def set_accounting_defaults(payload: dict = Body(...)):
+    _require_admin()
+    acc_id = (payload.get("default_accountant_id") or "").strip()
+    if acc_id and not await db.users.find_one({"id": acc_id}):
+        raise HTTPException(404, "User not found")
+    await db.settings.update_one({"_id": "accounting_defaults"}, {"$set": {"default_accountant_id": acc_id}}, upsert=True)
+    return await get_accounting_defaults()
+
+
+def _invoice_task_text(inv: dict, amounts: dict) -> tuple:
+    kind = "Tax Invoice" if inv.get("type") == "tax" else "Proforma Invoice"
+    work = f"Follow up payment — {kind} {inv.get('invoice_no', '')} (₹{amounts['payable']:,.2f})"
+    lines = [
+        f"Client: {inv.get('client_name') or '-'}",
+        f"Invoice date: {inv.get('invoice_date') or '-'}",
+        f"Payable: ₹{amounts['payable']:,.2f} | Received: ₹{amounts['received']:,.2f} | Balance: ₹{amounts['balance']:,.2f}",
+    ]
+    if inv.get("po_no"):
+        lines.append(f"PO No: {inv['po_no']}")
+    return work, "\n".join(lines)
+
+
+async def _create_invoice_task(inv: dict, user: Optional[dict]):
+    """Auto-create an accounting payment follow-up task for a newly created invoice."""
+    amounts = _compute_invoice_amounts(inv)
+    settings = await db.settings.find_one({"_id": "accounting_defaults"}) or {}
+    accountant_id = settings.get("default_accountant_id") or None
+    if accountant_id and not await db.users.find_one({"id": accountant_id}):
+        accountant_id = None
+    work, notes = _invoice_task_text(inv, amounts)
+    doc = {
+        "id": _new_id(),
+        "category": "accounting",
+        "project_id": inv.get("project_id") or None,
+        "audit_id": None,
+        "audit_offer_no": "",
+        "site_location": "",
+        "work": work,
+        "description": "",
+        "notes": notes,
+        "contact_name": inv.get("client_name") or "",
+        "contact_no": inv.get("client_mobile") or "",
+        "start_date": inv.get("invoice_date") or None,
+        "due_date": None,
+        "follow_up_date": None,
+        "site_visit_date": None, "site_visit_status": "todo",
+        "submission_date": None, "submission_status": "todo",
+        "preparation_date": None, "preparation_status": "todo",
+        "assigned_to_user_id": None,
+        "assigned_to_accountant_id": accountant_id,
+        "invoice_id": inv.get("id"),
+        "invoice_no": inv.get("invoice_no", ""),
+        "status": "done" if amounts["payment_status"] == "paid" else "pending",
+        "completed_at": _now() if amounts["payment_status"] == "paid" else None,
+        "project_code": "", "audit_code": "",
+        "project_name": inv.get("client_name") or "",
+        "created_by_user_id": user.get("id") if user else None,
+        "created_by_username": user.get("username", "") if user else "",
+        "created_at": _now(),
+    }
+    if inv.get("project_id"):
+        p = await db.projects.find_one({"id": inv["project_id"]}, {"_id": 0, "site_location": 1, "project_code": 1, "job_no": 1, "name": 1})
+        if p:
+            doc["project_name"] = p.get("name") or ""
+            doc["job_no"] = p.get("job_no") or ""
+            doc["project_code"] = p.get("job_no") or p.get("project_code") or ""
+            doc["site_location"] = p.get("site_location") or ""
+    await db.tasks.insert_one(doc)
+    if accountant_id and doc["status"] != "done":
+        await _notify_user(user_id=accountant_id, message=f"New invoice to follow up: {work}", related_task_id=doc["id"])
+
+
+async def _sync_invoice_task(inv: dict):
+    """Refresh the linked accounting task text/balance; auto-complete when fully paid."""
+    task = await db.tasks.find_one({"invoice_id": inv.get("id")}, {"_id": 0, "id": 1, "status": 1})
+    if not task:
+        return
+    amounts = _compute_invoice_amounts(inv)
+    work, notes = _invoice_task_text(inv, amounts)
+    fields = {"work": work, "notes": notes, "invoice_no": inv.get("invoice_no", ""), "project_id": inv.get("project_id") or None}
+    if amounts["payment_status"] == "paid" and task.get("status") not in ("done", "cancelled"):
+        fields["status"] = "done"
+        fields["completed_at"] = _now()
+    elif amounts["payment_status"] != "paid" and task.get("status") == "done":
+        fields["status"] = "pending"
+        fields["completed_at"] = None
+    await db.tasks.update_one({"id": task["id"]}, {"$set": fields})
+
+
 def _compute_invoice_amounts(inv: dict) -> dict:
     """Compute base, payable, received, balance and derived payment_status for an invoice."""
     items = inv.get("items") or []
@@ -9558,6 +9657,10 @@ async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_modu
     }
     
     await db.invoices.insert_one(doc.copy())
+    try:
+        await _create_invoice_task(doc, current_user)
+    except Exception as e:
+        logger.error(f"Auto accounting task failed for invoice {invoice_no}: {e}")
     
     # Auto-update client in db
     if invoice_data["client_id"]:
@@ -9767,6 +9870,10 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
         doc["invoice_date"] = existing["invoice_date"]
     
     await db.invoices.replace_one({"id": invoice_id}, doc)
+    try:
+        await _sync_invoice_task(doc)
+    except Exception as e:
+        logger.error(f"Accounting task sync failed for invoice {inv_no}: {e}")
     if old_inv_no and inv_no != old_inv_no:
         await db.payments.update_many({"invoice_no": old_inv_no}, {"$set": {"invoice_no": inv_no}})
     
@@ -9868,6 +9975,7 @@ async def delete_invoice(invoice_id: str):
     res = await db.invoices.delete_one({"id": invoice_id})
     if res.deleted_count == 0:
         raise HTTPException(404, "Invoice not found")
+    await db.tasks.delete_many({"invoice_id": invoice_id, "status": {"$nin": ["done"]}})
         
     # Rollback the counter if this was the very last invoice generated
     import re

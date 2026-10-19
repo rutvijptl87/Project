@@ -8,7 +8,7 @@ import Pagination from '../components/Pagination';
 import ColumnFilterDropdown from '../components/ColumnFilterDropdown';
 import {
   Plus, Trash2, CheckSquare, Square, Calculator, Pencil, ArrowLeft, Search, Filter,
-  ArrowUpDown, ArrowUp, ArrowDown, Eye, X } from 'lucide-react';
+  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, FileText } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 
@@ -839,6 +839,11 @@ const AccountingTasksPage = () => {
                       <td className="hidden lg:table-cell font-mono-data text-xs">{task.contact_no || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</td>
                       <td>
                         <div className="font-medium text-sm leading-snug" style={{ color: 'var(--cc-text)' }}>{task.work || <span style={{ color: 'var(--cc-text-muted)', fontStyle: 'italic' }}>No work title</span>}</div>
+                        {task.invoice_id && (
+                          <Link to="/invoices" className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded mt-1" style={{ background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }} data-testid={`acc-task-invoice-badge-${task.id}`}>
+                            <FileText size={10} /> Auto · Invoice
+                          </Link>
+                        )}
                         <ExpandableDescription text={task.notes} />
                       </td>
                       <td className="font-mono-data text-xs hidden md:table-cell" style={{ color: 'var(--cc-text-muted)' }}>
