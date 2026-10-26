@@ -9020,8 +9020,10 @@ def _invoice_task_text(inv: dict, amounts: dict) -> tuple:
 
 
 async def _create_invoice_task(inv: dict, user: Optional[dict]):
-    """Auto-create an accounting payment follow-up task for a newly created invoice."""
+    """Auto-create an accounting payment follow-up task for a newly created invoice (skipped if already fully paid)."""
     amounts = _compute_invoice_amounts(inv)
+    if amounts["payment_status"] == "paid":
+        return
     settings = await db.settings.find_one({"_id": "accounting_defaults"}) or {}
     accountant_id = settings.get("default_accountant_id") or None
     if accountant_id and not await db.users.find_one({"id": accountant_id}):
@@ -9049,8 +9051,8 @@ async def _create_invoice_task(inv: dict, user: Optional[dict]):
         "assigned_to_accountant_id": None,
         "invoice_id": inv.get("id"),
         "invoice_no": inv.get("invoice_no", ""),
-        "status": "done" if amounts["payment_status"] == "paid" else "pending",
-        "completed_at": _now() if amounts["payment_status"] == "paid" else None,
+        "status": "pending",
+        "completed_at": None,
         "project_code": "", "audit_code": "",
         "project_name": inv.get("client_name") or "",
         "created_by_user_id": user.get("id") if user else None,
@@ -9065,22 +9067,27 @@ async def _create_invoice_task(inv: dict, user: Optional[dict]):
             doc["project_code"] = p.get("job_no") or p.get("project_code") or ""
             doc["site_location"] = p.get("site_location") or doc["site_location"]
     await db.tasks.insert_one(doc)
-    if accountant_id and doc["status"] != "done":
+    if accountant_id:
         await _notify_user(user_id=accountant_id, message=f"New invoice to follow up: {work}", related_task_id=doc["id"])
 
 
-async def _sync_invoice_task(inv: dict):
-    """Refresh the linked accounting task text/balance; auto-complete when fully paid."""
-    task = await db.tasks.find_one({"invoice_id": inv.get("id")}, {"_id": 0, "id": 1, "status": 1})
-    if not task:
-        return
+async def _sync_invoice_task(inv: dict, user: Optional[dict] = None):
+    """Refresh the linked accounting task; remove it once the invoice is fully paid, recreate if balance reopens."""
     amounts = _compute_invoice_amounts(inv)
+    task = await db.tasks.find_one({"invoice_id": inv.get("id")}, {"_id": 0, "id": 1, "status": 1})
+    if amounts["payment_status"] == "paid":
+        if task:
+            await db.tasks.delete_one({"id": task["id"]})
+            await db.invoices.update_one({"id": inv["id"]}, {"$set": {"followup_task_closed": True}})
+        return
+    if not task:
+        if inv.get("followup_task_closed"):
+            await _create_invoice_task(inv, user)
+            await db.invoices.update_one({"id": inv["id"]}, {"$unset": {"followup_task_closed": ""}})
+        return
     work, notes = _invoice_task_text(inv, amounts)
     fields = {"work": work, "notes": notes, "invoice_no": inv.get("invoice_no", ""), "project_id": inv.get("project_id") or None}
-    if amounts["payment_status"] == "paid" and task.get("status") not in ("done", "cancelled"):
-        fields["status"] = "done"
-        fields["completed_at"] = _now()
-    elif amounts["payment_status"] != "paid" and task.get("status") == "done":
+    if task.get("status") == "done":
         fields["status"] = "pending"
         fields["completed_at"] = None
     await db.tasks.update_one({"id": task["id"]}, {"$set": fields})
@@ -9870,10 +9877,12 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
     doc["invoice_no"] = inv_no
     if existing.get("invoice_date"):
         doc["invoice_date"] = existing["invoice_date"]
+    if existing.get("followup_task_closed"):
+        doc["followup_task_closed"] = True
     
     await db.invoices.replace_one({"id": invoice_id}, doc)
     try:
-        await _sync_invoice_task(doc)
+        await _sync_invoice_task(doc, current_user)
     except Exception as e:
         logger.error(f"Accounting task sync failed for invoice {inv_no}: {e}")
     if old_inv_no and inv_no != old_inv_no:

@@ -560,3 +560,6 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Fix: Accounting Task Work/Notes limits removed
 - AccountingTasksPage: removed 30-char Work and 120-char Notes limits (counter shows length only). Engineering Tasks limits untouched.
 - Auto invoice tasks now get site_location = client address or "Office" so the required field does not block editing.
+
+## 2026-06 — Change: paid invoices remove their follow-up task
+- `_sync_invoice_task`: when received covers payable (balance 0) the linked accounting task is DELETED (not marked done); invoice gets `followup_task_closed` flag so the task is recreated if the balance reopens. Invoices already fully paid at creation get no task. Verified via curl lifecycle.
