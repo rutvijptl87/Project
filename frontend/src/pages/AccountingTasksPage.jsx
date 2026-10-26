@@ -146,8 +146,6 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
       if (!phoneRegex.test(form.contact_no.trim())) { setError('Contact No. must be a valid phone number (10-15 digits/symbols)'); return; }
     }
 
-    if (workCharCount > 30) { setError('Work cannot exceed 30 characters'); return; }
-    if (descCharCount > 120) { setError('Notes cannot exceed 120 characters'); return; }
     setSaving(true);
     try {
       const payload = {
@@ -226,7 +224,7 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
         <div>
           <label className="label flex justify-between items-end">
             <span>Work <span className="text-xs font-normal" style={{ color: 'var(--cc-text-muted)' }}>(optional)</span></span>
-            <span className={`text-[10px] font-normal ${workCharCount > 30 ? 'text-red-500 font-bold' : 'text-gray-400'}`}>{workCharCount}/30 chars</span>
+            <span className="text-[10px] font-normal text-gray-400">{workCharCount} chars</span>
           </label>
           <input className="input" value={form.work} onChange={(e) => set('work', e.target.value)} placeholder="Describe what needs to be done…" data-testid="acc-task-work" />
         </div>
@@ -234,7 +232,7 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
         <div>
           <label className="label flex justify-between items-end">
             <span>Notes <span className="text-xs font-normal" style={{ color: 'var(--cc-text-muted)' }}>(optional)</span></span>
-            <span className={`text-[10px] font-normal ${descCharCount > 120 ? 'text-red-500 font-bold' : 'text-gray-400'}`}>{descCharCount}/120 chars</span>
+            <span className="text-[10px] font-normal text-gray-400">{descCharCount} chars</span>
           </label>
           <textarea className="textarea" rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Additional details, instructions, references…" />
         </div>
@@ -272,7 +270,7 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
 
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="btn btn-outline">Cancel</button>
-          <button type="submit" disabled={saving || !form.site_location?.trim() || !form.assigned_to_user_id || workCharCount > 30 || descCharCount > 120} className="btn btn-primary" data-testid="acc-task-save">
+          <button type="submit" disabled={saving || !form.site_location?.trim() || !form.assigned_to_user_id} className="btn btn-primary" data-testid="acc-task-save">
             {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Task'}
           </button>
         </div>

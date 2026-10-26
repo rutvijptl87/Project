@@ -9033,7 +9033,7 @@ async def _create_invoice_task(inv: dict, user: Optional[dict]):
         "project_id": inv.get("project_id") or None,
         "audit_id": None,
         "audit_offer_no": "",
-        "site_location": "",
+        "site_location": (inv.get("client_address") or "").strip() or "Office",
         "work": work,
         "description": "",
         "notes": notes,
@@ -9063,7 +9063,7 @@ async def _create_invoice_task(inv: dict, user: Optional[dict]):
             doc["project_name"] = p.get("name") or ""
             doc["job_no"] = p.get("job_no") or ""
             doc["project_code"] = p.get("job_no") or p.get("project_code") or ""
-            doc["site_location"] = p.get("site_location") or ""
+            doc["site_location"] = p.get("site_location") or doc["site_location"]
     await db.tasks.insert_one(doc)
     if accountant_id and doc["status"] != "done":
         await _notify_user(user_id=accountant_id, message=f"New invoice to follow up: {work}", related_task_id=doc["id"])

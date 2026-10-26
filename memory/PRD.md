@@ -556,3 +556,7 @@ User asked for two follow-ups on the account role:
 - Invoice edit re-syncs task text and auto-marks done when fully paid (reverts to pending if unpaid); invoice_no rename propagates; invoice delete removes pending linked task (done tasks kept).
 - Settings → "Invoice Follow-up Tasks" card (AccountingDefaultsCard.jsx) with GET/PUT /api/settings/accounting-defaults. Accounting Tasks table shows "Auto · Invoice" badge.
 - Testing: iteration_10.json backend 11/11; badge bug (TaskOut stripped invoice_id) and Assign-To field fixed and self-verified.
+
+## 2026-06 — Fix: Accounting Task Work/Notes limits removed
+- AccountingTasksPage: removed 30-char Work and 120-char Notes limits (counter shows length only). Engineering Tasks limits untouched.
+- Auto invoice tasks now get site_location = client address or "Office" so the required field does not block editing.
