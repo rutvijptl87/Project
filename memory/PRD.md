@@ -563,3 +563,6 @@ User asked for two follow-ups on the account role:
 
 ## 2026-06 — Change: paid invoices remove their follow-up task
 - `_sync_invoice_task`: when received covers payable (balance 0) the linked accounting task is DELETED (not marked done); invoice gets `followup_task_closed` flag so the task is recreated if the balance reopens. Invoices already fully paid at creation get no task. Verified via curl lifecycle.
+
+## 2026-06 — Feature: Partial payment chip on accounting task rows
+- `_enrich_task` adds invoice_payable/received/balance for invoice-linked tasks (TaskOut fields). Accounting Tasks row shows "₹X of ₹Y received / ₹Z due" chip (amber when partly paid, red when nothing received). Verified desktop + mobile.

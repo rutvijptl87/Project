@@ -838,9 +838,19 @@ const AccountingTasksPage = () => {
                       <td>
                         <div className="font-medium text-sm leading-snug" style={{ color: 'var(--cc-text)' }}>{task.work || <span style={{ color: 'var(--cc-text-muted)', fontStyle: 'italic' }}>No work title</span>}</div>
                         {task.invoice_id && (
-                          <Link to="/invoices" className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded mt-1" style={{ background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }} data-testid={`acc-task-invoice-badge-${task.id}`}>
-                            <FileText size={10} /> Auto · Invoice
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            <Link to="/invoices" className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded" style={{ background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }} data-testid={`acc-task-invoice-badge-${task.id}`}>
+                              <FileText size={10} /> Auto · Invoice
+                            </Link>
+                            {task.invoice_payable != null && (
+                              <span className="inline-flex flex-col leading-tight text-[11px] font-mono-data px-1.5 py-0.5 rounded"
+                                style={task.invoice_received > 0 ? { background: '#FFFBEB', color: '#92400E', border: '1px solid #FCD34D' } : { background: '#FEF2F2', color: '#991B1B', border: '1px solid #FCA5A5' }}
+                                data-testid={`acc-task-invoice-balance-${task.id}`}>
+                                <span className="whitespace-nowrap">₹{Number(task.invoice_received || 0).toLocaleString('en-IN')} of ₹{Number(task.invoice_payable).toLocaleString('en-IN')} received</span>
+                                <span className="font-semibold whitespace-nowrap">₹{Number(task.invoice_balance || 0).toLocaleString('en-IN')} due</span>
+                              </span>
+                            )}
+                          </div>
                         )}
                         <ExpandableDescription text={task.notes} />
                       </td>

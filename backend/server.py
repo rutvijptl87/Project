@@ -7954,6 +7954,9 @@ class TaskOut(BaseModel):
     created_at: str
     invoice_id: Optional[str] = None
     invoice_no: Optional[str] = ""
+    invoice_payable: Optional[float] = None
+    invoice_received: Optional[float] = None
+    invoice_balance: Optional[float] = None
 
 
 class PaginatedTasks(BaseModel):
@@ -7980,6 +7983,14 @@ async def _enrich_task(t: dict):
             t["assigned_accountant_name"] = u.get("name") or ""
             t["assigned_accountant_username"] = u.get("username") or ""
             t["assigned_accountant_color"] = u.get("color") or ""
+
+    if t.get("invoice_id"):
+        inv = await db.invoices.find_one({"id": t["invoice_id"]}, {"_id": 0})
+        if inv:
+            amts = _compute_invoice_amounts(inv)
+            t["invoice_payable"] = amts["payable"]
+            t["invoice_received"] = amts["received"]
+            t["invoice_balance"] = amts["balance"]
             
     # Enrich project details
     if t.get("project_id"):
