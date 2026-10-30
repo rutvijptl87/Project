@@ -24,7 +24,7 @@ const WORK_OPTIONS = [
 ];
 import {
   Plus, Trash2, CheckSquare, Square, HardHat, Pencil, ArrowLeft, Search, Filter,
-  ArrowUpDown, ArrowUp, ArrowDown, Eye, X } from 'lucide-react';
+  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, Check, RotateCcw } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 
@@ -259,7 +259,7 @@ const EngineeringTasksPage = () => {
   const [tasks, setTasks]       = useState([]);
   const [total, setTotal]       = useState(0);
   const [totalAll, setTotalAll] = useState(0);
-  const [totalPending, setTotalPending] = useState(0);
+  const [totalHold, setTotalHold] = useState(0);
   const [totalInProgress, setTotalInProgress] = useState(0);
   const [totalDone, setTotalDone]       = useState(0);
   const [totalCancelled, setTotalCancelled] = useState(0);
@@ -356,7 +356,7 @@ const EngineeringTasksPage = () => {
       setTasks(tasksRes.data.data || []);
       setTotal(tasksRes.data.total || 0);
       setTotalAll(tasksRes.data.total_all || tasksRes.data.total || 0);
-      setTotalPending(tasksRes.data.total_pending || 0);
+      setTotalHold(tasksRes.data.total_hold || 0);
       setTotalInProgress(tasksRes.data.total_in_progress || 0);
       setTotalDone(tasksRes.data.total_done || 0);
       setTotalCancelled(tasksRes.data.total_cancelled || 0);
@@ -406,10 +406,8 @@ const EngineeringTasksPage = () => {
   }, [filterOptions.assigned_by, users]);
 
   const statusOptions = useMemo(() => [
-    { value: 'pending', label: 'Pending' },
     { value: 'in progress', label: 'In Progress' },
-    { value: 'done', label: 'Done' },
-    { value: 'cancelled', label: 'Cancelled' }
+    { value: 'hold', label: 'Hold' }
   ], []);
 
   const hasActiveFilters = Boolean(projectFilter || assignedToFilter || assignedByFilter || statusFilters.length > 0 || dueWeekFilter || overdueFilter);
@@ -427,17 +425,17 @@ const EngineeringTasksPage = () => {
   const handleStatusChange = async (id, newStatus) => {
     try {
       const task = tasks.find(t => t.id === id);
-      const oldStatus = task?.status || 'pending';
+      const oldStatus = task?.status || 'in progress';
       const res = await api.put(`/tasks/${id}/status`, { status: newStatus });
       setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...res.data } : t)));
       const resStatus = res.data.status || newStatus;
       
-      if (oldStatus === 'pending') setTotalPending(p => Math.max(0, p - 1));
+      if (oldStatus === 'hold') setTotalHold(p => Math.max(0, p - 1));
       if (oldStatus === 'in progress') setTotalInProgress(p => Math.max(0, p - 1));
       if (oldStatus === 'done') setTotalDone(d => Math.max(0, d - 1));
       if (oldStatus === 'cancelled') setTotalCancelled(c => Math.max(0, c - 1));
 
-      if (resStatus === 'pending') setTotalPending(p => p + 1);
+      if (resStatus === 'hold') setTotalHold(p => p + 1);
       if (resStatus === 'in progress') setTotalInProgress(p => p + 1);
       if (resStatus === 'done') setTotalDone(d => d + 1);
       if (resStatus === 'cancelled') setTotalCancelled(c => c + 1);
@@ -460,8 +458,8 @@ const EngineeringTasksPage = () => {
       await api.delete(`/tasks/${task.id}`);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       setTotal(t => t - 1);
-      const status = task.status || 'pending';
-      if (status === 'pending') setTotalPending(p => Math.max(0, p - 1));
+      const status = task.status || 'in progress';
+      if (status === 'hold') setTotalHold(p => Math.max(0, p - 1));
       if (status === 'in progress') setTotalInProgress(p => Math.max(0, p - 1));
       if (status === 'done') setTotalDone(d => Math.max(0, d - 1));
       if (status === 'cancelled') setTotalCancelled(c => Math.max(0, c - 1));
@@ -519,19 +517,20 @@ const EngineeringTasksPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setStatusFilters(prev => (prev.length === 1 && prev[0] === 'pending') ? [] : ['pending']);
+                  setStatusFilters(prev => (prev.length === 1 && prev[0] === 'hold') ? [] : ['hold']);
                   setPage(1);
                 }}
                 className={`badge cursor-pointer select-none transition-all duration-150 px-3 py-1 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-xs hover:shadow ${
-                  statusFilters.includes('pending')
-                    ? 'ring-2 ring-red-500 scale-105 shadow-md font-extrabold'
+                  statusFilters.includes('hold')
+                    ? 'ring-2 ring-slate-500 scale-105 shadow-md font-extrabold'
                     : 'hover:brightness-95 opacity-85 hover:opacity-100'
                 }`}
-                style={{ background: '#FEF2F2', color: '#991B1B', borderColor: '#F87171' }}
-                title="Filter by Pending status"
+                style={{ background: '#F1F5F9', color: '#334155', borderColor: '#94A3B8' }}
+                title="Filter by Hold status"
+                data-testid="eng-filter-hold"
               >
-                <span>{totalPending} PENDING</span>
-                {statusFilters.includes('pending') && <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />}
+                <span>{totalHold} HOLD</span>
+                {statusFilters.includes('hold') && <span className="w-1.5 h-1.5 rounded-full bg-slate-600 animate-pulse" />}
               </button>
 
               <button
@@ -648,7 +647,7 @@ const EngineeringTasksPage = () => {
             {showFilterDropdown && (
               <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 shadow-xl rounded-lg z-50 py-2">
                 <div className="px-3 py-1 text-xs font-bold text-gray-500 uppercase tracking-wider">Status</div>
-                {['pending', 'in progress', 'done', 'cancelled'].map(opt => (
+                {['in progress', 'hold', 'done', 'cancelled'].map(opt => (
                   <label key={opt} className="flex items-center px-3 py-2 hover:bg-gray-50 cursor-pointer">
                     <input 
                       type="checkbox" 
@@ -868,28 +867,49 @@ const EngineeringTasksPage = () => {
                       </td>
                       <td className="hidden md:table-cell"><AssigneeChip task={task} /></td>
                       <td className="text-center">
+                        {task.status === 'done' || task.status === 'cancelled' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-xs font-semibold py-1 px-2.5 rounded-full border"
+                              style={task.status === 'done' ? { background: '#D1FAE5', color: '#065F46', borderColor: '#34D399' } : { background: '#F3F4F6', color: '#374151', borderColor: '#D1D5DB' }}
+                              data-testid={`eng-task-status-badge-${task.id}`}>
+                              {task.status === 'done' ? 'Done' : 'Cancelled'}
+                            </span>
+                            {canEdit && (
+                              <button type="button" onClick={() => handleStatusChange(task.id, 'in progress')}
+                                className="p-1 rounded text-gray-500 hover:bg-gray-100 transition-colors" title="Reopen task"
+                                data-testid={`eng-task-reopen-${task.id}`}>
+                                <RotateCcw size={13} />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                        <div className="inline-flex items-center gap-1.5">
                         <select 
                           disabled={!canEdit}
                           title={!canEdit ? "Read-only: Assigned to another user" : "Change Status"}
                           className={`text-xs font-semibold py-1 pl-2 pr-6 rounded-full border appearance-none outline-none transition-all shadow-sm ${!canEdit ? 'cursor-not-allowed opacity-75' : 'cursor-pointer focus:ring-2 focus:ring-offset-1'}`}
                           style={{
-                            ...((task.status === 'done') ? { background: '#D1FAE5', color: '#065F46', borderColor: '#34D399' } : 
-                                (task.status === 'in progress') ? { background: '#DBEAFE', color: '#1D4ED8', borderColor: '#93C5FD' } :
-                                (task.status === 'cancelled') ? { background: '#F3F4F6', color: '#374151', borderColor: '#D1D5DB' } :
-                                { background: '#FEF2F2', color: '#991B1B', borderColor: '#F87171' }),
+                            ...((task.status === 'hold') ? { background: '#F1F5F9', color: '#334155', borderColor: '#94A3B8' } :
+                                { background: '#DBEAFE', color: '#1D4ED8', borderColor: '#93C5FD' }),
                             backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
                             backgroundRepeat: 'no-repeat',
                             backgroundPosition: 'right 0.4rem center',
                             backgroundSize: '0.8em 0.8em',
                           }}
-                          value={task.status || 'pending'}
+                          value={task.status === 'hold' ? 'hold' : 'in progress'}
                           onChange={(e) => handleStatusChange(task.id, e.target.value)}
+                          data-testid={`eng-task-status-select-${task.id}`}
                         >
-                          <option value="pending" style={{ background: '#fff', color: '#991B1B' }}>Pending</option>
                           <option value="in progress" style={{ background: '#fff', color: '#1D4ED8' }}>In Progress</option>
-                          <option value="done" style={{ background: '#fff', color: '#065F46' }}>Done</option>
-                          <option value="cancelled" style={{ background: '#fff', color: '#374151' }}>Cancelled</option>
+                          <option value="hold" style={{ background: '#fff', color: '#334155' }}>Hold</option>
                         </select>
+                        <button type="button" disabled={!canEdit} onClick={() => handleStatusChange(task.id, 'done')}
+                          className={`p-1 rounded-full border transition-colors ${canEdit ? 'text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100' : 'text-gray-300 border-gray-200 cursor-not-allowed'}`}
+                          title="Mark as done" data-testid={`eng-task-done-${task.id}`}>
+                          <Check size={13} strokeWidth={3} />
+                        </button>
+                        </div>
+                        )}
                       </td>
                       <td>
                         <div className="flex items-center justify-center gap-2">
@@ -987,8 +1007,9 @@ const EngineeringTasksPage = () => {
                     viewTask.status === 'done' ? { background: '#D1FAE5', color: '#065F46' } :
                     viewTask.status === 'in progress' ? { background: '#DBEAFE', color: '#1D4ED8' } :
                     viewTask.status === 'cancelled' ? { background: '#F3F4F6', color: '#374151' } :
-                    { background: '#FEF2F2', color: '#991B1B' }
-                  }>{viewTask.status || 'pending'}</span>
+                    viewTask.status === 'hold' ? { background: '#F1F5F9', color: '#334155' } :
+                    { background: '#DBEAFE', color: '#1D4ED8' }
+                  }>{viewTask.status || 'in progress'}</span>
                 </div>
               </div>
             </div>

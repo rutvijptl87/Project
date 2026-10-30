@@ -1213,8 +1213,8 @@ const InvoicesPage = () => {
                   <div className="space-y-4">
                     <SearchableSelect
                       options={projects
-                        .filter(p => p.client_id === draft.client_id)
-                        .map(p => ({ value: p.id, label: `- ${p.name}  (${p.project_code})` }))}
+                        .filter(p => p.client_id === draft.client_id || p.architect_id === draft.client_id)
+                        .map(p => ({ value: p.id, label: `- ${p.name}  (${p.project_code})${p.architect_id === draft.client_id && p.client_name ? ` · Client: ${p.client_name}` : ''}` }))}
                       value={draft.project_id || ''}
                       onChange={(val) => handleInputChange('project_id', val)}
                       placeholder="Search and select project..."

@@ -7965,6 +7965,7 @@ class PaginatedTasks(BaseModel):
     total_all: int = 0
     total_pending: int = 0
     total_in_progress: int = 0
+    total_hold: int = 0
     total_done: int = 0
     total_cancelled: int = 0
     total_overdue: int = 0
@@ -8321,6 +8322,10 @@ async def list_tasks_paginated(
     in_progress_query = base_query.copy()
     in_progress_query["status"] = {"$in": ["in progress", "follow up required"]}
     total_in_progress = await db.tasks.count_documents(in_progress_query)
+
+    hold_query = base_query.copy()
+    hold_query["status"] = "hold"
+    total_hold = await db.tasks.count_documents(hold_query)
     
     done_query = base_query.copy()
     done_query["status"] = "done"
@@ -8372,7 +8377,7 @@ async def list_tasks_paginated(
         t["sr_no"] = skip + idx + 1
         await _enrich_task(t)
         
-    return {"data": items, "total": total, "total_all": total_all, "total_pending": total_pending, "total_in_progress": total_in_progress, "total_done": total_done, "total_cancelled": total_cancelled, "total_overdue": total_overdue}
+    return {"data": items, "total": total, "total_all": total_all, "total_pending": total_pending, "total_in_progress": total_in_progress, "total_hold": total_hold, "total_done": total_done, "total_cancelled": total_cancelled, "total_overdue": total_overdue}
 
 @api_router.post("/tasks")
 async def create_task(data: TaskIn):
@@ -8388,7 +8393,7 @@ async def create_task(data: TaskIn):
 
     doc = data.model_dump()
     doc["id"] = _new_id()
-    doc["status"] = "pending"
+    doc["status"] = "in progress" if data.category == "engineering" else "pending"
     doc["project_code"] = ""
     doc["audit_code"] = ""
     doc["created_by_user_id"] = user["id"] if user else None
@@ -8521,7 +8526,7 @@ class TaskStatusUpdate(BaseModel):
 
 @api_router.put("/tasks/{task_id}/status")
 async def update_task_status(task_id: str, data: TaskStatusUpdate):
-    if data.status not in ["pending", "in progress", "follow up required", "done", "cancelled"]:
+    if data.status not in ["pending", "in progress", "hold", "follow up required", "done", "cancelled"]:
         raise HTTPException(400, "Invalid status")
     
     t = await db.tasks.find_one({"id": task_id})
@@ -13329,6 +13334,12 @@ async def on_startup():
             if set_fields:
                 await db.tasks.update_one({"_id": t["_id"]}, {"$set": set_fields})
         logger.info("Checked/migrated legacy accounting tasks")
+        eng_res = await db.tasks.update_many(
+            {"category": "engineering", "$or": [{"status": {"$in": ["pending", "", None]}}, {"status": {"$exists": False}}]},
+            {"$set": {"status": "in progress"}},
+        )
+        if eng_res.modified_count:
+            logger.info(f"Migrated {eng_res.modified_count} engineering tasks from pending → in progress")
     except Exception as e:
         logger.error(f"Accounting tasks migration failed: {e}")
 

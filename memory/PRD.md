@@ -566,3 +566,7 @@ User asked for two follow-ups on the account role:
 
 ## 2026-06 — Feature: Partial payment chip on accounting task rows
 - `_enrich_task` adds invoice_payable/received/balance for invoice-linked tasks (TaskOut fields). Accounting Tasks row shows "₹X of ₹Y received / ₹Z due" chip (amber when partly paid, red when nothing received). Verified desktop + mobile.
+
+## 2026-06 — Engineering task statuses simplified + architect project link in invoices
+- Engineering Tasks: status dropdown now only In Progress / Hold; separate green tick marks Done (badge + reopen button); PENDING pill replaced by HOLD pill. New engineering tasks default to "in progress". Backend accepts "hold", returns `total_hold`; startup migration converts engineering pending → in progress. Accounting Tasks untouched.
+- Invoices: when Bill To is an architect, "Link to Project" lists that architect's projects (matched by architect_id, label shows client name).
