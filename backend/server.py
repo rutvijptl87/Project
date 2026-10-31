@@ -1,6 +1,7 @@
-from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Depends, Form, Body, Query
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Depends, Form, Body, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import asyncio
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorGridFSBucket
@@ -6642,14 +6643,14 @@ async def _log_sv_activity(visit_id: str, visit_code: str, action: str, detail: 
         logger.error(f"sv activity log error: {e}")
 
 
-async def _notify_user(user_id: str, message: str, related_task_id: str = ""):
+async def _notify_user(user_id: str, message: str, related_task_id: str = "", title: str = "Task Assigned", url: str = "/tasks", ntype: str = "task"):
     """Create an in-app notification targeted at a specific user
     AND fire a Web Push to them if subscribed."""
     try:
         s = _current_user_stamp()
         await db.notifications.insert_one({
             "id": _new_id(),
-            "type": "task",
+            "type": ntype,
             "message": message,
             "target_role": None,
             "target_user_id": user_id,
@@ -6664,9 +6665,9 @@ async def _notify_user(user_id: str, message: str, related_task_id: str = ""):
 
     try:
         await _push_to_user(user_id, {
-            "title": "Task Assigned",
+            "title": title,
             "body": message[:160],
-            "url": f"/tasks",
+            "url": url,
             "tag": f"task-{related_task_id}",
         })
     except Exception as e:
@@ -9116,6 +9117,65 @@ async def _sync_invoice_task(inv: dict, user: Optional[dict] = None):
         fields["status"] = "pending"
         fields["completed_at"] = None
     await db.tasks.update_one({"id": task["id"]}, {"$set": fields})
+
+
+async def _run_payment_reminders() -> dict:
+    """Nudge accountants about invoice follow-up tasks whose follow-up date has arrived and the invoice is still unpaid."""
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d")
+    cursor = db.tasks.find({
+        "category": "accounting",
+        "invoice_id": {"$nin": [None, ""]},
+        "status": {"$nin": ["done", "cancelled"]},
+        "follow_up_date": {"$nin": [None, ""], "$lte": today},
+    }, {"_id": 0})
+    sent = skipped = 0
+    admin_ids = None
+    async for t in cursor:
+        if t.get("reminder_sent_for") == t.get("follow_up_date"):
+            skipped += 1
+            continue
+        inv = await db.invoices.find_one({"id": t["invoice_id"]}, {"_id": 0})
+        if not inv:
+            continue
+        amts = _compute_invoice_amounts(inv)
+        if amts["balance"] <= 0:
+            skipped += 1
+            continue
+        kind = "Tax Invoice" if inv.get("type") == "tax" else "Proforma Invoice"
+        msg = f"Payment reminder: {kind} {inv.get('invoice_no', '')} — ₹{amts['balance']:,.2f} still due from {inv.get('client_name') or 'client'} (follow-up {t['follow_up_date']})"
+        targets = [t["assigned_to_user_id"]] if t.get("assigned_to_user_id") else None
+        if not targets:
+            if admin_ids is None:
+                admin_ids = [u["id"] async for u in db.users.find({"role": "admin"}, {"_id": 0, "id": 1})]
+            targets = admin_ids
+        for uid in targets:
+            await _notify_user(uid, msg, related_task_id=t["id"], title="Payment reminder", url="/accounting-tasks", ntype="payment_reminder")
+        await db.tasks.update_one({"id": t["id"]}, {"$set": {"reminder_sent_for": t["follow_up_date"], "last_reminder_at": _now()}})
+        sent += 1
+    logger.info(f"payment reminders: sent={sent} skipped={skipped} for {today}")
+    return {"date": today, "sent": sent, "skipped": skipped}
+
+
+@api_router.post("/cron/payment-reminders", status_code=202)
+async def cron_payment_reminders(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    expected = os.environ.get("WEBHOOK_CRON_SECRET") or ""
+    auth = request.headers.get("Authorization") or ""
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not expected or not token or not secrets.compare_digest(token, expected):
+        raise HTTPException(401, "Unauthorized")
+    try:
+        body = await request.json() if (await request.body()) else {}
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body")
+    run_id = request.headers.get("X-Webhook-Id") or (body or {}).get("run_id") or _new_id()
+    try:
+        await db.cron_runs.insert_one({"_id": f"payment-reminders:{run_id}", "created_at": _now()})
+    except Exception:
+        return {"status": "duplicate", "run_id": run_id}
+    asyncio.create_task(_run_payment_reminders())
+    return {"status": "accepted", "run_id": run_id}
 
 
 def _compute_invoice_amounts(inv: dict) -> dict:
@@ -13422,7 +13482,6 @@ app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_ROOT)), name="uploads
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi import Request
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

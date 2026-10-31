@@ -127,6 +127,7 @@ class DefaultSignatureIn(BaseModel):
 # user's browser to it with no Authorization header).
 _PUBLIC_PATHS = {
     "/api/backup/google/callback",
+    "/api/cron/payment-reminders",
 }
 
 

@@ -166,7 +166,7 @@ const NotificationBell = () => {
               items.map((n) => (
                 <Link
                   key={n.id}
-                  to={n.type === 'task' ? '/tasks' : (n.related_visit_id ? `/site-visits/${n.related_visit_id}` : '/site-visits')}
+                  to={n.type === 'payment_reminder' ? '/accounting-tasks' : n.type === 'task' ? '/tasks' : (n.related_visit_id ? `/site-visits/${n.related_visit_id}` : '/site-visits')}
                   onClick={() => { markRead(n); setOpen(false); }}
                   className="block px-3 py-2.5 border-b text-sm hover:bg-emerald-50/40"
                   style={{ borderColor: 'var(--cc-border)', background: n.is_read ? 'white' : 'rgba(16,185,129,0.06)' }}

@@ -574,3 +574,8 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Hold reason + architect bill totals
 - Engineering Tasks: choosing Hold prompts (SweetAlert input) for a required reason; `PUT /tasks/{id}/status` accepts `hold_reason` (400 if missing on hold, cleared on other statuses); reason shown italic under the status pill and in the view modal (TaskOut.hold_reason).
 - Invoices: Link to Project totals box now has data-testids and, for architect-billed invoices, a "Billed via Architect · Project client: X" note above Total/Received/Outstanding.
+
+## 2026-06 — Payment Reminder Nudge (platform cron)
+- `.emergent/crons.yml`: `payment-reminders` daily 09:30 IST → POST /api/cron/payment-reminders (bearer `WEBHOOK_CRON_SECRET` in backend/.env, constant-time compare, idempotent via `cron_runs`, work backgrounded; path whitelisted in auth._PUBLIC_PATHS).
+- `_run_payment_reminders`: accounting tasks with invoice_id, not done/cancelled, follow_up_date <= today (IST), invoice balance > 0 → in-app + web-push notification (type `payment_reminder`) to assigned accountant (admins if unassigned); one reminder per follow-up date (`reminder_sent_for`). Bell links payment reminders to /accounting-tasks.
+- Verified: 401 on bad auth, 202 accept/duplicate, reminder created once and deduped on second run.
