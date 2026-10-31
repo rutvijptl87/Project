@@ -426,7 +426,23 @@ const EngineeringTasksPage = () => {
     try {
       const task = tasks.find(t => t.id === id);
       const oldStatus = task?.status || 'in progress';
-      const res = await api.put(`/tasks/${id}/status`, { status: newStatus });
+      const payload = { status: newStatus };
+      if (newStatus === 'hold') {
+        const { value: reason, isConfirmed } = await Swal.fire({
+          title: 'Put task on hold',
+          text: 'Why is this task on hold? (shown to the team)',
+          input: 'text',
+          inputPlaceholder: 'e.g. Waiting for client drawings',
+          inputAttributes: { maxlength: 200, 'data-testid': 'eng-hold-reason-input' },
+          showCancelButton: true,
+          confirmButtonText: 'Put on hold',
+          confirmButtonColor: '#334155',
+          inputValidator: (v) => (!v || !v.trim() ? 'Please enter a short reason' : undefined),
+        });
+        if (!isConfirmed) return;
+        payload.hold_reason = reason.trim();
+      }
+      const res = await api.put(`/tasks/${id}/status`, payload);
       setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...res.data } : t)));
       const resStatus = res.data.status || newStatus;
       
@@ -910,6 +926,11 @@ const EngineeringTasksPage = () => {
                         </button>
                         </div>
                         )}
+                        {task.status === 'hold' && task.hold_reason && (
+                          <div className="mt-1 text-[11px] italic leading-snug max-w-[180px] mx-auto" style={{ color: '#475569' }} title={task.hold_reason} data-testid={`eng-task-hold-reason-${task.id}`}>
+                            {task.hold_reason}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <div className="flex items-center justify-center gap-2">
@@ -1010,6 +1031,9 @@ const EngineeringTasksPage = () => {
                     viewTask.status === 'hold' ? { background: '#F1F5F9', color: '#334155' } :
                     { background: '#DBEAFE', color: '#1D4ED8' }
                   }>{viewTask.status || 'in progress'}</span>
+                  {viewTask.status === 'hold' && viewTask.hold_reason && (
+                    <span className="ml-2 text-xs italic" style={{ color: '#475569' }} data-testid="eng-view-hold-reason">— {viewTask.hold_reason}</span>
+                  )}
                 </div>
               </div>
             </div>

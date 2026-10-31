@@ -1223,11 +1223,20 @@ const InvoicesPage = () => {
                       (() => {
                         const sel = projects.find(p => p.id === draft.project_id);
                         if (!sel) return null;
+                        const billedToArchitect = sel.architect_id === draft.client_id && sel.client_id !== draft.client_id;
                         return (
-                          <div className="flex flex-wrap gap-4 text-xs font-mono-data p-3 rounded bg-gray-50 border border-gray-200">
-                            <div><span className="text-gray-500">Total:</span> <span className="font-semibold text-gray-800">{formatINR(sel.quoted_amount)}</span></div>
-                            <div><span className="text-gray-500">Received:</span> <span className="font-semibold text-green-600">{formatINR(sel.received_amount)}</span></div>
-                            <div><span className="text-gray-500">Outstanding:</span> <span className="font-semibold text-red-500">{formatINR(sel.outstanding_amount)}</span></div>
+                          <div className="p-3 rounded bg-gray-50 border border-gray-200 space-y-2" data-testid="invoice-project-totals">
+                            {billedToArchitect && (
+                              <div className="text-[11px] flex flex-wrap items-center gap-1.5" data-testid="invoice-project-architect-note">
+                                <span className="font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">Billed via Architect</span>
+                                <span className="text-gray-500">Project client: <span className="font-semibold text-gray-700">{sel.client_name || '—'}</span></span>
+                              </div>
+                            )}
+                            <div className="flex flex-wrap gap-4 text-xs font-mono-data">
+                              <div><span className="text-gray-500">Total:</span> <span className="font-semibold text-gray-800" data-testid="invoice-project-total">{formatINR(sel.quoted_amount)}</span></div>
+                              <div><span className="text-gray-500">Received:</span> <span className="font-semibold text-green-600" data-testid="invoice-project-received">{formatINR(sel.received_amount)}</span></div>
+                              <div><span className="text-gray-500">Outstanding:</span> <span className="font-semibold text-red-500" data-testid="invoice-project-outstanding">{formatINR(sel.outstanding_amount)}</span></div>
+                            </div>
                           </div>
                         );
                       })()

@@ -7954,6 +7954,7 @@ class TaskOut(BaseModel):
     created_at: str
     invoice_id: Optional[str] = None
     invoice_no: Optional[str] = ""
+    hold_reason: Optional[str] = None
     invoice_payable: Optional[float] = None
     invoice_received: Optional[float] = None
     invoice_balance: Optional[float] = None
@@ -8523,6 +8524,7 @@ async def delete_task(task_id: str, user: dict = Depends(get_current_user_safe))
 
 class TaskStatusUpdate(BaseModel):
     status: str
+    hold_reason: Optional[str] = None
 
 @api_router.put("/tasks/{task_id}/status")
 async def update_task_status(task_id: str, data: TaskStatusUpdate):
@@ -8537,6 +8539,13 @@ async def update_task_status(task_id: str, data: TaskStatusUpdate):
         raise HTTPException(403, "You can only view tasks assigned to other team members.")
     
     update_fields = {"status": data.status}
+    if data.status == "hold":
+        reason = (data.hold_reason or "").strip()
+        if not reason:
+            raise HTTPException(400, "A reason is required to put a task on hold")
+        update_fields["hold_reason"] = reason[:200]
+    else:
+        update_fields["hold_reason"] = None
     if data.status == "done" and t.get("status") != "done":
         update_fields["completed_at"] = _now()
     elif data.status != "done" and t.get("completed_at"):

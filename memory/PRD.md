@@ -570,3 +570,7 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Engineering task statuses simplified + architect project link in invoices
 - Engineering Tasks: status dropdown now only In Progress / Hold; separate green tick marks Done (badge + reopen button); PENDING pill replaced by HOLD pill. New engineering tasks default to "in progress". Backend accepts "hold", returns `total_hold`; startup migration converts engineering pending → in progress. Accounting Tasks untouched.
 - Invoices: when Bill To is an architect, "Link to Project" lists that architect's projects (matched by architect_id, label shows client name).
+
+## 2026-06 — Hold reason + architect bill totals
+- Engineering Tasks: choosing Hold prompts (SweetAlert input) for a required reason; `PUT /tasks/{id}/status` accepts `hold_reason` (400 if missing on hold, cleared on other statuses); reason shown italic under the status pill and in the view modal (TaskOut.hold_reason).
+- Invoices: Link to Project totals box now has data-testids and, for architect-billed invoices, a "Billed via Architect · Project client: X" note above Total/Received/Outstanding.
