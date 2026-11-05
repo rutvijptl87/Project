@@ -584,3 +584,6 @@ User asked for two follow-ups on the account role:
 - `GET /api/clients/{id}/ledger/export` (rewritten) and new `GET /api/architects/{id}/ledger/export` → 2-sheet XLSX via `_build_contact_ledger_xlsx`: "Work Items" (projects+audits, quoted/received/outstanding, totals) and "Transactions" (tax invoices debit, payments & audit payments credit, running balance). "Export Ledger" button on Client/Architect detail pages.
 - IGST: `InvoiceIn.gst_type` (auto|cgst_sgst|igst); `_resolve_gst_type` auto-detects inter-state from place_of_supply / client GSTIN state code vs company (27 Maharashtra). PDF HSN table renders a merged IGST column; form shows GST Type select with detected value + IGST line in summary.
 - pymupdf added to requirements (used only for PDF verification).
+
+## 2026-06 — GST Summary Report
+- `GET /api/reports/gst-summary?fy=2026-27` (+ `/excel`): FY Apr–Mar month-wise taxable, CGST, SGST, IGST, totals and invoice-wise breakup for TAX invoices only (uses `_resolve_gst_type`). New page `/gst-summary` (GstSummaryPage.jsx) with FY selector, KPIs, month table, collapsible invoice list, Excel export; nav link "GST" next to Statement (desktop + mobile).

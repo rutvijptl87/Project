@@ -104,6 +104,7 @@ const Navbar = ({ onRecordPayment }) => {
             <NavLink to="/settings" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>Settings</NavLink>
             <NavLink to="/invoices" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>Invoices</NavLink>
             <NavLink to="/monthly-statement" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>Monthly Statement</NavLink>
+            <NavLink to="/gst-summary" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>GST Summary</NavLink>
             <NavLink to="/quotations" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>Quotation</NavLink>
             <NavLink to="/sales-orders" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100" onClick={() => setMenuOpen(false)}>Sales Orders</NavLink>
           </>
@@ -185,6 +186,7 @@ const Navbar = ({ onRecordPayment }) => {
               <NavLink to="/settings" className={({ isActive }) => `nav-link text-xs xl:text-sm px-1.5 xl:px-2.5 ${isActive ? 'active' : ''}`} data-testid="nav-settings"><SettingsIcon size={14} className="inline mr-1 flex-shrink-0" />Settings</NavLink>
               <NavLink to="/invoices" className={({ isActive }) => `nav-link text-xs xl:text-sm px-1.5 xl:px-2.5 ${isActive ? 'active' : ''}`} data-testid="nav-invoices">Invoices</NavLink>
               <NavLink to="/monthly-statement" className={({ isActive }) => `nav-link text-xs xl:text-sm px-1.5 xl:px-2.5 ${isActive ? 'active' : ''}`} data-testid="nav-monthly-statement">Statement</NavLink>
+              <NavLink to="/gst-summary" className={({ isActive }) => `nav-link text-xs xl:text-sm px-1.5 xl:px-2.5 ${isActive ? 'active' : ''}`} data-testid="nav-gst-summary">GST</NavLink>
               <NavLink to="/quotations" className={({ isActive }) => `nav-link text-xs xl:text-sm px-1.5 xl:px-2.5 ${isActive ? 'active' : ''}`} data-testid="nav-quotations">Quotation</NavLink>
             </>
           )}

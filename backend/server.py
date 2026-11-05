@@ -11362,6 +11362,120 @@ async def _build_monthly_statement(month: int, year: int) -> dict:
     }
 
 
+def _fy_bounds(fy: str) -> tuple:
+    """'2026-27' → ('2026-04-01', '2027-03-31')."""
+    try:
+        start_year = int(fy.split("-")[0])
+    except (ValueError, AttributeError, IndexError):
+        raise HTTPException(400, "fy must look like 2026-27")
+    return f"{start_year}-04-01", f"{start_year + 1}-03-31"
+
+
+def _current_fy() -> str:
+    d = datetime.now()
+    y = d.year if d.month >= 4 else d.year - 1
+    return f"{y}-{str(y + 1)[-2:]}"
+
+
+async def _build_gst_summary(fy: str) -> dict:
+    start, end = _fy_bounds(fy)
+    invoices = await db.invoices.find(
+        {"type": "tax", "invoice_date": {"$gte": start, "$lte": end}}, {"_id": 0}
+    ).sort("invoice_date", 1).to_list(None)
+    start_year = int(start[:4])
+    months = []
+    for i in range(12):
+        m = (i + 3) % 12 + 1
+        y = start_year if m >= 4 else start_year + 1
+        months.append({"key": f"{y}-{m:02d}", "label": datetime(y, m, 1).strftime("%b %Y"), "invoice_count": 0,
+                       "intra_count": 0, "inter_count": 0, "taxable": 0.0, "cgst": 0.0, "sgst": 0.0, "igst": 0.0,
+                       "total_tax": 0.0, "invoice_total": 0.0})
+    by_key = {m["key"]: m for m in months}
+    rows = []
+    for inv in invoices:
+        items = inv.get("items") or [{"qty": inv.get("qty", 1), "rate": inv.get("rate", 0)}]
+        taxable = sum(float(it.get("qty", 1) or 0) * float(it.get("rate", 0) or 0) for it in items)
+        gst_pct = float(inv.get("gst_percent", 18) or 0)
+        tax = round(taxable * gst_pct / 100.0, 2)
+        gtype = _resolve_gst_type(inv)
+        cgst = sgst = igst = 0.0
+        if gtype == "igst":
+            igst = tax
+        else:
+            cgst = round(tax / 2, 2)
+            sgst = round(tax - cgst, 2)
+        key = (inv.get("invoice_date") or "")[:7]
+        m = by_key.get(key)
+        if m:
+            m["invoice_count"] += 1
+            m["intra_count" if gtype != "igst" else "inter_count"] += 1
+            m["taxable"] += taxable; m["cgst"] += cgst; m["sgst"] += sgst; m["igst"] += igst
+            m["total_tax"] += tax; m["invoice_total"] += taxable + tax
+        rows.append({
+            "id": inv.get("id"), "invoice_no": inv.get("invoice_no", ""), "invoice_date": inv.get("invoice_date", ""),
+            "client_name": inv.get("client_name", ""), "client_gstin": inv.get("client_gstin", ""),
+            "place_of_supply": inv.get("place_of_supply", ""), "gst_type": gtype, "gst_percent": gst_pct,
+            "taxable": round(taxable, 2), "cgst": cgst, "sgst": sgst, "igst": igst, "total_tax": tax,
+            "invoice_total": round(taxable + tax, 2),
+        })
+    for m in months:
+        for k in ("taxable", "cgst", "sgst", "igst", "total_tax", "invoice_total"):
+            m[k] = round(m[k], 2)
+    totals = {k: round(sum(m[k] for m in months), 2) for k in ("taxable", "cgst", "sgst", "igst", "total_tax", "invoice_total")}
+    totals.update({k: sum(m[k] for m in months) for k in ("invoice_count", "intra_count", "inter_count")})
+    return {"fy": fy, "from": start, "to": end, "months": months, "totals": totals, "invoices": rows}
+
+
+@api_router.get("/reports/gst-summary")
+async def get_gst_summary(fy: Optional[str] = None):
+    _deny_engineer()
+    return await _build_gst_summary(fy or _current_fy())
+
+
+@api_router.get("/reports/gst-summary/excel")
+async def export_gst_summary_excel(fy: Optional[str] = None):
+    _deny_engineer()
+    data = await _build_gst_summary(fy or _current_fy())
+    wb = openpyxl.Workbook()
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor="061A11")
+    bold = Font(bold=True)
+
+    def _hdr(ws, row, headers):
+        ws.append(headers)
+        for c in range(1, len(headers) + 1):
+            cell = ws.cell(row=row, column=c); cell.font = header_font; cell.fill = header_fill
+            cell.alignment = Alignment(horizontal="center")
+
+    def _autosize(ws):
+        for idx, col in enumerate(ws.columns, 1):
+            width = max((len(str(c.value)) for c in col if c.value is not None), default=10)
+            ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = min(width + 2, 45)
+
+    ws = wb.active; ws.title = "Monthly GST"
+    ws.append([f"GST Summary — Tax Invoices — FY {data['fy']}"]); ws.cell(row=1, column=1).font = Font(bold=True, size=14)
+    ws.append([f"Period: {data['from']} to {data['to']}  |  Generated: {_now()[:10]}"]); ws.append([])
+    _hdr(ws, 4, ["Month", "Invoices", "Intra-state", "Inter-state", "Taxable Value", "CGST", "SGST", "IGST", "Total Tax", "Invoice Total"])
+    for m in data["months"]:
+        ws.append([m["label"], m["invoice_count"], m["intra_count"], m["inter_count"], m["taxable"], m["cgst"], m["sgst"], m["igst"], m["total_tax"], m["invoice_total"]])
+    t = data["totals"]
+    ws.append(["TOTAL", t["invoice_count"], t["intra_count"], t["inter_count"], t["taxable"], t["cgst"], t["sgst"], t["igst"], t["total_tax"], t["invoice_total"]])
+    for c in range(1, 11):
+        ws.cell(row=ws.max_row, column=c).font = bold
+    _autosize(ws)
+
+    ws2 = wb.create_sheet("Invoice-wise")
+    _hdr(ws2, 1, ["Date", "Invoice No", "Client", "GSTIN", "Place of Supply", "GST Type", "GST %", "Taxable Value", "CGST", "SGST", "IGST", "Total Tax", "Invoice Total"])
+    for r in data["invoices"]:
+        ws2.append([r["invoice_date"], r["invoice_no"], r["client_name"], r["client_gstin"], r["place_of_supply"],
+                    "IGST" if r["gst_type"] == "igst" else "CGST+SGST", r["gst_percent"], r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total_tax"], r["invoice_total"]])
+    _autosize(ws2)
+
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="GST_Summary_FY{data["fy"]}.xlsx"'})
+
+
 @api_router.get("/reports/monthly-statement")
 async def get_monthly_statement(month: int, year: int):
     if not (1 <= month <= 12):
