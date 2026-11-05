@@ -579,3 +579,8 @@ User asked for two follow-ups on the account role:
 - `.emergent/crons.yml`: `payment-reminders` daily 09:30 IST → POST /api/cron/payment-reminders (bearer `WEBHOOK_CRON_SECRET` in backend/.env, constant-time compare, idempotent via `cron_runs`, work backgrounded; path whitelisted in auth._PUBLIC_PATHS).
 - `_run_payment_reminders`: accounting tasks with invoice_id, not done/cancelled, follow_up_date <= today (IST), invoice balance > 0 → in-app + web-push notification (type `payment_reminder`) to assigned accountant (admins if unassigned); one reminder per follow-up date (`reminder_sent_for`). Bell links payment reminders to /accounting-tasks.
 - Verified: 401 on bad auth, 202 accept/duplicate, reminder created once and deduped on second run.
+
+## 2026-06 — Ledger export (Client/Architect) + IGST
+- `GET /api/clients/{id}/ledger/export` (rewritten) and new `GET /api/architects/{id}/ledger/export` → 2-sheet XLSX via `_build_contact_ledger_xlsx`: "Work Items" (projects+audits, quoted/received/outstanding, totals) and "Transactions" (tax invoices debit, payments & audit payments credit, running balance). "Export Ledger" button on Client/Architect detail pages.
+- IGST: `InvoiceIn.gst_type` (auto|cgst_sgst|igst); `_resolve_gst_type` auto-detects inter-state from place_of_supply / client GSTIN state code vs company (27 Maharashtra). PDF HSN table renders a merged IGST column; form shows GST Type select with detected value + IGST line in summary.
+- pymupdf added to requirements (used only for PDF verification).

@@ -30,6 +30,28 @@ import { useAuth } from '../lib/auth';
 const BACKEND = process.env.REACT_APP_BACKEND_URL || '';
 
 // Flat Read-Only Field component (no input border focus/active states, normal cursor, no hover)
+const COMPANY_STATE_CODE = '27'; // Maharashtra
+const STATE_NAME_TO_CODE = {
+  'jammu and kashmir': '01', 'himachal pradesh': '02', 'punjab': '03', 'chandigarh': '04', 'uttarakhand': '05', 'haryana': '06', 'delhi': '07',
+  'rajasthan': '08', 'uttar pradesh': '09', 'bihar': '10', 'sikkim': '11', 'arunachal pradesh': '12', 'nagaland': '13', 'manipur': '14',
+  'mizoram': '15', 'tripura': '16', 'meghalaya': '17', 'assam': '18', 'west bengal': '19', 'jharkhand': '20', 'odisha': '21', 'chhattisgarh': '22',
+  'madhya pradesh': '23', 'gujarat': '24', 'daman and diu': '25', 'dadra and nagar haveli': '26', 'maharashtra': '27', 'andhra pradesh (old)': '28',
+  'karnataka': '29', 'goa': '30', 'lakshadweep': '31', 'kerala': '32', 'tamil nadu': '33', 'puducherry': '34', 'andaman and nicobar islands': '35',
+  'telangana': '36', 'andhra pradesh': '37', 'ladakh': '38', 'other territory': '97',
+};
+const supplyStateCode = (inv) => {
+  const pos = (inv?.place_of_supply || '').trim();
+  if (/^\d+$/.test(pos)) return pos.padStart(2, '0');
+  if (pos && STATE_NAME_TO_CODE[pos.toLowerCase()]) return STATE_NAME_TO_CODE[pos.toLowerCase()];
+  const g = (inv?.client_gstin || '').trim();
+  if (g.length >= 2 && /^\d\d/.test(g)) return g.slice(0, 2);
+  return '';
+};
+const detectGstType = (inv) => {
+  const code = supplyStateCode(inv);
+  return code && code !== COMPANY_STATE_CODE ? 'igst' : 'cgst_sgst';
+};
+
 const FlatReadOnlyField = ({ label, value }) => (
   <div>
     <label className="label">{label}</label>
@@ -155,6 +177,7 @@ const InvoicesPage = () => {
       rate: ''
     }],
     gst_percent: 18,
+    gst_type: 'auto',
     tds_percent: 10,
     tds_section: '194J',
     received_amount: 0,
@@ -263,6 +286,7 @@ const InvoicesPage = () => {
         rate: inv.rate === 0 ? '' : inv.rate,
       }],
       gst_percent: inv.gst_percent ?? 18,
+      gst_type: inv.gst_type || 'auto',
       tds_percent: inv.tds_percent ?? 10,
       tds_section: inv.tds_section || '194J',
       received_amount: inv.received_amount ?? 0,
@@ -294,6 +318,7 @@ const InvoicesPage = () => {
           rate: convertModal.rate === '' ? 0 : parseFloat(convertModal.rate) || 0,
         }],
         gst_percent: convertModal.gst_percent || 18,
+        gst_type: convertModal.gst_type || 'auto',
         tds_percent: tdsApplicable ? tdsPercent : 0,
         tds_section: tdsApplicable ? tdsSection : '',
         received_amount: convertModal.received_amount || 0,
@@ -469,6 +494,9 @@ const InvoicesPage = () => {
   }, 0) : 0;
   const gstAmount = baseValue * (draft.gst_percent / 100);
   const totalWithGst = baseValue + gstAmount;
+  const detectedGstType = detectGstType(draft);
+  const effectiveGstType = (draft.gst_type && draft.gst_type !== 'auto') ? draft.gst_type : detectedGstType;
+  const isIgst = effectiveGstType === 'igst';
   const tdsAmount = baseValue * (draft.tds_percent / 100);
   const payableAmount = totalWithGst - tdsAmount;
 
@@ -1354,6 +1382,22 @@ const InvoicesPage = () => {
                           %
                         </div>
                       </div>
+                      <div className="mt-2">
+                        <label className="label text-xs">GST Type</label>
+                        <select
+                          className="input"
+                          value={draft.gst_type || 'auto'}
+                          onChange={(e) => handleInputChange('gst_type', e.target.value)}
+                          data-testid="invoice-gst-type-select"
+                        >
+                          <option value="auto">Auto — {detectedGstType === 'igst' ? 'IGST (inter-state)' : 'CGST + SGST (Maharashtra)'}</option>
+                          <option value="cgst_sgst">CGST + SGST (within Maharashtra)</option>
+                          <option value="igst">IGST (other state)</option>
+                        </select>
+                        <p className="text-[11px] mt-1 text-gray-500" data-testid="invoice-gst-type-hint">
+                          Detected from Place of Supply / client GSTIN{supplyStateCode(draft) ? ` (state code ${supplyStateCode(draft)})` : ''}. Our GSTIN is Maharashtra (27).
+                        </p>
+                      </div>
                     </div>
 
                     <div>
@@ -1398,14 +1442,23 @@ const InvoicesPage = () => {
                     <span className="font-bold">{formatINR(baseValue)}</span>
                   </div>
 
-                  <div className="flex justify-between border-b pb-2 border-dashed">
-                    <span className="text-gray-500">CGST ({draft.gst_percent / 2}%):</span>
-                    <span>{formatINR(gstAmount / 2)}</span>
-                  </div>
-                  <div className="flex justify-between border-b pb-2 border-dashed">
-                    <span className="text-gray-500">SGST ({draft.gst_percent / 2}%):</span>
-                    <span>{formatINR(gstAmount / 2)}</span>
-                  </div>
+                  {isIgst ? (
+                    <div className="flex justify-between border-b pb-2 border-dashed" data-testid="invoice-igst-line">
+                      <span className="text-gray-500">IGST ({draft.gst_percent}%):</span>
+                      <span>{formatINR(gstAmount)}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between border-b pb-2 border-dashed" data-testid="invoice-cgst-line">
+                        <span className="text-gray-500">CGST ({draft.gst_percent / 2}%):</span>
+                        <span>{formatINR(gstAmount / 2)}</span>
+                      </div>
+                      <div className="flex justify-between border-b pb-2 border-dashed" data-testid="invoice-sgst-line">
+                        <span className="text-gray-500">SGST ({draft.gst_percent / 2}%):</span>
+                        <span>{formatINR(gstAmount / 2)}</span>
+                      </div>
+                    </>
+                  )}
 
                   <div className="flex justify-between font-bold text-gray-900 border-b pb-2">
                     <span>Invoice Total (with GST):</span>

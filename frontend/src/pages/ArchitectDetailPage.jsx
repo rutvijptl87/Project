@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, API } from '../lib/api';
 import { parseSaveError } from '../components/DuplicateAlert';
 import { formatINR } from '../lib/format';
-import { ArrowLeft, Phone, Mail, Pencil, FileText, Eye, Compass, IndianRupee, Briefcase, FileSignature, Trash2, ArrowRightLeft, Save, X, MapPin } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, Pencil, FileText, Eye, Compass, IndianRupee, Briefcase, FileSignature, Trash2, ArrowRightLeft, Save, X, MapPin, Download } from 'lucide-react';
 import { downloadFile } from '../lib/download';
 import { useUndo } from '../lib/undo';
 import Modal from '../components/Modal';
@@ -274,6 +274,9 @@ const ArchitectDetailPage = () => {
           </div>
         </div>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto [&_.btn]:w-full sm:[&_.btn]:w-auto">
+          <button onClick={() => downloadFile(`${API}/architects/${id}/ledger/export`, `Ledger_${(a?.name || 'architect').replace(/[^A-Za-z0-9_]/g, '_')}.xlsx`)} className="btn btn-outline" title="Download complete ledger (Excel) to share with the architect" data-testid="btn-export-architect-ledger">
+            <Download size={14}/> Export Ledger
+          </button>
           <button onClick={openEdit} className="btn btn-outline" data-testid="btn-edit-architect">
             <Pencil size={14}/> Edit
           </button>

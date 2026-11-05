@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { toast } from 'react-toastify';
-import { Plus, Settings, Filter, RefreshCw, FileText , X } from 'lucide-react';
+import { Plus, Settings, Filter, RefreshCw, FileText, X, ArrowUpDown } from 'lucide-react';
 
 const PrintHeadingListPage = () => {
   const navigate = useNavigate();
@@ -11,6 +11,12 @@ const PrintHeadingListPage = () => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const limit = 20;
+  const [sortBy, setSortBy] = useState('');
+  const [sortDir, setSortDir] = useState('asc');
+  const toggleSort = (key) => {
+    if (sortBy === key) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortBy(key); setSortDir('asc'); }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -29,31 +35,6 @@ const PrintHeadingListPage = () => {
     fetchData();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, search]);
-  const handleBulkDelete = async () => {
-    if (!window.confirm(`Are you sure you want to delete ${selectedItems.length} items?`)) return;
-    try {
-      const routePrefix = window.location.pathname;
-      const results = await Promise.allSettled(selectedItems.map(id => api.delete(`${routePrefix}/${encodeURIComponent(id)}`)));
-      
-      const successful = results.filter(r => r.status === 'fulfilled');
-      const failed = results.filter(r => r.status === 'rejected');
-
-      if (failed.length === 0) {
-        import('react-toastify').then(m => m.toast.success(`${successful.length} items have been deleted`));
-      } else if (successful.length > 0) {
-        import('react-toastify').then(m => m.toast.warning(`${successful.length} deleted, ${failed.length} failed (some items cannot be deleted)`));
-      } else {
-        import('react-toastify').then(m => m.toast.error(`Failed to delete items (they might not be deletable)`));
-      }
-      
-      setSelectedItems([]);
-      load();
-    } catch (err) {
-      console.error(err);
-      import('react-toastify').then(m => m.toast.error('An error occurred during deletion'));
-      load();
-    }
-  };
 
 
 
@@ -138,7 +119,11 @@ const PrintHeadingListPage = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.map(item => (
+                  {[...data].sort((a, b) => {
+                    if (!sortBy) return 0;
+                    const av = String(a[sortBy] ?? '').toLowerCase(); const bv = String(b[sortBy] ?? '').toLowerCase();
+                    return sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+                  }).map(item => (
                     <tr key={item.id} className="border-b border-gray-50 hover:bg-gray-50/50 cursor-pointer group transition-colors" onClick={() => navigate(`/print-headings/${item.id}`)}>
                       <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}><input type="checkbox" className="rounded border-gray-300 opacity-0 group-hover:opacity-100 transition-opacity" /></td>
                       <td className="px-4 py-3 text-[13px] font-medium text-gray-900">{item.print_heading}</td>

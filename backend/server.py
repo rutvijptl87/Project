@@ -111,6 +111,32 @@ def format_place_of_supply(pos: str, gstin: str = "") -> str:
         code = code.zfill(2)
     return GST_STATE_CODES.get(code, code)
 
+
+COMPANY_GST_STATE_CODE = "27"  # Maharashtra — from company GSTIN 27AASFC7539E1Z2
+_STATE_NAME_TO_CODE = {v.strip().lower(): k for k, v in GST_STATE_CODES.items()}
+
+
+def _supply_state_code(inv: dict) -> str:
+    """State code of the place of supply: explicit place_of_supply (code or name), else client GSTIN prefix."""
+    pos = (inv.get("place_of_supply") or "").strip()
+    if pos.isdigit():
+        return pos.zfill(2)
+    if pos and pos.lower() in _STATE_NAME_TO_CODE:
+        return _STATE_NAME_TO_CODE[pos.lower()]
+    gstin = (inv.get("client_gstin") or "").strip()
+    if len(gstin) >= 2 and gstin[:2].isdigit():
+        return gstin[:2]
+    return ""
+
+
+def _resolve_gst_type(inv: dict) -> str:
+    """'igst' for inter-state supply, otherwise 'cgst_sgst'. Honours a manual override."""
+    forced = (inv.get("gst_type") or "auto").lower()
+    if forced in ("igst", "cgst_sgst"):
+        return forced
+    code = _supply_state_code(inv)
+    return "igst" if code and code != COMPANY_GST_STATE_CODE else "cgst_sgst"
+
 # ---------------------- MODELS ----------------------
 class JobTypeIn(BaseModel):
     name: str
@@ -971,6 +997,7 @@ class InvoiceIn(BaseModel):
     items: Optional[List[InvoiceItem]] = []
     
     gst_percent: float = 18.0
+    gst_type: Optional[str] = "auto"  # auto | cgst_sgst | igst
     tds_percent: float = 10.0
     tds_section: str = "194J"
     received_amount: float = 0.0
@@ -1884,135 +1911,169 @@ async def get_architect_detail(architect_id: str):
         },
     }
 
-@api_router.get("/clients/{client_id}/ledger/export")
-async def export_client_ledger(client_id: str):
-    client = await db.clients.find_one({"id": client_id}, {"_id": 0})
-    if not client:
-        raise HTTPException(404, "Client not found")
-
-    projects = await db.projects.find({"client_id": client_id}, {"_id": 0}).to_list(None)
+async def _build_contact_ledger_xlsx(contact: dict, kind: str, projects: list, audits: list, invoices: list, payments: list, audit_payments: list):
+    """Two-sheet ledger: Work Items (projects/audits with quoted/received/outstanding) + Transactions (invoices vs payments)."""
     project_map = {p["id"]: p for p in projects}
-    project_ids = list(project_map.keys())
+    audit_map = {a["id"]: a for a in audits}
 
-    invoices = await db.invoices.find({"client_id": client_id, "type": "tax"}, {"_id": 0}).to_list(None)
-    payments = await db.payments.find({"project_id": {"$in": project_ids}}, {"_id": 0}).to_list(None)
+    def _proj_label(pid):
+        p = project_map.get(pid)
+        return (p.get("job_no") or p.get("project_code") or p.get("name") or "") if p else ""
 
     transactions = []
-    
     for inv in invoices:
-        items = inv.get("items", [])
-        base_value = sum(float(it.get("qty", 1.0)) * float(it.get("rate", 0.0)) for it in items)
-        gst_percent = float(inv.get("gst_percent", 18))
-        gst_amount = base_value * (gst_percent / 100)
-        total_amount_with_gst = base_value + gst_amount
-        tds_percent = float(inv.get("tds_percent", 0))
-        tds_amount = base_value * (tds_percent / 100) if tds_percent > 0 else 0
-        payable_amount = round(total_amount_with_gst - tds_amount, 2)
-        
-        proj_name = ""
-        if inv.get("project_id") and inv["project_id"] in project_map:
-            p = project_map[inv["project_id"]]
-            proj_name = p.get("project_code") or p.get("name")
-        
+        amts = _compute_invoice_amounts(inv)
+        kind_lbl = "Tax Invoice" if inv.get("type") == "tax" else "Proforma Invoice"
         transactions.append({
-            "date": inv.get("invoice_date") or inv.get("created_at", "")[:10],
-            "type": "Invoice",
+            "date": inv.get("invoice_date") or (inv.get("created_at") or "")[:10],
+            "type": kind_lbl,
             "ref_no": inv.get("invoice_no", ""),
-            "project": proj_name,
-            "particulars": f"Tax Invoice Generated {inv.get('invoice_no', '')}",
-            "debit": payable_amount,
-            "credit": 0.0
+            "project": _proj_label(inv.get("project_id")),
+            "particulars": f"{kind_lbl} {inv.get('invoice_no', '')}",
+            "debit": amts["payable"] if inv.get("type") == "tax" else 0.0,
+            "credit": 0.0,
         })
-
     for pay in payments:
-        proj_name = ""
-        if pay.get("project_id") and pay["project_id"] in project_map:
-            p = project_map[pay["project_id"]]
-            proj_name = p.get("project_code") or p.get("name")
-            
         transactions.append({
-            "date": pay.get("payment_date") or pay.get("created_at", "")[:10],
+            "date": pay.get("payment_date") or (pay.get("created_at") or "")[:10],
             "type": "Payment",
-            "ref_no": pay.get("invoice_no", ""),
-            "project": proj_name,
-            "particulars": pay.get("notes", "Payment Received"),
+            "ref_no": pay.get("invoice_no", "") or pay.get("reference", "") or "",
+            "project": _proj_label(pay.get("project_id")),
+            "particulars": pay.get("notes") or pay.get("mode") or "Payment Received",
             "debit": 0.0,
-            "credit": float(pay.get("amount", 0))
+            "credit": float(pay.get("amount", 0) or 0),
         })
-
-    transactions.sort(key=lambda x: x["date"])
-
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment
-    import io
+    for pay in audit_payments:
+        a = audit_map.get(pay.get("audit_id")) or {}
+        transactions.append({
+            "date": pay.get("payment_date") or (pay.get("created_at") or "")[:10],
+            "type": "Audit Payment",
+            "ref_no": pay.get("reference", "") or "",
+            "project": a.get("audit_code") or a.get("audit_offer") or a.get("address") or "",
+            "particulars": pay.get("notes") or pay.get("mode") or "Audit payment received",
+            "debit": 0.0,
+            "credit": float(pay.get("amount", 0) or 0),
+        })
+    transactions.sort(key=lambda x: x["date"] or "")
 
     wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Client Ledger"
-
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill("solid", fgColor="061A11")
     title_font = Font(bold=True, size=14)
+    bold = Font(bold=True)
 
-    ws.append([f"Ledger Account: {client.get('name', '')}"])
-    ws.cell(row=1, column=1).font = title_font
-    ws.append([f"Contact: {client.get('phone', '')} | {client.get('email', '')}"])
-    ws.append([f"GSTIN: {client.get('gstin', 'N/A')}"])
+    def _autosize(ws):
+        for col_idx, col in enumerate(ws.columns, 1):
+            max_len = max((len(str(c.value)) for c in col if c.value is not None), default=10)
+            ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 2, 45)
+
+    def _header(ws, row, headers):
+        ws.append(headers)
+        for col in range(1, len(headers) + 1):
+            cell = ws.cell(row=row, column=col)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = Alignment(horizontal="center")
+
+    org = contact.get("company") if kind == "client" else contact.get("firm")
+    label = "Client" if kind == "client" else "Architect"
+
+    # ── Sheet 1: Work Items ──
+    ws = wb.active
+    ws.title = "Work Items"
+    ws.append([f"{label} Statement: {contact.get('name', '')}"]); ws.cell(row=1, column=1).font = title_font
+    ws.append([f"{org or ''}"])
+    ws.append([f"Contact: {contact.get('phone', '') or '-'} | {contact.get('email', '') or '-'}"])
+    ws.append([f"GSTIN: {contact.get('gstin') or 'N/A'}  |  Generated: {_now()[:10]}"])
     ws.append([])
-
-    headers = ["Date", "Type", "Reference No", "Project", "Particulars", "Debit (INR)", "Credit (INR)", "Balance (INR)"]
-    ws.append(headers)
-    
-    header_row = 5
-    for col in range(1, len(headers) + 1):
-        cell = ws.cell(row=header_row, column=col)
-        cell.font = header_font
-        cell.fill = header_fill
-        cell.alignment = Alignment(horizontal="center")
-
-    running_balance = 0.0
-    total_debit = 0.0
-    total_credit = 0.0
-
-    for t in transactions:
-        running_balance += t["debit"]
-        running_balance -= t["credit"]
-        total_debit += t["debit"]
-        total_credit += t["credit"]
-
-        ws.append([
-            t["date"],
-            t["type"],
-            t["ref_no"],
-            t["project"],
-            t["particulars"],
-            round(t["debit"], 2) if t["debit"] else "",
-            round(t["credit"], 2) if t["credit"] else "",
-            round(running_balance, 2)
-        ])
-
+    other_lbl = "Architect" if kind == "client" else "Client"
+    _header(ws, 6, ["Job No", "Type", "Name", other_lbl, "Site Location", "Quoted (INR)", "Received (INR)", "Outstanding (INR)", "Status"])
+    tq = tr = to = 0.0
+    for p in projects:
+        q = float(p.get("quoted_amount", 0) or 0); r = float(p.get("received_amount", 0) or 0); o = float(p.get("outstanding_amount", q - r) or 0)
+        tq += q; tr += r; to += o
+        ws.append([p.get("job_no") or p.get("project_code") or "", "Project", p.get("name") or "",
+                   (p.get("architect_name") if kind == "client" else p.get("client_name")) or "",
+                   p.get("site_location") or "", round(q, 2), round(r, 2), round(o, 2), p.get("status") or ""])
+    for a in audits:
+        q = float(a.get("total_amount", 0) or 0); r = float(a.get("received_amount", 0) or 0); o = round(q - r, 2)
+        tq += q; tr += r; to += o
+        ws.append([a.get("audit_code") or a.get("audit_offer") or "", "Audit", a.get("address") or "",
+                   (a.get("architect_name") if kind == "client" else a.get("client_name")) or "",
+                   a.get("address") or "", round(q, 2), round(r, 2), round(o, 2), a.get("status") or ""])
     ws.append([])
-    ws.append(["", "", "", "", "TOTALS:", round(total_debit, 2), round(total_credit, 2), round(running_balance, 2)])
-    summary_row = ws.max_row
+    ws.append(["", "", "", "", "TOTALS:", round(tq, 2), round(tr, 2), round(to, 2), ""])
     for col in range(5, 9):
-        ws.cell(row=summary_row, column=col).font = Font(bold=True)
+        ws.cell(row=ws.max_row, column=col).font = bold
+    _autosize(ws)
 
-    for col_idx, col in enumerate(ws.columns, 1):
-        max_len = max((len(str(c.value)) for c in col if c.value is not None), default=10)
-        ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 2, 40)
+    # ── Sheet 2: Transactions ──
+    ws2 = wb.create_sheet("Transactions")
+    ws2.append([f"Ledger Account: {contact.get('name', '')}"]); ws2.cell(row=1, column=1).font = title_font
+    ws2.append([f"Contact: {contact.get('phone', '') or '-'} | {contact.get('email', '') or '-'}"])
+    ws2.append([f"GSTIN: {contact.get('gstin') or 'N/A'}"])
+    ws2.append([])
+    _header(ws2, 5, ["Date", "Type", "Reference No", "Job / Project", "Particulars", "Debit (INR)", "Credit (INR)", "Balance (INR)"])
+    running = td = tc = 0.0
+    for t in transactions:
+        running += t["debit"] - t["credit"]; td += t["debit"]; tc += t["credit"]
+        ws2.append([t["date"], t["type"], t["ref_no"], t["project"], t["particulars"],
+                    round(t["debit"], 2) if t["debit"] else "", round(t["credit"], 2) if t["credit"] else "", round(running, 2)])
+    ws2.append([])
+    ws2.append(["", "", "", "", "TOTALS:", round(td, 2), round(tc, 2), round(running, 2)])
+    for col in range(5, 9):
+        ws2.cell(row=ws2.max_row, column=col).font = bold
+    _autosize(ws2)
 
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    
-    import re
-    safe_name = re.sub(r'[^A-Za-z0-9_]', '_', client.get('name', 'Client'))
-    filename = f"Ledger_{safe_name}.xlsx"
+    import re as _re
+    safe_name = _re.sub(r'[^A-Za-z0-9_]', '_', contact.get('name', label))
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="Ledger_{safe_name}.xlsx"'},
     )
+
+
+@api_router.get("/clients/{client_id}/ledger/export")
+async def export_client_ledger(client_id: str):
+    _deny_engineer()
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if not client:
+        raise HTTPException(404, "Client not found")
+    projects = await db.projects.find({"client_id": client_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
+    await _enrich_projects_batch(projects)
+    audits = await db.audits.find({"client_id": client_id, "archived": {"$ne": True}}, {"_id": 0}).sort("created_at", -1).to_list(None)
+    project_ids = [p["id"] for p in projects]
+    audit_ids = [a["id"] for a in audits]
+    invoices = await db.invoices.find({"$or": [{"client_id": client_id}, {"project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
+    payments = await db.payments.find({"project_id": {"$in": project_ids}}, {"_id": 0}).to_list(None)
+    audit_payments = await db.audit_payments.find({"audit_id": {"$in": audit_ids}}, {"_id": 0}).to_list(None) if audit_ids else []
+    return await _build_contact_ledger_xlsx(client, "client", projects, audits, invoices, payments, audit_payments)
+
+
+@api_router.get("/architects/{architect_id}/ledger/export")
+async def export_architect_ledger(architect_id: str):
+    _deny_engineer()
+    architect = await db.architects.find_one({"id": architect_id}, {"_id": 0})
+    if not architect:
+        raise HTTPException(404, "Architect not found")
+    projects = await db.projects.find({"architect_id": architect_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
+    await _enrich_projects_batch(projects)
+    client_ids = list({p.get("client_id") for p in projects if p.get("client_id")})
+    audits = await db.audits.find({"client_id": {"$in": client_ids}, "archived": {"$ne": True}}, {"_id": 0}).sort("created_at", -1).to_list(None) if client_ids else []
+    for a in audits:
+        if a.get("client_id") and not a.get("client_name"):
+            c = await db.clients.find_one({"id": a["client_id"]}, {"_id": 0, "name": 1})
+            a["client_name"] = c.get("name") if c else ""
+    project_ids = [p["id"] for p in projects]
+    audit_ids = [a["id"] for a in audits]
+    invoices = await db.invoices.find({"$or": [{"client_id": architect_id}, {"project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
+    payments = await db.payments.find({"project_id": {"$in": project_ids}}, {"_id": 0}).to_list(None)
+    audit_payments = await db.audit_payments.find({"audit_id": {"$in": audit_ids}}, {"_id": 0}).to_list(None) if audit_ids else []
+    return await _build_contact_ledger_xlsx(architect, "architect", projects, audits, invoices, payments, audit_payments)
 
 @api_router.get("/clients/{client_id}")
 async def get_client_detail(client_id: str):
@@ -10442,6 +10503,7 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     tax_amount       = base_taxable * (gst_percent / 100.0)
     cgst_amount      = tax_amount / 2.0
     sgst_amount      = tax_amount / 2.0
+    is_igst          = _resolve_gst_type(invoice) == "igst"
     total_amount_with_gst = base_taxable + tax_amount
 
     tds_percent      = float(invoice.get("tds_percent", 10.0))
@@ -10657,20 +10719,26 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
         margin + 26.5 * mm + 38 * mm + 34.5 * mm,
         margin + 26.5 * mm + 38 * mm + 34.5 * mm + 34.5 * mm,
     ]
-    for x in hx:
+    for i, x in enumerate(hx):
+        if is_igst and i == 2:
+            continue  # IGST uses one merged tax column
         c.line(x, y_hsn_bot, x, y_hsn_top)
 
-    # CGST/SGST sub-dividers and horizontal split
+    # CGST/SGST sub-dividers and horizontal split (IGST: single merged column hx[1]..hx[3])
     cgst_mid = hx[1] + 10.5 * mm
     sgst_mid = hx[2] + 10.5 * mm
+    igst_mid = hx[1] + (hx[3] - hx[1]) / 2
     
     hdr_mid = hsn_mid + (hsn_h / 4)
     # Horizontal line under CGST and SGST
     c.line(hx[1], hdr_mid, hx[3], hdr_mid)
     
-    # Vertical lines for Rate|Amount from bottom up to hdr_mid
-    c.line(cgst_mid, y_hsn_bot, cgst_mid, hdr_mid)
-    c.line(sgst_mid, y_hsn_bot, sgst_mid, hdr_mid)
+    if is_igst:
+        c.line(igst_mid, y_hsn_bot, igst_mid, hdr_mid)
+    else:
+        # Vertical lines for Rate|Amount from bottom up to hdr_mid
+        c.line(cgst_mid, y_hsn_bot, cgst_mid, hdr_mid)
+        c.line(sgst_mid, y_hsn_bot, sgst_mid, hdr_mid)
 
     # Header labels (top half)
     y_hdr1 = y_hsn_top - (hsn_h / 4)   # centre of entire header
@@ -10683,24 +10751,26 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     c.drawCentredString(hx[3] + (width - margin - hx[3]) / 2, y_hdr1 - 3.0, "Total Tax Amount")
     
     # Half-height headers
-    c.drawCentredString(hx[1] + (hx[2] - hx[1]) / 2,       y_hdr_cgst - 3.0, "CGST")
-    c.drawCentredString(hx[2] + (hx[3] - hx[2]) / 2,       y_hdr_cgst - 3.0, "SGST")
+    if is_igst:
+        c.drawCentredString(igst_mid, y_hdr_cgst - 3.0, "IGST")
+    else:
+        c.drawCentredString(hx[1] + (hx[2] - hx[1]) / 2,       y_hdr_cgst - 3.0, "CGST")
+        c.drawCentredString(hx[2] + (hx[3] - hx[2]) / 2,       y_hdr_cgst - 3.0, "SGST")
 
-    # CGST / SGST Rate / Amount sub-headers — in the second quarter
+    # Rate / Amount sub-headers — in the second quarter
     c.setFont("Roboto", 9)
     rate_label_y  = hdr_mid - (hsn_h / 8) - 2.5
-    # Rate is centered in the left half of the CGST/SGST column
-    c.drawCentredString(hx[1] + (cgst_mid - hx[1]) / 2, rate_label_y, "Rate")
-    c.drawCentredString(hx[2] + (sgst_mid - hx[2]) / 2, rate_label_y, "Rate")
-    # Amount is centered in the right half of the CGST/SGST column
-    c.drawCentredString(cgst_mid + (hx[2] - cgst_mid) / 2, rate_label_y, "Amount")
-    c.drawCentredString(sgst_mid + (hx[3] - sgst_mid) / 2, rate_label_y, "Amount")
+    if is_igst:
+        c.drawCentredString(hx[1] + (igst_mid - hx[1]) / 2, rate_label_y, "Rate")
+        c.drawCentredString(igst_mid + (hx[3] - igst_mid) / 2, rate_label_y, "Amount")
+    else:
+        c.drawCentredString(hx[1] + (cgst_mid - hx[1]) / 2, rate_label_y, "Rate")
+        c.drawCentredString(hx[2] + (sgst_mid - hx[2]) / 2, rate_label_y, "Rate")
+        c.drawCentredString(cgst_mid + (hx[2] - cgst_mid) / 2, rate_label_y, "Amount")
+        c.drawCentredString(sgst_mid + (hx[3] - sgst_mid) / 2, rate_label_y, "Amount")
 
     # Data row (bottom half)
     y_data = y_hsn_bot + (hsn_h / 2) / 2 - 3.8   # centre of bottom half
-    cgst_rate_str = f"{gst_percent / 2:.1f}%".rstrip("0").rstrip(".")  + "%"
-    if not cgst_rate_str[0].isdigit():
-        cgst_rate_str = f"{gst_percent / 2:g}%"
     hsn_display = invoice.get("hsn_code") or "-"
     c.setFont("Roboto", 9)
     # HSN data centered
@@ -10709,13 +10779,17 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     # Taxable value right-aligned
     _draw_scaled_right(c, hx[1] - 2 * mm, y_data, _format_inr(base_taxable), max_w=(hx[1]-hx[0]) - 2 * mm)
     
-    # Rate centered
-    c.drawCentredString(hx[1] + (cgst_mid - hx[1]) / 2,     y_data, f"{gst_percent/2:g}%")
-    c.drawCentredString(hx[2] + (sgst_mid - hx[2]) / 2,     y_data, f"{gst_percent/2:g}%")
-    
-    # Amount right-aligned
-    _draw_scaled_right(c, hx[2] - 2 * mm, y_data, _format_inr(cgst_amount), max_w=(hx[2]-hx[1]) - 4 * mm)
-    _draw_scaled_right(c, hx[3] - 2 * mm, y_data, _format_inr(sgst_amount), max_w=(hx[3]-hx[2]) - 4 * mm)
+    if is_igst:
+        c.drawCentredString(hx[1] + (igst_mid - hx[1]) / 2, y_data, f"{gst_percent:g}%")
+        _draw_scaled_right(c, hx[3] - 2 * mm, y_data, _format_inr(tax_amount), max_w=(hx[3]-igst_mid) - 4 * mm)
+    else:
+        # Rate centered
+        c.drawCentredString(hx[1] + (cgst_mid - hx[1]) / 2,     y_data, f"{gst_percent/2:g}%")
+        c.drawCentredString(hx[2] + (sgst_mid - hx[2]) / 2,     y_data, f"{gst_percent/2:g}%")
+        
+        # Amount right-aligned
+        _draw_scaled_right(c, hx[2] - 2 * mm, y_data, _format_inr(cgst_amount), max_w=(hx[2]-hx[1]) - 4 * mm)
+        _draw_scaled_right(c, hx[3] - 2 * mm, y_data, _format_inr(sgst_amount), max_w=(hx[3]-hx[2]) - 4 * mm)
     
     # Total tax right-aligned
     _draw_scaled_right(c, width - margin - 2 * mm, y_data, f"₹ {_format_inr(tax_amount)}", max_w=(width - margin - hx[3]) - 2 * mm)

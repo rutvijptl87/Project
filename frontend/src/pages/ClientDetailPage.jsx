@@ -200,6 +200,9 @@ const ClientDetailPage = () => {
         </div>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto [&_.btn]:w-full sm:[&_.btn]:w-auto">
 
+          <button onClick={() => downloadFile(`${API}/clients/${id}/ledger/export`, `Ledger_${(c?.name || 'client').replace(/[^A-Za-z0-9_]/g, '_')}.xlsx`)} className="btn btn-outline" title="Download complete ledger (Excel) to share with the client" data-testid="btn-export-client-ledger">
+            <Download size={14}/> Export Ledger
+          </button>
           <button onClick={openEdit} className="btn btn-outline" data-testid="btn-edit-client">
             <Pencil size={14}/> Edit
           </button>
