@@ -591,3 +591,7 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Payment edit + bulk task creation
 - `PUT /api/payments/{id}` (amount/date/notes; refuses invoice/receipt mirror rows) recalculates project received/outstanding and logs "PAYMENT EDITED". Project Detail payment rows have a pencil Edit button (modal) for manual payments.
 - `POST /api/tasks/bulk` {tasks:[TaskIn]} → per-item results. New `BulkTaskModal` ("Add Multiple" button on Engineering + Accounting Tasks) with two modes: one row per task (project/work/assignee/date) and same task copied to ticked projects (searchable list, select-all).
+
+## 2026-06 — Payment edit history + audit payment edit
+- `PUT /api/audit-payments/{id}` (amount/date/notes) with `_recalculate_audit_received` (sum of audit_payments → received/outstanding/status) and "PAYMENT EDITED" activity. Pencil button + modal on Audit Detail payment rows.
+- Both payment update endpoints push `edit_history` entries {at, by_username, old/new amount, date, notes}; `PaymentEditBadge` shows an amber "Edited (old → new)" chip with full history in the hover tooltip on Project and Audit payment rows.

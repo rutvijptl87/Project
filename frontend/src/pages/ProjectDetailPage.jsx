@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth';
 import InitialsBadge from '../components/InitialsBadge';
 import RecordPaymentModal from '../components/RecordPaymentModal';
 import Modal from '../components/Modal';
+import PaymentEditBadge from '../components/PaymentEditBadge';
 import {
   ArrowLeft, Pencil, Trash2, FileText, Download, Archive, Folder, Copy,
   Plus, MapPin, CreditCard, ClipboardList, Clock, Phone, Mail, MessageCircle, StickyNote, Save, X, Pin, CheckSquare,
@@ -468,7 +469,10 @@ const ProjectDetailPage = () => {
               ) : payments.map((p, i) => (
                 <tr key={p.id} data-testid={`payment-row-${p.id}`}>
                   <td className="font-mono-data text-xs" style={{ color: 'var(--cc-text-muted)' }}>{i + 1}</td>
-                  <td className="num font-semibold" style={{ textAlign: 'left' }}>{formatINR(p.taxable_amount !== undefined && p.taxable_amount !== null ? p.taxable_amount : p.amount, { withSymbol: false })}</td>
+                  <td className="num font-semibold" style={{ textAlign: 'left' }}>
+                    {formatINR(p.taxable_amount !== undefined && p.taxable_amount !== null ? p.taxable_amount : p.amount, { withSymbol: false })}
+                    <PaymentEditBadge history={p.edit_history} testId={`payment-edited-${p.id}`} />
+                  </td>
                   <td className="text-sm hidden sm:table-cell">
                     {p.notes || '—'}
                     {p.invoice_no && (

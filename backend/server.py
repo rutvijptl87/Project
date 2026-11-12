@@ -844,9 +844,11 @@ class Payment(BaseModel):
     payment_date: str
     notes: str = ""
     invoice_no: Optional[str] = ""
+    receipt_ref: Optional[str] = None
     last_edited_by_user_id: Optional[str] = None
     last_edited_by_username: Optional[str] = ""
     last_edited_at: Optional[str] = ""
+    edit_history: Optional[List[dict]] = None
     created_at: str
 
 
@@ -2464,7 +2466,15 @@ async def update_payment(payment_id: str, data: PaymentUpdate):
     if not fields:
         return pay
     _stamp_edit(fields)
-    await db.payments.update_one({"id": payment_id}, {"$set": fields})
+    s = _current_user_stamp()
+    history_entry = {
+        "at": _now(), "by_user_id": s["user_id"], "by_username": s.get("username", ""),
+        "old_amount": float(pay.get("taxable_amount") if pay.get("taxable_amount") is not None else pay.get("amount", 0)),
+        "new_amount": float(fields.get("taxable_amount", pay.get("taxable_amount") if pay.get("taxable_amount") is not None else pay.get("amount", 0))),
+        "old_date": pay.get("payment_date"), "new_date": fields.get("payment_date", pay.get("payment_date")),
+        "old_notes": pay.get("notes") or "", "new_notes": fields.get("notes", pay.get("notes") or ""),
+    }
+    await db.payments.update_one({"id": payment_id}, {"$set": fields, "$push": {"edit_history": history_entry}})
     await _recalculate_project_received(pay["project_id"])
     project = await db.projects.find_one({"id": pay["project_id"]}, {"_id": 0, "project_code": 1})
     old_amt = pay.get("taxable_amount") if pay.get("taxable_amount") is not None else pay.get("amount", 0)
@@ -3465,6 +3475,7 @@ class AuditPayment(BaseModel):
     last_edited_by_user_id: Optional[str] = None
     last_edited_by_username: Optional[str] = ""
     last_edited_at: Optional[str] = ""
+    edit_history: Optional[List[dict]] = None
     created_at: str
 
 
@@ -3510,6 +3521,60 @@ async def create_audit_payment(data: AuditPaymentIn):
     )
     doc.pop("_id", None)
     return doc
+
+
+class AuditPaymentUpdate(BaseModel):
+    amount: Optional[float] = None
+    payment_date: Optional[str] = None
+    notes: Optional[str] = None
+
+
+async def _recalculate_audit_received(audit_id: str):
+    audit = await db.audits.find_one({"id": audit_id}, {"_id": 0})
+    if not audit:
+        return
+    total = 0.0
+    async for p in db.audit_payments.find({"audit_id": audit_id}, {"_id": 0, "amount": 1}):
+        total += float(p.get("amount", 0) or 0)
+    audit["received_amount"] = total
+    await _enrich_audit(audit)
+    await db.audits.update_one({"id": audit_id}, {"$set": {
+        "received_amount": total, "outstanding_amount": audit["outstanding_amount"], "status": audit["status"],
+    }})
+
+
+@api_router.put("/audit-payments/{payment_id}", response_model=AuditPayment)
+async def update_audit_payment(payment_id: str, data: AuditPaymentUpdate):
+    pay = await db.audit_payments.find_one({"id": payment_id}, {"_id": 0})
+    if not pay:
+        raise HTTPException(404, "Audit payment not found")
+    fields = {}
+    if data.amount is not None:
+        if data.amount <= 0:
+            raise HTTPException(400, "Amount must be > 0")
+        fields["amount"] = float(data.amount)
+    if data.payment_date:
+        fields["payment_date"] = data.payment_date
+    if data.notes is not None:
+        fields["notes"] = data.notes
+    if not fields:
+        return pay
+    _stamp_edit(fields)
+    s = _current_user_stamp()
+    history_entry = {
+        "at": _now(), "by_user_id": s["user_id"], "by_username": s.get("username", ""),
+        "old_amount": float(pay.get("amount", 0)), "new_amount": float(fields.get("amount", pay.get("amount", 0))),
+        "old_date": pay.get("payment_date"), "new_date": fields.get("payment_date", pay.get("payment_date")),
+        "old_notes": pay.get("notes") or "", "new_notes": fields.get("notes", pay.get("notes") or ""),
+    }
+    await db.audit_payments.update_one({"id": payment_id}, {"$set": fields, "$push": {"edit_history": history_entry}})
+    await _recalculate_audit_received(pay["audit_id"])
+    audit = await db.audits.find_one({"id": pay["audit_id"]}, {"_id": 0, "audit_code": 1})
+    await _log_audit_activity(
+        pay["audit_id"], (audit or {}).get("audit_code", ""), "PAYMENT EDITED",
+        f"Amount: ₹ {history_entry['old_amount']:,.2f} → ₹ {history_entry['new_amount']:,.2f} | Note: {history_entry['new_notes'] or '-'}",
+    )
+    return await db.audit_payments.find_one({"id": payment_id}, {"_id": 0})
 
 
 @api_router.delete("/audit-payments/{payment_id}")

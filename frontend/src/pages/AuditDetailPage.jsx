@@ -9,6 +9,7 @@ import InitialsBadge from '../components/InitialsBadge';
 import RecordPaymentModal from '../components/RecordPaymentModal';
 import Modal from '../components/Modal';
 import InlinePicker from '../components/InlinePicker';
+import PaymentEditBadge from '../components/PaymentEditBadge';
 import { logger } from '../lib/logger';
 import {
   ArrowLeft, Pencil, Trash2, FileText, Download, Archive,
@@ -44,6 +45,29 @@ const AuditDetailPage = () => {
   const [activity, setActivity] = useState([]);
   const [clients, setClients] = useState([]);
   const [showPay, setShowPay] = useState(false);
+  const [editPay, setEditPay] = useState(null);
+  const [editPaySaving, setEditPaySaving] = useState(false);
+  const [editPayError, setEditPayError] = useState('');
+  const openEditPayment = (p) => {
+    setEditPayError('');
+    setEditPay({ id: p.id, amount: p.amount, date: (p.payment_date || '').slice(0, 10), notes: p.notes || '' });
+  };
+  const savePaymentEdit = async (e) => {
+    e.preventDefault();
+    const amt = parseFloat(editPay.amount);
+    if (!amt || amt <= 0) return setEditPayError('Enter a valid amount');
+    setEditPaySaving(true);
+    setEditPayError('');
+    try {
+      await api.put(`/audit-payments/${editPay.id}`, { amount: amt, payment_date: new Date(editPay.date).toISOString(), notes: editPay.notes });
+      setEditPay(null);
+      load();
+    } catch (err) {
+      setEditPayError(err?.response?.data?.detail || 'Failed to update payment');
+    } finally {
+      setEditPaySaving(false);
+    }
+  };
   const [copiedOffer, setCopiedOffer] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
 
@@ -393,12 +417,16 @@ const AuditDetailPage = () => {
               ) : payments.map((p, i) => (
                 <tr key={p.id} data-testid={`audit-payment-row-${p.id}`}>
                   <td className="font-mono-data text-xs" style={{ color: 'var(--cc-text-muted)' }}>{i + 1}</td>
-                  <td className="num font-semibold">{formatINR(p.amount, { withSymbol: false })}</td>
+                  <td className="num font-semibold">
+                    {formatINR(p.amount, { withSymbol: false })}
+                    <PaymentEditBadge history={p.edit_history} testId={`audit-payment-edited-${p.id}`} />
+                  </td>
                   <td className="text-sm hidden sm:table-cell">{p.notes || '—'}</td>
                   <td className="text-xs font-mono-data hidden md:table-cell">{formatDate(p.payment_date)}</td>
                   <td>
                     <div className="flex gap-1 justify-center">
                       <button onClick={() => downloadReceipt(p.id)} className="btn btn-outline btn-sm" data-testid={`audit-btn-receipt-${p.id}`}><Download size={12}/> Receipt</button>
+                      <button onClick={() => openEditPayment(p)} className="btn btn-outline btn-sm" title="Edit payment" data-testid={`audit-btn-edit-payment-${p.id}`}><Pencil size={12}/></button>
                       <button onClick={() => handleDeletePayment(p.id)} className="btn btn-danger btn-sm" data-testid={`audit-btn-delete-payment-${p.id}`}><Trash2 size={12}/></button>
                     </div>
                   </td>
@@ -603,6 +631,29 @@ const AuditDetailPage = () => {
       </Modal>
 
       <RecordPaymentModal open={showPay} onClose={() => setShowPay(false)} entityType="audit" defaultAuditId={id} onSaved={load} />
+      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="audit-edit-payment-modal">
+        {editPay && (
+          <form onSubmit={savePaymentEdit} className="space-y-3">
+            <div>
+              <label className="label">Amount (₹)</label>
+              <input type="number" min="0.01" step="0.01" className="input font-mono-data" value={editPay.amount} onChange={(e) => setEditPay((p) => ({ ...p, amount: e.target.value }))} required data-testid="audit-edit-payment-amount" />
+            </div>
+            <div>
+              <label className="label">Payment date</label>
+              <input type="date" className="input" value={editPay.date} onChange={(e) => setEditPay((p) => ({ ...p, date: e.target.value }))} required data-testid="audit-edit-payment-date" />
+            </div>
+            <div>
+              <label className="label">Note</label>
+              <input className="input" value={editPay.notes} onChange={(e) => setEditPay((p) => ({ ...p, notes: e.target.value }))} placeholder="e.g. Online / Cheque no." data-testid="audit-edit-payment-notes" />
+            </div>
+            {editPayError && <div className="text-sm text-red-600" data-testid="audit-edit-payment-error">{editPayError}</div>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditPay(null)} className="btn btn-outline">Cancel</button>
+              <button type="submit" disabled={editPaySaving} className="btn btn-primary" data-testid="audit-edit-payment-save">{editPaySaving ? 'Saving…' : 'Save'}</button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
