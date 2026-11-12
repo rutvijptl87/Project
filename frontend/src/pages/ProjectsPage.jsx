@@ -15,7 +15,7 @@ import { logger } from '../lib/logger';
 import {
   Plus, Search, Download, Upload, Eye, Pencil, Trash2, IndianRupee,
   FileText, Archive, ArchiveRestore, ArrowUpDown, ArrowUp, ArrowDown,
-  Phone, Mail, X } from 'lucide-react';
+  Phone, Mail, X, EyeOff } from 'lucide-react';
 // Columns visible to admins/draftsman. Engineers see a slimmed list (no money).
 const SORTABLE_COLUMNS_FULL = {
   name: 'Project Name',
@@ -57,6 +57,14 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
   const [sortBy, setSortBy] = useState('created_at');
   const [sortDir, setSortDir] = useState('desc');
   const [hiddenIds, setHiddenIds] = useState(new Set());
+  const [hiddenWidgets, setHiddenWidgets] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('cc_hidden_widgets')) || {}; } catch { return {}; }
+  });
+  const toggleWidget = (key) => {
+    const next = { ...hiddenWidgets, [key]: !hiddenWidgets[key] };
+    setHiddenWidgets(next);
+    localStorage.setItem('cc_hidden_widgets', JSON.stringify(next));
+  };
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -234,8 +242,18 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
         </div>
       </div>
 
-      {!showArchived && isAdmin && <DashboardKPI stats={stats} svStats={svStats} hideSiteVisits={isAccount} />}
-      {!showArchived && isAdmin && <MonthlyRevenueChart />}
+      {!showArchived && isAdmin && (
+        <div className="flex justify-end gap-2 mb-3" data-testid="dashboard-visibility-toggles">
+          <button type="button" onClick={() => toggleWidget('kpi')} className="btn btn-outline btn-sm text-xs" data-testid="toggle-kpi-btn">
+            {hiddenWidgets.kpi ? <Eye size={14} /> : <EyeOff size={14} />} {hiddenWidgets.kpi ? 'Show' : 'Hide'} Summary
+          </button>
+          <button type="button" onClick={() => toggleWidget('chart')} className="btn btn-outline btn-sm text-xs" data-testid="toggle-chart-btn">
+            {hiddenWidgets.chart ? <Eye size={14} /> : <EyeOff size={14} />} {hiddenWidgets.chart ? 'Show' : 'Hide'} Revenue Chart
+          </button>
+        </div>
+      )}
+      {!showArchived && isAdmin && !hiddenWidgets.kpi && <DashboardKPI stats={stats} svStats={svStats} hideSiteVisits={isAccount} />}
+      {!showArchived && isAdmin && !hiddenWidgets.chart && <MonthlyRevenueChart />}
 
       <form onSubmit={handleSearch} className="card p-3 mb-4 flex flex-col sm:flex-row gap-2" data-testid="search-form">
         <div className="flex-1 relative w-full sm:w-auto">

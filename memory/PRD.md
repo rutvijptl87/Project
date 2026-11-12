@@ -595,3 +595,6 @@ User asked for two follow-ups on the account role:
 ## 2026-06 — Payment edit history + audit payment edit
 - `PUT /api/audit-payments/{id}` (amount/date/notes) with `_recalculate_audit_received` (sum of audit_payments → received/outstanding/status) and "PAYMENT EDITED" activity. Pencil button + modal on Audit Detail payment rows.
 - Both payment update endpoints push `edit_history` entries {at, by_username, old/new amount, date, notes}; `PaymentEditBadge` shows an amber "Edited (old → new)" chip with full history in the hover tooltip on Project and Audit payment rows.
+
+## 2026-06 — Dashboard hide/show toggles
+- Projects page (admin): "Hide/Show Summary" and "Hide/Show Revenue Chart" buttons above KPI cards & Monthly Revenue chart. Preference persisted in localStorage (`cc_hidden_widgets`). Verified via screenshot (hide, reload persists, restore).
