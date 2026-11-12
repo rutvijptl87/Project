@@ -587,3 +587,7 @@ User asked for two follow-ups on the account role:
 
 ## 2026-06 — GST Summary Report
 - `GET /api/reports/gst-summary?fy=2026-27` (+ `/excel`): FY Apr–Mar month-wise taxable, CGST, SGST, IGST, totals and invoice-wise breakup for TAX invoices only (uses `_resolve_gst_type`). New page `/gst-summary` (GstSummaryPage.jsx) with FY selector, KPIs, month table, collapsible invoice list, Excel export; nav link "GST" next to Statement (desktop + mobile).
+
+## 2026-06 — Payment edit + bulk task creation
+- `PUT /api/payments/{id}` (amount/date/notes; refuses invoice/receipt mirror rows) recalculates project received/outstanding and logs "PAYMENT EDITED". Project Detail payment rows have a pencil Edit button (modal) for manual payments.
+- `POST /api/tasks/bulk` {tasks:[TaskIn]} → per-item results. New `BulkTaskModal` ("Add Multiple" button on Engineering + Accounting Tasks) with two modes: one row per task (project/work/assignee/date) and same task copied to ticked projects (searchable list, select-all).

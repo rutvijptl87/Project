@@ -24,7 +24,8 @@ const WORK_OPTIONS = [
 ];
 import {
   Plus, Trash2, CheckSquare, Square, HardHat, Pencil, ArrowLeft, Search, Filter,
-  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, Check, RotateCcw } from 'lucide-react';
+  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, Check, RotateCcw, Layers } from 'lucide-react';
+import BulkTaskModal from '../components/BulkTaskModal';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 
@@ -273,6 +274,7 @@ const EngineeringTasksPage = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewTask, setViewTask] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [editing, setEditing]     = useState(null);
   const [statusFilters, setStatusFilters] = useState([]);
   const [projectFilter, setProjectFilter] = useState('');
@@ -680,6 +682,9 @@ const EngineeringTasksPage = () => {
               </div>
             )}
           </div>
+          <button onClick={() => setBulkOpen(true)} className="btn btn-outline h-10 flex-shrink-0" title="Add several tasks for different projects at once" data-testid="btn-bulk-eng-task">
+            <Layers size={15} /> <span className="hidden sm:inline">Add Multiple</span>
+          </button>
           <button onClick={() => { setEditing(null); setModalOpen(true); }} className="btn btn-primary h-10 flex-shrink-0" data-testid="btn-new-eng-task">
             <Plus size={15} /> <span className="hidden sm:inline">New Task</span>
           </button>
@@ -1054,6 +1059,15 @@ const EngineeringTasksPage = () => {
         users={users}
         projects={projects}
         currentUser={user}
+      />
+      <BulkTaskModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSaved={(n) => { load(); if (n) toast.success(`${n} task${n === 1 ? '' : 's'} created`); }}
+        category="engineering"
+        users={users}
+        projects={projects}
+        workOptions={WORK_OPTIONS}
       />
 
     </div>

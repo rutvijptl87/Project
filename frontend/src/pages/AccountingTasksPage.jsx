@@ -8,7 +8,8 @@ import Pagination from '../components/Pagination';
 import ColumnFilterDropdown from '../components/ColumnFilterDropdown';
 import {
   Plus, Trash2, CheckSquare, Square, Calculator, Pencil, ArrowLeft, Search, Filter,
-  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, FileText } from 'lucide-react';
+  ArrowUpDown, ArrowUp, ArrowDown, Eye, X, FileText, Layers } from 'lucide-react';
+import BulkTaskModal from '../components/BulkTaskModal';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 
@@ -303,6 +304,7 @@ const AccountingTasksPage = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewTask, setViewTask] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [editing, setEditing]     = useState(null);
   const [statusFilters, setStatusFilters] = useState([]);
   const [projectFilter, setProjectFilter] = useState('');
@@ -649,6 +651,9 @@ const AccountingTasksPage = () => {
               </div>
             )}
           </div>
+          <button onClick={() => setBulkOpen(true)} className="btn btn-outline h-10 flex-shrink-0" title="Add several tasks for different projects at once" data-testid="btn-bulk-acc-task">
+            <Layers size={15} /> <span className="hidden sm:inline">Add Multiple</span>
+          </button>
           <button onClick={() => { setEditing(null); setModalOpen(true); }} className="btn btn-primary h-10 flex-shrink-0" data-testid="btn-new-acc-task">
             <Plus size={15} /> <span className="hidden sm:inline">New Task</span>
           </button>
@@ -1018,6 +1023,14 @@ const AccountingTasksPage = () => {
         projects={projects}
         audits={audits}
         currentUser={user}
+      />
+      <BulkTaskModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSaved={(n) => { load(); if (n) toast.success(`${n} task${n === 1 ? '' : 's'} created`); }}
+        category="accounting"
+        users={users}
+        projects={projects}
       />
 
     </div>

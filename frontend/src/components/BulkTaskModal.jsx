@@ -1,0 +1,196 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { api } from '../lib/api';
+import Modal from './Modal';
+import SearchableSelect from './SearchableSelect';
+import { Plus, Trash2, Layers, Copy, Search, CheckSquare, Square } from 'lucide-react';
+
+const projectLabel = (p) => [
+  p.job_no ? `${p.name} (Job: ${p.job_no})` : (p.project_code ? `${p.name} (${p.project_code})` : p.name),
+  p.client_name, p.architect_name, p.site_location,
+].filter(Boolean).join(' — ');
+
+const newRow = () => ({ key: Math.random().toString(36).slice(2), project_id: '', work: '', assigned_to_user_id: '', date: '' });
+
+const WorkInput = ({ listId, value, onChange, testId }) => (
+  <input list={listId} className="input" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Work / task…" data-testid={testId} />
+);
+
+const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects = [], workOptions = [] }) => {
+  const isEng = category === 'engineering';
+  const dateLabel = isEng ? 'Due date' : 'Follow-up date';
+  const projectList = Array.isArray(projects) ? projects : (projects?.data || []);
+  const userList = (Array.isArray(users) ? users : (users?.data || [])).filter((u) =>
+    isEng ? ['admin', 'engineer', 'draftsman'].includes(u.role) : ['admin', 'account', 'accountant'].includes(u.role)
+  );
+  const projectOpts = useMemo(() => projectList.map((p) => ({ value: p.id, label: projectLabel(p) })), [projectList]);
+
+  const [mode, setMode] = useState('rows');
+  const [rows, setRows] = useState([newRow(), newRow(), newRow()]);
+  const [shared, setShared] = useState({ work: '', assigned_to_user_id: '', date: '', notes: '' });
+  const [picked, setPicked] = useState([]);
+  const [search, setSearch] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const tid = `bulk-${category}`;
+
+  useEffect(() => {
+    if (!open) return;
+    setMode('rows'); setRows([newRow(), newRow(), newRow()]);
+    setShared({ work: '', assigned_to_user_id: '', date: '', notes: '' });
+    setPicked([]); setSearch(''); setError('');
+  }, [open]);
+
+  const setRow = (key, k, v) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
+
+  const toPayload = (project_id, work, assigned_to_user_id, date, notes = '') => {
+    const proj = projectList.find((p) => p.id === project_id);
+    const site = proj?.site_location || (isEng ? '' : 'Office');
+    return isEng
+      ? { category, project_id: project_id || null, audit_id: null, site_location: site, work: work.trim(), description: '', start_date: null, due_date: date || null, assigned_to_user_id: assigned_to_user_id || null }
+      : { category, project_id: project_id || null, audit_id: null, site_location: site, work: work.trim(), notes: notes.trim(), contact_name: proj?.client_name || '', contact_no: '', follow_up_date: date || null, assigned_to_user_id: assigned_to_user_id || null };
+  };
+
+  const buildTasks = () => {
+    if (mode === 'rows') {
+      const filled = rows.filter((r) => r.project_id || r.work.trim());
+      if (!filled.length) throw new Error('Add at least one row with a project and work.');
+      const bad = filled.find((r) => !r.project_id || !r.work.trim() || (!isEng && !r.assigned_to_user_id));
+      if (bad) throw new Error(isEng ? 'Every row needs a project and work.' : 'Every row needs a project, work and an assignee.');
+      return filled.map((r) => toPayload(r.project_id, r.work, r.assigned_to_user_id, r.date));
+    }
+    if (!shared.work.trim()) throw new Error('Enter the work to copy to each project.');
+    if (!isEng && !shared.assigned_to_user_id) throw new Error('Choose who the tasks are assigned to.');
+    if (!picked.length) throw new Error('Tick at least one project.');
+    return picked.map((pid) => toPayload(pid, shared.work, shared.assigned_to_user_id, shared.date, shared.notes));
+  };
+
+  const handleSave = async () => {
+    setError('');
+    let tasks;
+    try { tasks = buildTasks(); } catch (e) { setError(e.message); return; }
+    setSaving(true);
+    try {
+      const r = await api.post('/tasks/bulk', { tasks });
+      if (r.data.errors?.length) setError(`${r.data.created} created, ${r.data.errors.length} failed: ${r.data.errors[0].detail}`);
+      onSaved(r.data.created);
+      if (!r.data.errors?.length) onClose();
+    } catch (e) {
+      setError(e?.response?.data?.detail || 'Failed to create tasks');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const visibleProjects = projectList.filter((p) => !search.trim() || projectLabel(p).toLowerCase().includes(search.toLowerCase()));
+  const togglePick = (id) => setPicked((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
+  const count = mode === 'rows' ? rows.filter((r) => r.project_id && r.work.trim()).length : (shared.work.trim() ? picked.length : 0);
+  const listId = `${tid}-work-list`;
+
+  return (
+    <Modal open={open} onClose={onClose} title={`Add Multiple ${isEng ? 'Engineering' : 'Accounting'} Tasks`} testId={`${tid}-modal`} maxWidth="1040px">
+      <datalist id={listId}>{workOptions.map((w) => <option key={w} value={w} />)}</datalist>
+      <div className="flex gap-1 p-1 rounded-lg mb-4" style={{ background: 'var(--cc-surface)' }}>
+        <button type="button" onClick={() => setMode('rows')} className={`flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-semibold py-2 rounded-md transition-colors ${mode === 'rows' ? 'bg-white shadow-sm' : 'opacity-60 hover:opacity-100'}`} style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-mode-rows`}>
+          <Layers size={14} /> One row per task
+        </button>
+        <button type="button" onClick={() => setMode('copy')} className={`flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-semibold py-2 rounded-md transition-colors ${mode === 'copy' ? 'bg-white shadow-sm' : 'opacity-60 hover:opacity-100'}`} style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-mode-copy`}>
+          <Copy size={14} /> Same task → many projects
+        </button>
+      </div>
+
+      {mode === 'rows' ? (
+        <div className="space-y-2" data-testid={`${tid}-rows`}>
+          <div className="hidden md:grid grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 text-[10px] font-semibold uppercase tracking-wide px-1" style={{ color: 'var(--cc-text-muted)' }}>
+            <span>Project</span><span>Work</span><span>Assign to</span><span>{dateLabel}</span><span />
+          </div>
+          {rows.map((r, idx) => (
+            <div key={r.key} className="grid grid-cols-1 md:grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 items-center rounded-md p-2 md:p-0 border md:border-0" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-row-${idx}`}>
+              <SearchableSelect options={projectOpts} value={r.project_id} onChange={(v) => setRow(r.key, 'project_id', v)} placeholder="Project…" />
+              <WorkInput listId={listId} value={r.work} onChange={(v) => setRow(r.key, 'work', v)} testId={`${tid}-row-work-${idx}`} />
+              <select className="input" value={r.assigned_to_user_id} onChange={(e) => setRow(r.key, 'assigned_to_user_id', e.target.value)} data-testid={`${tid}-row-assignee-${idx}`}>
+                <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
+                {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
+              </select>
+              <input type="date" className="input" value={r.date} onChange={(e) => setRow(r.key, 'date', e.target.value)} data-testid={`${tid}-row-date-${idx}`} />
+              <button type="button" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs))} className="p-1.5 rounded text-red-500 hover:bg-red-50 justify-self-end" title="Remove row" data-testid={`${tid}-row-remove-${idx}`}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setRows((rs) => [...rs, newRow()])} className="btn btn-outline btn-sm" data-testid={`${tid}-add-row`}>
+            <Plus size={13} /> Add row
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid={`${tid}-copy`}>
+          <div className="space-y-3">
+            <div>
+              <label className="label">Work <span style={{ color: '#DC2626' }}>*</span></label>
+              <WorkInput listId={listId} value={shared.work} onChange={(v) => setShared((s) => ({ ...s, work: v }))} testId={`${tid}-shared-work`} />
+            </div>
+            {!isEng && (
+              <div>
+                <label className="label">Notes</label>
+                <textarea className="input" rows={2} value={shared.notes} onChange={(e) => setShared((s) => ({ ...s, notes: e.target.value }))} data-testid={`${tid}-shared-notes`} />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">Assign to{!isEng && <span style={{ color: '#DC2626' }}> *</span>}</label>
+                <select className="input" value={shared.assigned_to_user_id} onChange={(e) => setShared((s) => ({ ...s, assigned_to_user_id: e.target.value }))} data-testid={`${tid}-shared-assignee`}>
+                  <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
+                  {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label">{dateLabel}</label>
+                <input type="date" className="input" value={shared.date} onChange={(e) => setShared((s) => ({ ...s, date: e.target.value }))} data-testid={`${tid}-shared-date`} />
+              </div>
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="label mb-0">Projects <span className="text-xs font-normal" style={{ color: 'var(--cc-text-muted)' }}>({picked.length} selected)</span></label>
+              <button type="button" className="text-xs font-semibold hover:underline" style={{ color: 'var(--cc-dark-green)' }} onClick={() => setPicked(picked.length === visibleProjects.length ? [] : visibleProjects.map((p) => p.id))} data-testid={`${tid}-pick-all`}>
+                {picked.length === visibleProjects.length && visibleProjects.length ? 'Clear all' : 'Select all shown'}
+              </button>
+            </div>
+            <div className="relative mb-2">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--cc-text-muted)' }} />
+              <input className="input pl-8" placeholder="Search project, client, architect, site…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid={`${tid}-project-search`} />
+            </div>
+            <div className="border rounded-md max-h-64 overflow-y-auto divide-y" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-project-list`}>
+              {visibleProjects.map((p) => {
+                const on = picked.includes(p.id);
+                return (
+                  <button type="button" key={p.id} onClick={() => togglePick(p.id)} className={`w-full text-left px-3 py-2 text-sm flex items-start gap-2 hover:bg-gray-50 ${on ? 'bg-emerald-50/60' : ''}`} data-testid={`${tid}-pick-${p.id}`}>
+                    {on ? <CheckSquare size={15} className="mt-0.5 shrink-0" style={{ color: 'var(--cc-dark-green)' }} /> : <Square size={15} className="mt-0.5 shrink-0 text-gray-300" />}
+                    <span>
+                      <span className="font-medium">{p.name}</span>
+                      {p.job_no && <span className="text-xs ml-1.5 font-mono-data" style={{ color: 'var(--cc-text-muted)' }}>#{p.job_no}</span>}
+                      <span className="block text-xs" style={{ color: 'var(--cc-text-muted)' }}>{[p.client_name, p.site_location].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              {!visibleProjects.length && <div className="px-3 py-4 text-sm text-center" style={{ color: 'var(--cc-text-muted)' }}>No projects match.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && <div className="text-sm text-red-600 mt-3" data-testid={`${tid}-error`}>{error}</div>}
+      <div className="flex items-center justify-between gap-2 pt-4 mt-2 border-t" style={{ borderColor: 'var(--cc-border)' }}>
+        <span className="text-xs" style={{ color: 'var(--cc-text-muted)' }} data-testid={`${tid}-count`}>{count} task{count === 1 ? '' : 's'} will be created</span>
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="btn btn-outline">Cancel</button>
+          <button type="button" onClick={handleSave} disabled={saving || count === 0} className="btn btn-primary" data-testid={`${tid}-save`}>
+            {saving ? 'Creating…' : `Create ${count || ''} task${count === 1 ? '' : 's'}`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+export default BulkTaskModal;

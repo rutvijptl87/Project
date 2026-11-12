@@ -9,6 +9,7 @@ import { logger } from '../lib/logger';
 import { useAuth } from '../lib/auth';
 import InitialsBadge from '../components/InitialsBadge';
 import RecordPaymentModal from '../components/RecordPaymentModal';
+import Modal from '../components/Modal';
 import {
   ArrowLeft, Pencil, Trash2, FileText, Download, Archive, Folder, Copy,
   Plus, MapPin, CreditCard, ClipboardList, Clock, Phone, Mail, MessageCircle, StickyNote, Save, X, Pin, CheckSquare,
@@ -38,6 +39,9 @@ const ProjectDetailPage = () => {
   const [siteVisits, setSiteVisits] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [showPay, setShowPay] = useState(false);
+  const [editPay, setEditPay] = useState(null);
+  const [editPaySaving, setEditPaySaving] = useState(false);
+  const [editPayError, setEditPayError] = useState('');
   const [newQuote, setNewQuote] = useState('');
   const [reviseReason, setReviseReason] = useState('');
   const [revising, setRevising] = useState(false);
@@ -123,6 +127,28 @@ const ProjectDetailPage = () => {
   const downloadInvoice = () => downloadFile(`${API}/projects/${id}/invoice`);
   const downloadExcel = () => downloadFile(`${API}/projects/${id}/export`);
   const downloadReceipt = (paymentId) => downloadFile(`${API}/payments/${paymentId}/receipt`);
+
+  const openEditPayment = (p) => {
+    const amt = p.taxable_amount !== undefined && p.taxable_amount !== null ? p.taxable_amount : p.amount;
+    setEditPayError('');
+    setEditPay({ id: p.id, amount: amt, date: (p.payment_date || '').slice(0, 10), notes: p.notes || '' });
+  };
+  const savePaymentEdit = async (e) => {
+    e.preventDefault();
+    const amt = parseFloat(editPay.amount);
+    if (!amt || amt <= 0) return setEditPayError('Enter a valid amount');
+    setEditPaySaving(true);
+    setEditPayError('');
+    try {
+      await api.put(`/payments/${editPay.id}`, { amount: amt, payment_date: new Date(editPay.date).toISOString(), notes: editPay.notes });
+      setEditPay(null);
+      load();
+    } catch (err) {
+      setEditPayError(err?.response?.data?.detail || 'Failed to update payment');
+    } finally {
+      setEditPaySaving(false);
+    }
+  };
 
   const handleDeletePayment = (paymentId) => {
     
@@ -455,6 +481,9 @@ const ProjectDetailPage = () => {
                   <td>
                     <div className="flex gap-1 justify-center">
                       <button onClick={() => downloadReceipt(p.id)} className="btn btn-outline btn-sm" data-testid={`btn-receipt-${p.id}`}><Download size={12}/> Receipt</button>
+                      {!p.invoice_no && !p.receipt_ref && (
+                        <button onClick={() => openEditPayment(p)} className="btn btn-outline btn-sm" title="Edit payment" data-testid={`btn-edit-payment-${p.id}`}><Pencil size={12}/></button>
+                      )}
                       <button onClick={() => handleDeletePayment(p.id)} className="btn btn-danger btn-sm" data-testid={`btn-delete-payment-${p.id}`}><Trash2 size={12}/></button>
                     </div>
                   </td>
@@ -654,6 +683,29 @@ const ProjectDetailPage = () => {
       </div>
 
       <RecordPaymentModal open={showPay} onClose={() => setShowPay(false)} defaultProjectId={id} onSaved={load} />
+      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="edit-payment-modal">
+        {editPay && (
+          <form onSubmit={savePaymentEdit} className="space-y-3">
+            <div>
+              <label className="label">Amount (₹)</label>
+              <input type="number" min="0.01" step="0.01" className="input font-mono-data" value={editPay.amount} onChange={(e) => setEditPay((p) => ({ ...p, amount: e.target.value }))} required data-testid="edit-payment-amount" />
+            </div>
+            <div>
+              <label className="label">Payment date</label>
+              <input type="date" className="input" value={editPay.date} onChange={(e) => setEditPay((p) => ({ ...p, date: e.target.value }))} required data-testid="edit-payment-date" />
+            </div>
+            <div>
+              <label className="label">Note</label>
+              <input className="input" value={editPay.notes} onChange={(e) => setEditPay((p) => ({ ...p, notes: e.target.value }))} placeholder="e.g. Online / Cheque no." data-testid="edit-payment-notes" />
+            </div>
+            {editPayError && <div className="text-sm text-red-600" data-testid="edit-payment-error">{editPayError}</div>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditPay(null)} className="btn btn-outline">Cancel</button>
+              <button type="submit" disabled={editPaySaving} className="btn btn-primary" data-testid="edit-payment-save"><Save size={14}/> {editPaySaving ? 'Saving…' : 'Save'}</button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

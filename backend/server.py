@@ -2435,6 +2435,48 @@ async def create_payment(data: PaymentIn):
     return doc
 
 
+class PaymentUpdate(BaseModel):
+    amount: Optional[float] = None
+    payment_date: Optional[str] = None
+    notes: Optional[str] = None
+    taxable_amount: Optional[float] = None
+
+
+@api_router.put("/payments/{payment_id}", response_model=Payment)
+async def update_payment(payment_id: str, data: PaymentUpdate):
+    pay = await db.payments.find_one({"id": payment_id}, {"_id": 0})
+    if not pay:
+        raise HTTPException(404, "Payment not found")
+    if pay.get("invoice_no") or pay.get("receipt_ref"):
+        raise HTTPException(400, "This payment mirrors an invoice/receipt — edit it from there")
+    fields = {}
+    if data.amount is not None:
+        if data.amount <= 0:
+            raise HTTPException(400, "Amount must be > 0")
+        fields["amount"] = float(data.amount)
+        fields["taxable_amount"] = float(data.taxable_amount) if data.taxable_amount is not None else float(data.amount)
+    elif data.taxable_amount is not None:
+        fields["taxable_amount"] = float(data.taxable_amount)
+    if data.payment_date:
+        fields["payment_date"] = data.payment_date
+    if data.notes is not None:
+        fields["notes"] = data.notes
+    if not fields:
+        return pay
+    _stamp_edit(fields)
+    await db.payments.update_one({"id": payment_id}, {"$set": fields})
+    await _recalculate_project_received(pay["project_id"])
+    project = await db.projects.find_one({"id": pay["project_id"]}, {"_id": 0, "project_code": 1})
+    old_amt = pay.get("taxable_amount") if pay.get("taxable_amount") is not None else pay.get("amount", 0)
+    new_amt = fields.get("taxable_amount", old_amt)
+    await _log_activity(
+        pay["project_id"], (project or {}).get("project_code", ""),
+        "PAYMENT EDITED",
+        f"Amount: ₹ {float(old_amt):,.2f} → ₹ {float(new_amt):,.2f} | Note: {fields.get('notes', pay.get('notes') or '-')}",
+    )
+    return await db.payments.find_one({"id": payment_id}, {"_id": 0})
+
+
 @api_router.delete("/payments/{payment_id}")
 async def delete_payment(payment_id: str):
     pay = await db.payments.find_one({"id": payment_id}, {"_id": 0})
@@ -8506,6 +8548,25 @@ async def create_task(data: TaskIn):
         )
         
     return doc
+
+
+class BulkTasksIn(BaseModel):
+    tasks: List[TaskIn]
+
+
+@api_router.post("/tasks/bulk")
+async def create_tasks_bulk(data: BulkTasksIn):
+    if not data.tasks:
+        raise HTTPException(400, "No tasks provided")
+    if len(data.tasks) > 100:
+        raise HTTPException(400, "Max 100 tasks per batch")
+    created, errors = [], []
+    for i, t in enumerate(data.tasks):
+        try:
+            created.append(await create_task(t))
+        except HTTPException as e:
+            errors.append({"index": i, "detail": e.detail})
+    return {"created": len(created), "tasks": created, "errors": errors}
 
 
 @api_router.put("/tasks/{task_id}")
