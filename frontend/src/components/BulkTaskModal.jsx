@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import Modal from './Modal';
 import SearchableSelect from './SearchableSelect';
-import { Plus, Trash2, Layers, Copy, Search, CheckSquare, Square } from 'lucide-react';
+import { Plus, Trash2, Layers, Copy, Search, CheckSquare, Square, AlertTriangle } from 'lucide-react';
 
 const projectLabel = (p) => [
   p.job_no ? `${p.name} (Job: ${p.job_no})` : (p.project_code ? `${p.name} (${p.project_code})` : p.name),
@@ -31,13 +31,14 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const tid = `bulk-${category}`;
 
   useEffect(() => {
     if (!open) return;
     setMode('rows'); setRows([newRow(), newRow(), newRow()]);
     setShared({ work: '', assigned_to_user_id: '', date: '', notes: '' });
-    setPicked([]); setSearch(''); setError('');
+    setPicked([]); setSearch(''); setError(''); setConfirmDiscard(false);
   }, [open]);
 
   const setRow = (key, k, v) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
@@ -85,9 +86,30 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const togglePick = (id) => setPicked((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
   const count = mode === 'rows' ? rows.filter((r) => r.project_id && r.work.trim()).length : (shared.work.trim() ? picked.length : 0);
   const listId = `${tid}-work-list`;
+  const isDirty = mode === 'rows'
+    ? rows.some((r) => r.project_id || r.work.trim() || r.assigned_to_user_id || r.date)
+    : Boolean(shared.work.trim() || shared.assigned_to_user_id || shared.date || shared.notes.trim() || picked.length);
+  const requestClose = useCallback(() => {
+    if (isDirty) setConfirmDiscard(true); else onClose();
+  }, [isDirty, onClose]);
 
   return (
-    <Modal open={open} onClose={onClose} title={`Add Multiple ${isEng ? 'Engineering' : 'Accounting'} Tasks`} testId={`${tid}-modal`} maxWidth="1040px" closeOnOverlay={false}>
+    <Modal open={open} onClose={requestClose} title={`Add Multiple ${isEng ? 'Engineering' : 'Accounting'} Tasks`} testId={`${tid}-modal`} maxWidth="1040px" closeOnOverlay={false}>
+      {confirmDiscard && (
+        <div className="mb-4 p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center gap-3" style={{ borderColor: '#fca5a5', background: '#fef2f2' }} data-testid={`${tid}-discard-confirm`}>
+          <div className="flex items-start gap-2 flex-1">
+            <AlertTriangle size={18} className="text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-sm font-semibold text-red-700">Discard these tasks?</div>
+              <div className="text-xs text-red-600">You have unsaved rows. Closing will lose what you've entered.</div>
+            </div>
+          </div>
+          <div className="flex gap-2 shrink-0">
+            <button type="button" onClick={() => setConfirmDiscard(false)} className="btn btn-outline btn-sm" data-testid={`${tid}-discard-keep`}>Keep editing</button>
+            <button type="button" onClick={() => { setConfirmDiscard(false); onClose(); }} className="btn btn-sm bg-red-600 text-white hover:bg-red-700" data-testid={`${tid}-discard-confirm-btn`}>Discard</button>
+          </div>
+        </div>
+      )}
       <datalist id={listId}>{workOptions.map((w) => <option key={w} value={w} />)}</datalist>
       <div className="flex gap-1 p-1 rounded-lg mb-4" style={{ background: 'var(--cc-surface)' }}>
         <button type="button" onClick={() => setMode('rows')} className={`flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-semibold py-2 rounded-md transition-colors ${mode === 'rows' ? 'bg-white shadow-sm' : 'opacity-60 hover:opacity-100'}`} style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-mode-rows`}>
@@ -183,7 +205,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
       <div className="flex items-center justify-between gap-2 pt-4 mt-2 border-t" style={{ borderColor: 'var(--cc-border)' }}>
         <span className="text-xs" style={{ color: 'var(--cc-text-muted)' }} data-testid={`${tid}-count`}>{count} task{count === 1 ? '' : 's'} will be created</span>
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="btn btn-outline">Cancel</button>
+          <button type="button" onClick={requestClose} className="btn btn-outline" data-testid={`${tid}-cancel`}>Cancel</button>
           <button type="button" onClick={handleSave} disabled={saving || count === 0} className="btn btn-primary" data-testid={`${tid}-save`}>
             {saving ? 'Creating…' : `Create ${count || ''} task${count === 1 ? '' : 's'}`}
           </button>
