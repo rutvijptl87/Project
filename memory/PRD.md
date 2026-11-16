@@ -598,3 +598,4 @@ User asked for two follow-ups on the account role:
 
 ## 2026-06 — Dashboard hide/show toggles
 - Projects page (admin): "Hide/Show Summary" and "Hide/Show Revenue Chart" buttons above KPI cards & Monthly Revenue chart. Preference persisted in localStorage (`cc_hidden_widgets`). Verified via screenshot (hide, reload persists, restore).
+- Bulk Task modal (Eng + Accounting) no longer closes on outside click (`closeOnOverlay={false}` on shared Modal); only X / Cancel / Esc close it. Verified via screenshot.

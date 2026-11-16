@@ -87,7 +87,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const listId = `${tid}-work-list`;
 
   return (
-    <Modal open={open} onClose={onClose} title={`Add Multiple ${isEng ? 'Engineering' : 'Accounting'} Tasks`} testId={`${tid}-modal`} maxWidth="1040px">
+    <Modal open={open} onClose={onClose} title={`Add Multiple ${isEng ? 'Engineering' : 'Accounting'} Tasks`} testId={`${tid}-modal`} maxWidth="1040px" closeOnOverlay={false}>
       <datalist id={listId}>{workOptions.map((w) => <option key={w} value={w} />)}</datalist>
       <div className="flex gap-1 p-1 rounded-lg mb-4" style={{ background: 'var(--cc-surface)' }}>
         <button type="button" onClick={() => setMode('rows')} className={`flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-semibold py-2 rounded-md transition-colors ${mode === 'rows' ? 'bg-white shadow-sm' : 'opacity-60 hover:opacity-100'}`} style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-mode-rows`}>

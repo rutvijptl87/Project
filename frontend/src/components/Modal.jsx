@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 // Module-level stack of open modals so nested ones don't all close on Escape.
 const modalStack = [];
 
-const Modal = ({ open, onClose, title, children, maxWidth = '560px', overflow = 'auto', testId = 'modal' }) => {
+const Modal = ({ open, onClose, title, children, maxWidth = '560px', overflow = 'auto', testId = 'modal', closeOnOverlay = true }) => {
   const [stackId] = useState(() => Symbol('modal'));
   const [depth, setDepth] = useState(0);
 
@@ -30,6 +30,7 @@ const Modal = ({ open, onClose, title, children, maxWidth = '560px', overflow = 
 
   if (!open) return null;
   const handleOverlayClick = () => {
+    if (!closeOnOverlay) return;
     if (modalStack[modalStack.length - 1] === stackId) onClose?.();
   };
   const z = 50 + depth * 10;
