@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { ListChecks, Plus, Trash2, Save, CheckCircle2, ArrowUp, ArrowDown } from 'lucide-react';
+import { ListChecks, Plus, Trash2, Save, CheckCircle2, ArrowUp, ArrowDown, Pencil } from 'lucide-react';
 
 const WorkOptionsCard = () => {
   const [options, setOptions] = useState([]);
@@ -8,6 +8,8 @@ const WorkOptionsCard = () => {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [editIdx, setEditIdx] = useState(null);
+  const [editVal, setEditVal] = useState('');
 
   useEffect(() => {
     api.get('/settings/work-options').then((r) => { setOptions(r.data.options || []); setSaved(r.data.options || []); }).catch(() => {});
@@ -22,6 +24,15 @@ const WorkOptionsCard = () => {
     setOptions([...options, v]); setDraft(''); setMsg(null);
   };
   const remove = (i) => setOptions(options.filter((_, idx) => idx !== i));
+  const startEdit = (i) => { setEditIdx(i); setEditVal(options[i]); setMsg(null); };
+  const commitEdit = () => {
+    if (editIdx === null) return;
+    const v = editVal.trim();
+    if (!v) { setEditIdx(null); return; }
+    if (options.some((o, idx) => idx !== editIdx && o.toLowerCase() === v.toLowerCase())) { setMsg({ type: 'error', text: `"${v}" is already in the list.` }); return; }
+    setOptions(options.map((o, idx) => (idx === editIdx ? v : o)));
+    setEditIdx(null);
+  };
   const move = (i, dir) => {
     const j = i + dir;
     if (j < 0 || j >= options.length) return;
@@ -52,8 +63,23 @@ const WorkOptionsCard = () => {
       <ul className="divide-y rounded-md border mb-3" style={{ borderColor: 'var(--cc-border)' }} data-testid="work-options-list">
         {options.length === 0 && <li className="p-3 text-sm" style={{ color: 'var(--cc-text-muted)' }}>No options yet — add one above.</li>}
         {options.map((o, i) => (
-          <li key={o} className="flex items-center gap-2 px-3 py-2 text-sm" data-testid={`work-option-row-${i}`}>
-            <span className="flex-1 truncate">{o}</span>
+          <li key={i} className="flex items-center gap-2 px-3 py-2 text-sm" data-testid={`work-option-row-${i}`}>
+            {editIdx === i ? (
+              <input
+                autoFocus
+                className="input flex-1 py-1"
+                value={editVal}
+                onChange={(e) => setEditVal(e.target.value)}
+                onBlur={commitEdit}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitEdit(); } if (e.key === 'Escape') setEditIdx(null); }}
+                data-testid={`work-option-edit-input-${i}`}
+              />
+            ) : (
+              <button type="button" onClick={() => startEdit(i)} className="flex-1 truncate text-left rounded px-1 -mx-1 hover:bg-gray-100 inline-flex items-center gap-2 group" title="Click to rename" data-testid={`work-option-label-${i}`}>
+                <span className="truncate">{o}</span>
+                <Pencil size={11} className="opacity-0 group-hover:opacity-60 shrink-0" />
+              </button>
+            )}
             <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30" title="Move up" data-testid={`work-option-up-${i}`}><ArrowUp size={13}/></button>
             <button type="button" onClick={() => move(i, 1)} disabled={i === options.length - 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30" title="Move down" data-testid={`work-option-down-${i}`}><ArrowDown size={13}/></button>
             <button type="button" onClick={() => remove(i)} className="p-1 rounded text-red-500 hover:bg-red-50" title="Remove" data-testid={`work-option-remove-${i}`}><Trash2 size={13}/></button>
