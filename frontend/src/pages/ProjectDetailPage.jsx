@@ -687,7 +687,7 @@ const ProjectDetailPage = () => {
       </div>
 
       <RecordPaymentModal open={showPay} onClose={() => setShowPay(false)} defaultProjectId={id} onSaved={load} />
-      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="edit-payment-modal">
+      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="edit-payment-modal" closeOnOverlay={false}>
         {editPay && (
           <form onSubmit={savePaymentEdit} className="space-y-3">
             <div>

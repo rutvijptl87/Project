@@ -176,7 +176,7 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={editing ? 'Edit Accounting Task' : 'New Accounting Task'} testId="acc-task-modal">
+    <Modal open={open} onClose={onClose} title={editing ? 'Edit Accounting Task' : 'New Accounting Task'} testId="acc-task-modal" closeOnOverlay={false}>
       <form onSubmit={handleSubmit} className="space-y-3">
 
         <div>

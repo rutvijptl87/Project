@@ -631,7 +631,7 @@ const AuditDetailPage = () => {
       </Modal>
 
       <RecordPaymentModal open={showPay} onClose={() => setShowPay(false)} entityType="audit" defaultAuditId={id} onSaved={load} />
-      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="audit-edit-payment-modal">
+      <Modal open={!!editPay} onClose={() => setEditPay(null)} title="Edit Payment" testId="audit-edit-payment-modal" closeOnOverlay={false}>
         {editPay && (
           <form onSubmit={savePaymentEdit} className="space-y-3">
             <div>

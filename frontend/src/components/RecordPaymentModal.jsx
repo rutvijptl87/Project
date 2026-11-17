@@ -134,7 +134,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
     : 'Search project by code, name, client, architect or location…';
 
   return (
-    <Modal open={open} onClose={onClose} title={isAudit ? 'Record Audit Payment' : 'Record Payment'} testId="record-payment-modal">
+    <Modal open={open} onClose={onClose} title={isAudit ? 'Record Audit Payment' : 'Record Payment'} testId="record-payment-modal" closeOnOverlay={false}>
       <form onSubmit={handleSave} className="space-y-4">
         <div ref={wrapRef} className="relative">
           <label className="label">{isAudit ? 'Audit *' : 'Project *'}</label>

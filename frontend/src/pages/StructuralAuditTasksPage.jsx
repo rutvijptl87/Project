@@ -668,7 +668,7 @@ const StructuralAuditTasksPage = () => {
       </Modal>
 
       {/* Edit Task Modal */}
-      <Modal open={!!editTask} onClose={() => setEditTask(null)} title="Edit Task">
+      <Modal open={!!editTask} onClose={() => setEditTask(null)} title="Edit Task" closeOnOverlay={false}>
         {editTask && editForm && (
           <form onSubmit={handleEditSubmit} className="space-y-4">
             <div>

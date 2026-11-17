@@ -601,3 +601,5 @@ User asked for two follow-ups on the account role:
 - Bulk Task modal (Eng + Accounting) no longer closes on outside click (`closeOnOverlay={false}` on shared Modal); only X / Cancel / Esc close it. Verified via screenshot.
 - Bulk Task modal: "Discard these tasks?" inline confirm (Keep editing / Discard) when closing via X, Cancel or Esc with any filled row/field; empty form closes directly. Verified via screenshot.
 - Tax/Proforma invoice Bill-To client search now matches client name, company/firm name or GSTIN; company shown under name in dropdown; typing exact company name + blur also selects the client. Verified via screenshot.
+- Outside-click no longer closes: New/Edit Engineering Task, New/Edit Accounting Task, Structural Audit Edit Task, Record Payment, Edit Payment (project & audit) modals (`closeOnOverlay={false}`).
+- Bulk Task modal (rows mode): "Assign all tasks to the same person" tick + dropdown; fills all rows, locks per-row assignee, new rows inherit. Verified via screenshot.

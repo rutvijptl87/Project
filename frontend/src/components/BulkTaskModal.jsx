@@ -32,6 +32,8 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [sameAssignee, setSameAssignee] = useState(false);
+  const [sharedAssignee, setSharedAssignee] = useState('');
   const tid = `bulk-${category}`;
 
   useEffect(() => {
@@ -39,9 +41,15 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
     setMode('rows'); setRows([newRow(), newRow(), newRow()]);
     setShared({ work: '', assigned_to_user_id: '', date: '', notes: '' });
     setPicked([]); setSearch(''); setError(''); setConfirmDiscard(false);
+    setSameAssignee(false); setSharedAssignee('');
   }, [open]);
 
   const setRow = (key, k, v) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
+  const applySharedAssignee = (uid) => {
+    setSharedAssignee(uid);
+    setRows((rs) => rs.map((r) => ({ ...r, assigned_to_user_id: uid })));
+  };
+  const addRow = () => setRows((rs) => [...rs, { ...newRow(), assigned_to_user_id: sameAssignee ? sharedAssignee : '' }]);
 
   const toPayload = (project_id, work, assigned_to_user_id, date, notes = '') => {
     const proj = projectList.find((p) => p.id === project_id);
@@ -122,6 +130,17 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
 
       {mode === 'rows' ? (
         <div className="space-y-2" data-testid={`${tid}-rows`}>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 rounded-md border" style={{ borderColor: 'var(--cc-border)', background: 'var(--cc-surface)' }}>
+            <button type="button" onClick={() => setSameAssignee((v) => !v)} className="inline-flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-same-assignee-toggle`}>
+              {sameAssignee ? <CheckSquare size={16} /> : <Square size={16} />} Assign all tasks to the same person
+            </button>
+            {sameAssignee && (
+              <select className="input sm:max-w-xs" value={sharedAssignee} onChange={(e) => applySharedAssignee(e.target.value)} data-testid={`${tid}-same-assignee-select`}>
+                <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
+                {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
+              </select>
+            )}
+          </div>
           <div className="hidden md:grid grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 text-[10px] font-semibold uppercase tracking-wide px-1" style={{ color: 'var(--cc-text-muted)' }}>
             <span>Project</span><span>Work</span><span>Assign to</span><span>{dateLabel}</span><span />
           </div>
@@ -129,7 +148,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
             <div key={r.key} className="grid grid-cols-1 md:grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 items-center rounded-md p-2 md:p-0 border md:border-0" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-row-${idx}`}>
               <SearchableSelect options={projectOpts} value={r.project_id} onChange={(v) => setRow(r.key, 'project_id', v)} placeholder="Project…" />
               <WorkInput listId={listId} value={r.work} onChange={(v) => setRow(r.key, 'work', v)} testId={`${tid}-row-work-${idx}`} />
-              <select className="input" value={r.assigned_to_user_id} onChange={(e) => setRow(r.key, 'assigned_to_user_id', e.target.value)} data-testid={`${tid}-row-assignee-${idx}`}>
+              <select className="input" value={r.assigned_to_user_id} disabled={sameAssignee} onChange={(e) => setRow(r.key, 'assigned_to_user_id', e.target.value)} data-testid={`${tid}-row-assignee-${idx}`}>
                 <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
                 {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
               </select>
@@ -139,7 +158,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
               </button>
             </div>
           ))}
-          <button type="button" onClick={() => setRows((rs) => [...rs, newRow()])} className="btn btn-outline btn-sm" data-testid={`${tid}-add-row`}>
+          <button type="button" onClick={addRow} className="btn btn-outline btn-sm" data-testid={`${tid}-add-row`}>
             <Plus size={13} /> Add row
           </button>
         </div>
