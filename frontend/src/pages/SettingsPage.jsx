@@ -11,6 +11,7 @@ import SiteVisitNumberSeriesCard from '../components/SiteVisitNumberSeriesCard';
 import AuditOfferSeriesCard from '../components/AuditOfferSeriesCard';
 import InvoiceSeriesCard from '../components/InvoiceSeriesCard';
 import AccountingDefaultsCard from '../components/AccountingDefaultsCard';
+import WorkOptionsCard from '../components/WorkOptionsCard';
 import DefaultSignatureCard from '../components/DefaultSignatureCard';
 import MobileNotificationsCard from '../components/MobileNotificationsCard';
 import CompanyDetailsCard from '../components/CompanyDetailsCard';
@@ -92,6 +93,7 @@ const SettingsPage = () => {
       <InvoiceSeriesCard kind="tax" />
       <InvoiceSeriesCard kind="proforma" />
       <AccountingDefaultsCard />
+      <WorkOptionsCard />
 
       {/* Per-user activity feed */}
       <div className="mb-4"><UserActivityCard /></div>

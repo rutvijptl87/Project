@@ -8,20 +8,6 @@ import SearchableSelect from '../components/SearchableSelect';
 import CreatableSearchableSelect from '../components/CreatableSearchableSelect';
 import ColumnFilterDropdown from '../components/ColumnFilterDropdown';
 
-const WORK_OPTIONS = [
-  { value: 'Foundation Plan', label: 'Foundation Plan' },
-  { value: 'Basement Floor Plan', label: 'Basement Floor Plan' },
-  { value: 'Plinth Beam Plan', label: 'Plinth Beam Plan' },
-  { value: '1st Floor Plan', label: '1st Floor Plan' },
-  { value: '2nd Floor Plan', label: '2nd Floor Plan' },
-  { value: 'Typical Floor Plan', label: 'Typical Floor Plan' },
-  { value: 'Terrace Floor Plan', label: 'Terrace Floor Plan' },
-  { value: 'Column Details', label: 'Column Details' },
-  { value: 'UG Tank', label: 'UG Tank' },
-  { value: 'OHT/LMR Details', label: 'OHT/LMR Details' },
-  { value: 'All Set Drawing for Tender/Submission', label: 'All Set Drawing for Tender/Submission' },
-  { value: 'Quantity', label: 'Quantity' }
-];
 import {
   Plus, Trash2, CheckSquare, Square, HardHat, Pencil, ArrowLeft, Search, Filter,
   ArrowUpDown, ArrowUp, ArrowDown, Eye, X, Check, RotateCcw, Layers } from 'lucide-react';
@@ -80,7 +66,7 @@ const emptyForm = {
   start_date: '', due_date: '', assigned_to_user_id: '',
 };
 
-const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects = [], currentUser }) => {
+const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects = [], currentUser, workOptions = [] }) => {
   const projectList = Array.isArray(projects) ? projects : (projects?.data || []);
   const userList = Array.isArray(users) ? users : (users?.data || []);
 
@@ -193,7 +179,7 @@ const TaskFormModal = ({ open, onClose, onSaved, editing, users = [], projects =
             <span className={`text-[10px] font-normal ${workCharCount > 50 ? 'text-red-500 font-bold' : 'text-gray-400'}`}>{workCharCount}/50 chars</span>
           </label>
           <CreatableSearchableSelect 
-            options={WORK_OPTIONS}
+            options={workOptions}
             value={form.work}
             onChange={(val) => set('work', val)}
             placeholder="Select or type work description..."
@@ -269,6 +255,7 @@ const EngineeringTasksPage = () => {
   const limit = 25;
   const [users, setUsers]       = useState([]);
   const [projects, setProjects] = useState([]);
+  const [workOptions, setWorkOptions] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -371,6 +358,9 @@ const EngineeringTasksPage = () => {
   }, [page, debouncedSearch, statusFilters, projectFilter, assignedToFilter, assignedByFilter, dueWeekFilter, overdueFilter, sortBy, sortDir]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get('/settings/work-options').then((r) => setWorkOptions((r.data.options || []).map((w) => ({ value: w, label: w })))).catch(() => {});
+  }, []);
 
   // Options for Column Filter Dropdowns
   const projectOptions = useMemo(() => {
@@ -1059,6 +1049,7 @@ const EngineeringTasksPage = () => {
         users={users}
         projects={projects}
         currentUser={user}
+        workOptions={workOptions}
       />
       <BulkTaskModal
         open={bulkOpen}
@@ -1067,7 +1058,7 @@ const EngineeringTasksPage = () => {
         category="engineering"
         users={users}
         projects={projects}
-        workOptions={WORK_OPTIONS}
+        workOptions={workOptions}
       />
 
     </div>

@@ -9218,6 +9218,32 @@ async def set_accounting_defaults(payload: dict = Body(...)):
     await db.settings.update_one({"_id": "accounting_defaults"}, {"$set": {"default_accountant_id": acc_id}}, upsert=True)
     return await get_accounting_defaults()
 
+DEFAULT_ENG_WORK_OPTIONS = [
+    "Foundation Plan", "Basement Floor Plan", "Plinth Beam Plan", "1st Floor Plan", "2nd Floor Plan",
+    "Typical Floor Plan", "Terrace Floor Plan", "Column Details", "UG Tank", "OHT/LMR Details",
+    "All Set Drawing for Tender/Submission", "Quantity",
+]
+
+
+@api_router.get("/settings/work-options")
+async def get_work_options():
+    doc = await db.settings.find_one({"_id": "eng_work_options"}) or {}
+    return {"options": doc.get("options") if isinstance(doc.get("options"), list) else DEFAULT_ENG_WORK_OPTIONS}
+
+
+@api_router.put("/settings/work-options")
+async def set_work_options(payload: dict = Body(...)):
+    _require_admin()
+    raw = payload.get("options") or []
+    seen, options = set(), []
+    for o in raw:
+        s = str(o).strip()
+        if s and s.lower() not in seen:
+            seen.add(s.lower()); options.append(s)
+    await db.settings.update_one({"_id": "eng_work_options"}, {"$set": {"options": options}}, upsert=True)
+    return {"options": options}
+
+
 
 def _invoice_task_text(inv: dict, amounts: dict) -> tuple:
     kind = "Tax Invoice" if inv.get("type") == "tax" else "Proforma Invoice"
