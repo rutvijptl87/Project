@@ -607,3 +607,4 @@ User asked for two follow-ups on the account role:
 - Bulk Engineering Task modal: Work field now uses the same CreatableSearchableSelect with all 12 WORK_OPTIONS (Foundation Plan … Quantity) as the single task form; custom text still allowed. (Previous datalist rendered objects → options were broken.) Accounting bulk keeps free-text work.
 - Settings → "Engineering Work List" card (WorkOptionsCard): add/remove/reorder work dropdown options; GET/PUT /api/settings/work-options (admin write; defaults to the original 12 when unset). EngineeringTasksPage single + bulk forms now load options from API. Verified e2e via screenshot.
 - Work List card: click an option name to rename inline (Enter/blur saves to draft, Esc cancels, duplicate guard); Save persists. Verified via screenshot.
+- Tax & Proforma invoice list: company name (client_company) shown in grey below client name in the Client column. Verified via screenshot.

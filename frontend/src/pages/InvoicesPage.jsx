@@ -875,7 +875,10 @@ const InvoicesPage = () => {
                               )}
                             </div>
                           </td>
-                          <td className="font-medium">{inv.client_name}</td>
+                          <td className="font-medium">
+                            <div data-testid={`invoice-client-${inv.id}`}>{inv.client_name}</div>
+                            {inv.client_company && <div className="text-xs font-normal text-gray-500" data-testid={`invoice-company-${inv.id}`}>{inv.client_company}</div>}
+                          </td>
                           <td className="text-xs font-mono-data hidden sm:table-cell">{inv.invoice_date}</td>
                           {formType === 'proforma' && (
                             <td className="text-xs font-mono-data text-red-600 hidden sm:table-cell">{inv.expiry_date || '—'}</td>
