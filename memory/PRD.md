@@ -608,3 +608,4 @@ User asked for two follow-ups on the account role:
 - Settings → "Engineering Work List" card (WorkOptionsCard): add/remove/reorder work dropdown options; GET/PUT /api/settings/work-options (admin write; defaults to the original 12 when unset). EngineeringTasksPage single + bulk forms now load options from API. Verified e2e via screenshot.
 - Work List card: click an option name to rename inline (Enter/blur saves to draft, Esc cancels, duplicate guard); Save persists. Verified via screenshot.
 - Tax & Proforma invoice list: company name (client_company) shown in grey below client name in the Client column. Verified via screenshot.
+- Invoice list search (/invoices/paginated q=) now also matches client_company. Placeholder updated. Verified via curl.

@@ -9470,6 +9470,7 @@ def _build_invoice_filter_query(
         query["$or"] = [
             {"invoice_no": {"$regex": s, "$options": "i"}},
             {"client_name": {"$regex": s, "$options": "i"}},
+            {"client_company": {"$regex": s, "$options": "i"}},
             {"client_gstin": {"$regex": s, "$options": "i"}},
             {"client_pan": {"$regex": s, "$options": "i"}},
             {"place_of_supply": {"$regex": s, "$options": "i"}},

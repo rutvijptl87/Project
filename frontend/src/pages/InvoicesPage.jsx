@@ -673,7 +673,7 @@ const InvoicesPage = () => {
               className="input pl-9 w-full"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search invoices by number or client name…"
+              placeholder="Search by invoice no., client or company name…"
               data-testid="invoices-search-input"
             />
           </div>
