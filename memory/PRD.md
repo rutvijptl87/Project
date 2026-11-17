@@ -603,3 +603,4 @@ User asked for two follow-ups on the account role:
 - Tax/Proforma invoice Bill-To client search now matches client name, company/firm name or GSTIN; company shown under name in dropdown; typing exact company name + blur also selects the client. Verified via screenshot.
 - Outside-click no longer closes: New/Edit Engineering Task, New/Edit Accounting Task, Structural Audit Edit Task, Record Payment, Edit Payment (project & audit) modals (`closeOnOverlay={false}`).
 - Bulk Task modal (rows mode): "Assign all tasks to the same person" tick + dropdown; fills all rows, locks per-row assignee, new rows inherit. Verified via screenshot.
+- Bulk Task modal: "Same due/follow-up date for all" tick + date input (locks per-row dates, new rows inherit); per-row Duplicate (copy icon) clones work/assignee/date right below with empty project. Verified via screenshot.

@@ -34,6 +34,8 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [sameAssignee, setSameAssignee] = useState(false);
   const [sharedAssignee, setSharedAssignee] = useState('');
+  const [sameDate, setSameDate] = useState(false);
+  const [sharedDate, setSharedDate] = useState('');
   const tid = `bulk-${category}`;
 
   useEffect(() => {
@@ -41,7 +43,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
     setMode('rows'); setRows([newRow(), newRow(), newRow()]);
     setShared({ work: '', assigned_to_user_id: '', date: '', notes: '' });
     setPicked([]); setSearch(''); setError(''); setConfirmDiscard(false);
-    setSameAssignee(false); setSharedAssignee('');
+    setSameAssignee(false); setSharedAssignee(''); setSameDate(false); setSharedDate('');
   }, [open]);
 
   const setRow = (key, k, v) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
@@ -49,7 +51,17 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
     setSharedAssignee(uid);
     setRows((rs) => rs.map((r) => ({ ...r, assigned_to_user_id: uid })));
   };
-  const addRow = () => setRows((rs) => [...rs, { ...newRow(), assigned_to_user_id: sameAssignee ? sharedAssignee : '' }]);
+  const applySharedDate = (d) => {
+    setSharedDate(d);
+    setRows((rs) => rs.map((r) => ({ ...r, date: d })));
+  };
+  const addRow = () => setRows((rs) => [...rs, { ...newRow(), assigned_to_user_id: sameAssignee ? sharedAssignee : '', date: sameDate ? sharedDate : '' }]);
+  const duplicateRow = (key) => setRows((rs) => {
+    const i = rs.findIndex((r) => r.key === key);
+    const src = rs[i];
+    const copy = { ...src, key: newRow().key, project_id: '' };
+    return [...rs.slice(0, i + 1), copy, ...rs.slice(i + 1)];
+  });
 
   const toPayload = (project_id, work, assigned_to_user_id, date, notes = '') => {
     const proj = projectList.find((p) => p.id === project_id);
@@ -130,32 +142,47 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
 
       {mode === 'rows' ? (
         <div className="space-y-2" data-testid={`${tid}-rows`}>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 rounded-md border" style={{ borderColor: 'var(--cc-border)', background: 'var(--cc-surface)' }}>
-            <button type="button" onClick={() => setSameAssignee((v) => !v)} className="inline-flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-same-assignee-toggle`}>
-              {sameAssignee ? <CheckSquare size={16} /> : <Square size={16} />} Assign all tasks to the same person
-            </button>
-            {sameAssignee && (
-              <select className="input sm:max-w-xs" value={sharedAssignee} onChange={(e) => applySharedAssignee(e.target.value)} data-testid={`${tid}-same-assignee-select`}>
-                <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
-                {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
-              </select>
-            )}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-6 gap-y-2 p-2 rounded-md border" style={{ borderColor: 'var(--cc-border)', background: 'var(--cc-surface)' }}>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <button type="button" onClick={() => setSameAssignee((v) => !v)} className="inline-flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-same-assignee-toggle`}>
+                {sameAssignee ? <CheckSquare size={16} /> : <Square size={16} />} Same person for all
+              </button>
+              {sameAssignee && (
+                <select className="input sm:max-w-[200px]" value={sharedAssignee} onChange={(e) => applySharedAssignee(e.target.value)} data-testid={`${tid}-same-assignee-select`}>
+                  <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
+                  {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
+                </select>
+              )}
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <button type="button" onClick={() => setSameDate((v) => !v)} className="inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap" style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-same-date-toggle`}>
+                {sameDate ? <CheckSquare size={16} /> : <Square size={16} />} Same {dateLabel.toLowerCase()} for all
+              </button>
+              {sameDate && (
+                <input type="date" className="input sm:max-w-[170px]" value={sharedDate} onChange={(e) => applySharedDate(e.target.value)} data-testid={`${tid}-same-date-input`} />
+              )}
+            </div>
           </div>
-          <div className="hidden md:grid grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 text-[10px] font-semibold uppercase tracking-wide px-1" style={{ color: 'var(--cc-text-muted)' }}>
+          <div className="hidden md:grid grid-cols-[1.6fr_1.3fr_1fr_0.8fr_56px] gap-2 text-[10px] font-semibold uppercase tracking-wide px-1" style={{ color: 'var(--cc-text-muted)' }}>
             <span>Project</span><span>Work</span><span>Assign to</span><span>{dateLabel}</span><span />
           </div>
           {rows.map((r, idx) => (
-            <div key={r.key} className="grid grid-cols-1 md:grid-cols-[1.6fr_1.3fr_1fr_0.8fr_32px] gap-2 items-center rounded-md p-2 md:p-0 border md:border-0" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-row-${idx}`}>
+            <div key={r.key} className="grid grid-cols-1 md:grid-cols-[1.6fr_1.3fr_1fr_0.8fr_56px] gap-2 items-center rounded-md p-2 md:p-0 border md:border-0" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-row-${idx}`}>
               <SearchableSelect options={projectOpts} value={r.project_id} onChange={(v) => setRow(r.key, 'project_id', v)} placeholder="Project…" />
               <WorkInput listId={listId} value={r.work} onChange={(v) => setRow(r.key, 'work', v)} testId={`${tid}-row-work-${idx}`} />
               <select className="input" value={r.assigned_to_user_id} disabled={sameAssignee} onChange={(e) => setRow(r.key, 'assigned_to_user_id', e.target.value)} data-testid={`${tid}-row-assignee-${idx}`}>
                 <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
                 {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
               </select>
-              <input type="date" className="input" value={r.date} onChange={(e) => setRow(r.key, 'date', e.target.value)} data-testid={`${tid}-row-date-${idx}`} />
-              <button type="button" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs))} className="p-1.5 rounded text-red-500 hover:bg-red-50 justify-self-end" title="Remove row" data-testid={`${tid}-row-remove-${idx}`}>
-                <Trash2 size={14} />
-              </button>
+              <input type="date" className="input" value={r.date} disabled={sameDate} onChange={(e) => setRow(r.key, 'date', e.target.value)} data-testid={`${tid}-row-date-${idx}`} />
+              <div className="flex items-center justify-end gap-0.5">
+                <button type="button" onClick={() => duplicateRow(r.key)} className="p-1.5 rounded hover:bg-emerald-50" style={{ color: 'var(--cc-dark-green)' }} title="Duplicate row (pick a new project)" data-testid={`${tid}-row-duplicate-${idx}`}>
+                  <Copy size={14} />
+                </button>
+                <button type="button" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs))} className="p-1.5 rounded text-red-500 hover:bg-red-50" title="Remove row" data-testid={`${tid}-row-remove-${idx}`}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
             </div>
           ))}
           <button type="button" onClick={addRow} className="btn btn-outline btn-sm" data-testid={`${tid}-add-row`}>
