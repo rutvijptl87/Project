@@ -500,11 +500,13 @@ const InvoicesPage = () => {
   const tdsAmount = baseValue * (draft.tds_percent / 100);
   const payableAmount = totalWithGst - tdsAmount;
 
-  // Filter clients based on name or GSTIN
-  const filteredClients = clients.filter(c =>
-    c.name.toLowerCase().includes(clientSearch.toLowerCase()) ||
-    (c.gstin && c.gstin.toLowerCase().includes(clientSearch.toLowerCase()))
-  );
+  // Filter clients based on name, company/firm or GSTIN
+  const filteredClients = clients.filter(c => {
+    const q = clientSearch.toLowerCase();
+    return c.name.toLowerCase().includes(q) ||
+      ((c.company || c.firm || '').toLowerCase().includes(q)) ||
+      (c.gstin && c.gstin.toLowerCase().includes(q));
+  });
 
   const filteredInvoices = invoices;
 
@@ -1110,7 +1112,8 @@ const InvoicesPage = () => {
                           
                           // Check if latest search matches any client name in our DB (case-insensitive)
                           const matchedClient = clientsRef.current.find(
-                            c => c.name.toLowerCase() === latestSearch.trim().toLowerCase()
+                            c => c.name.toLowerCase() === latestSearch.trim().toLowerCase() ||
+                              (c.company || c.firm || '').toLowerCase() === latestSearch.trim().toLowerCase()
                           );
                           if (matchedClient) {
                             handleSelectClient(matchedClient);
@@ -1154,7 +1157,7 @@ const InvoicesPage = () => {
                               <span>{c.name} {c.gstin ? `(GSTIN: ${c.gstin})` : ''}</span>
                               {c.isArchitect && <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">Architect</span>}
                             </span>
-                            <span className="text-xs text-gray-500">{c.company || c.firm || 'No Company'}</span>
+                            <span className="text-xs text-gray-500" data-testid={`autocomplete-company-${c.id}`}>{c.company || c.firm || 'No Company'}</span>
                           </div>
                         ))
                       )}

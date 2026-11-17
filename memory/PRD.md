@@ -600,3 +600,4 @@ User asked for two follow-ups on the account role:
 - Projects page (admin): "Hide/Show Summary" and "Hide/Show Revenue Chart" buttons above KPI cards & Monthly Revenue chart. Preference persisted in localStorage (`cc_hidden_widgets`). Verified via screenshot (hide, reload persists, restore).
 - Bulk Task modal (Eng + Accounting) no longer closes on outside click (`closeOnOverlay={false}` on shared Modal); only X / Cancel / Esc close it. Verified via screenshot.
 - Bulk Task modal: "Discard these tasks?" inline confirm (Keep editing / Discard) when closing via X, Cancel or Esc with any filled row/field; empty form closes directly. Verified via screenshot.
+- Tax/Proforma invoice Bill-To client search now matches client name, company/firm name or GSTIN; company shown under name in dropdown; typing exact company name + blur also selects the client. Verified via screenshot.
