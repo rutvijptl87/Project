@@ -604,3 +604,4 @@ User asked for two follow-ups on the account role:
 - Outside-click no longer closes: New/Edit Engineering Task, New/Edit Accounting Task, Structural Audit Edit Task, Record Payment, Edit Payment (project & audit) modals (`closeOnOverlay={false}`).
 - Bulk Task modal (rows mode): "Assign all tasks to the same person" tick + dropdown; fills all rows, locks per-row assignee, new rows inherit. Verified via screenshot.
 - Bulk Task modal: "Same due/follow-up date for all" tick + date input (locks per-row dates, new rows inherit); per-row Duplicate (copy icon) clones work/assignee/date right below with empty project. Verified via screenshot.
+- Bulk Engineering Task modal: Work field now uses the same CreatableSearchableSelect with all 12 WORK_OPTIONS (Foundation Plan … Quantity) as the single task form; custom text still allowed. (Previous datalist rendered objects → options were broken.) Accounting bulk keeps free-text work.

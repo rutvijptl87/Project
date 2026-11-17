@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import Modal from './Modal';
 import SearchableSelect from './SearchableSelect';
+import CreatableSearchableSelect from './CreatableSearchableSelect';
 import { Plus, Trash2, Layers, Copy, Search, CheckSquare, Square, AlertTriangle } from 'lucide-react';
 
 const projectLabel = (p) => [
@@ -11,8 +12,12 @@ const projectLabel = (p) => [
 
 const newRow = () => ({ key: Math.random().toString(36).slice(2), project_id: '', work: '', assigned_to_user_id: '', date: '' });
 
-const WorkInput = ({ listId, value, onChange, testId }) => (
-  <input list={listId} className="input" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Work / task…" data-testid={testId} />
+const WorkInput = ({ options, value, onChange, testId }) => (
+  <div data-testid={testId}>
+    {options.length
+      ? <CreatableSearchableSelect options={options} value={value} onChange={onChange} placeholder="Select or type work…" />
+      : <input className="input" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Work / task…" />}
+  </div>
 );
 
 const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects = [], workOptions = [] }) => {
@@ -105,7 +110,6 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
   const visibleProjects = projectList.filter((p) => !search.trim() || projectLabel(p).toLowerCase().includes(search.toLowerCase()));
   const togglePick = (id) => setPicked((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
   const count = mode === 'rows' ? rows.filter((r) => r.project_id && r.work.trim()).length : (shared.work.trim() ? picked.length : 0);
-  const listId = `${tid}-work-list`;
   const isDirty = mode === 'rows'
     ? rows.some((r) => r.project_id || r.work.trim() || r.assigned_to_user_id || r.date)
     : Boolean(shared.work.trim() || shared.assigned_to_user_id || shared.date || shared.notes.trim() || picked.length);
@@ -130,7 +134,6 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
           </div>
         </div>
       )}
-      <datalist id={listId}>{workOptions.map((w) => <option key={w} value={w} />)}</datalist>
       <div className="flex gap-1 p-1 rounded-lg mb-4" style={{ background: 'var(--cc-surface)' }}>
         <button type="button" onClick={() => setMode('rows')} className={`flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-semibold py-2 rounded-md transition-colors ${mode === 'rows' ? 'bg-white shadow-sm' : 'opacity-60 hover:opacity-100'}`} style={{ color: 'var(--cc-dark-green)' }} data-testid={`${tid}-mode-rows`}>
           <Layers size={14} /> One row per task
@@ -169,7 +172,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
           {rows.map((r, idx) => (
             <div key={r.key} className="grid grid-cols-1 md:grid-cols-[1.6fr_1.3fr_1fr_0.8fr_56px] gap-2 items-center rounded-md p-2 md:p-0 border md:border-0" style={{ borderColor: 'var(--cc-border)' }} data-testid={`${tid}-row-${idx}`}>
               <SearchableSelect options={projectOpts} value={r.project_id} onChange={(v) => setRow(r.key, 'project_id', v)} placeholder="Project…" />
-              <WorkInput listId={listId} value={r.work} onChange={(v) => setRow(r.key, 'work', v)} testId={`${tid}-row-work-${idx}`} />
+              <WorkInput options={workOptions} value={r.work} onChange={(v) => setRow(r.key, 'work', v)} testId={`${tid}-row-work-${idx}`} />
               <select className="input" value={r.assigned_to_user_id} disabled={sameAssignee} onChange={(e) => setRow(r.key, 'assigned_to_user_id', e.target.value)} data-testid={`${tid}-row-assignee-${idx}`}>
                 <option value="">{isEng ? '— Unassigned —' : '— Select —'}</option>
                 {userList.map((u) => <option key={u.id} value={u.id}>{u.name || u.username}</option>)}
@@ -194,7 +197,7 @@ const BulkTaskModal = ({ open, onClose, onSaved, category, users = [], projects 
           <div className="space-y-3">
             <div>
               <label className="label">Work <span style={{ color: '#DC2626' }}>*</span></label>
-              <WorkInput listId={listId} value={shared.work} onChange={(v) => setShared((s) => ({ ...s, work: v }))} testId={`${tid}-shared-work`} />
+              <WorkInput options={workOptions} value={shared.work} onChange={(v) => setShared((s) => ({ ...s, work: v }))} testId={`${tid}-shared-work`} />
             </div>
             {!isEng && (
               <div>
