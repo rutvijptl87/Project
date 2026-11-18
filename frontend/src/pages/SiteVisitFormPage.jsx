@@ -236,6 +236,14 @@ const SiteVisitFormPage = () => {
   const addObservation = () => setForm((f) => ({ ...f, observations: [...f.observations, ''] }));
   const updateObservation = (idx, val) => setForm((f) => ({ ...f, observations: f.observations.map((o, i) => (i === idx ? val : o)) }));
   const removeObservation = (idx) => setForm((f) => ({ ...f, observations: f.observations.filter((_, i) => i !== idx) }));
+  const insertPhotoRef = (idx, n) => setForm((f) => ({
+    ...f,
+    observations: f.observations.map((o, i) => {
+      if (i !== idx) return o;
+      const t = (o || '').trimEnd();
+      return t ? `${t} (see Photo ${n})` : `See Photo ${n}: `;
+    }),
+  }));
 
   // Resize an image File to max 1280px on the longest edge, JPEG q=0.82,
   // then burn a watermark (engineer name + ISO timestamp) into the bottom-right
@@ -380,6 +388,7 @@ const SiteVisitFormPage = () => {
     return { ...f, photos };
   });
   const updatePhotoCaption = (idx, caption) => setForm((f) => ({ ...f, photos: f.photos.map((p, i) => (i === idx ? { ...p, caption } : p)) }));
+  const checklistLabels = [...new Set(form.checklist.map((c) => (c.label || '').trim()).filter(Boolean))];
 
   const canSubmit = useMemo(() => form.inspection_title.trim().length > 1, [form.inspection_title]);
 
@@ -653,7 +662,20 @@ const SiteVisitFormPage = () => {
                   placeholder="What did you observe?"
                   data-testid={`observation-text-${idx}`}
                 />
-                <button type="button" onClick={() => removeObservation(idx)} className="btn btn-outline btn-sm self-start mt-0.5" data-testid={`observation-remove-${idx}`}><Trash2 size={13}/></button>
+                <div className="flex flex-col gap-1 self-start mt-0.5">
+                  <button type="button" onClick={() => removeObservation(idx)} className="btn btn-outline btn-sm" data-testid={`observation-remove-${idx}`}><Trash2 size={13}/></button>
+                  <select
+                    className="input text-xs py-1 px-1.5"
+                    value=""
+                    disabled={form.photos.length === 0}
+                    title={form.photos.length === 0 ? 'Add photos first' : 'Insert a photo reference'}
+                    onChange={(e) => { if (e.target.value) insertPhotoRef(idx, Number(e.target.value)); }}
+                    data-testid={`observation-photo-picker-${idx}`}
+                  >
+                    <option value="">Photo ▾</option>
+                    {form.photos.map((_, pi) => <option key={pi} value={pi + 1}>Photo {pi + 1}</option>)}
+                  </select>
+                </div>
               </div>
             ))}
           </div>
@@ -714,13 +736,27 @@ const SiteVisitFormPage = () => {
                       <MapPin size={9}/> GPS
                     </a>
                   )}
-                  <input
-                    className="input w-full rounded-none border-x-0 border-b-0 text-xs"
-                    value={p.caption || ''}
-                    onChange={(e) => updatePhotoCaption(idx, e.target.value)}
-                    placeholder="Caption…"
-                    data-testid={`photo-caption-${idx}`}
-                  />
+                  <div className="flex">
+                    <input
+                      className="input flex-1 min-w-0 rounded-none border-x-0 border-b-0 text-xs"
+                      value={p.caption || ''}
+                      onChange={(e) => updatePhotoCaption(idx, e.target.value)}
+                      placeholder="Caption…"
+                      data-testid={`photo-caption-${idx}`}
+                    />
+                    {checklistLabels.length > 0 && (
+                      <select
+                        className="input w-auto max-w-[72px] rounded-none border-r-0 border-b-0 border-l text-[11px] px-1 cursor-pointer"
+                        value=""
+                        title="Use a checklist item as caption"
+                        onChange={(e) => { if (e.target.value) updatePhotoCaption(idx, e.target.value); }}
+                        data-testid={`photo-caption-pick-${idx}`}
+                      >
+                        <option value="">List ▾</option>
+                        {checklistLabels.map((l) => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                    )}
+                  </div>
                 </div>
               );
             })}
