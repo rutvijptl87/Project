@@ -8041,14 +8041,42 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
                 else:
                     x = margin + col * (cell_w + gap); w_cell = cell_w
                 cell_top = top - row * (cell_h + gap)
+                draw_reader = img_reader
                 try:
-                    c.drawImage(img_reader, x, cell_top - img_h, width=w_cell, height=img_h,
+                    pil = getattr(img_reader, "_image", None)
+                    if pil is not None:
+                        iw, ih = pil.size
+                        target = w_cell / img_h
+                        src = iw / ih
+                        # cover-crop only when we'd trim <= 45% of a side; otherwise keep whole photo centered
+                        if src > target:
+                            new_w = int(ih * target); frac = 1 - new_w / iw
+                            if frac <= 0.45:
+                                off = (iw - new_w) // 2
+                                draw_reader = ImageReader(pil.crop((off, 0, off + new_w, ih)))
+                        elif src < target:
+                            new_h = int(iw / target); frac = 1 - new_h / ih
+                            if frac <= 0.45:
+                                off = (ih - new_h) // 2
+                                draw_reader = ImageReader(pil.crop((0, off, iw, off + new_h)))
+                except Exception:
+                    draw_reader = img_reader
+                try:
+                    c.drawImage(draw_reader, x, cell_top - img_h, width=w_cell, height=img_h,
                                 preserveAspectRatio=True, anchor='c', mask='auto')
                 except Exception:
                     pass
-                if cap:
-                    c.setFont("Roboto", 8.5)
-                    c.drawCentredString(x + w_cell / 2, cell_top - img_h - 3.5 * mm, cap[:90])
+                label = f"Photo {start + i + 1}"
+                c.setFont("Roboto-Bold", 8.5)
+                lw = c.stringWidth(label, "Roboto-Bold", 8.5)
+                cap_txt = f" — {cap[:80]}" if cap else ""
+                cw = c.stringWidth(cap_txt, "Roboto", 8.5) if cap_txt else 0
+                sx = x + (w_cell - lw - cw) / 2
+                ly = cell_top - img_h - 3.5 * mm
+                c.setFillColor(colors.HexColor("#0A2E1F")); c.drawString(sx, ly, label)
+                if cap_txt:
+                    c.setFont("Roboto", 8.5); c.setFillColor(colors.black); c.drawString(sx + lw, ly, cap_txt)
+                c.setFillColor(colors.black)
 
     c.showPage(); c.save()
     pdf_bytes = buf.getvalue(); buf.close()
