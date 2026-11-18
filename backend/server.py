@@ -7023,6 +7023,22 @@ async def list_site_visits_paginated(
         await _enrich_site_visit(r)
     return {"data": rows, "total": total}
 
+@api_router.get("/site-visits/caption-suggestions")
+async def site_visit_caption_suggestions(limit: int = 30):
+    """Distinct photo captions used before, most frequent first."""
+    pipeline = [
+        {"$unwind": "$photos"},
+        {"$match": {"photos.caption": {"$type": "string", "$ne": ""}}},
+        {"$project": {"cap": {"$trim": {"input": "$photos.caption"}}, "ts": {"$ifNull": ["$updated_at", "$created_at"]}}},
+        {"$match": {"cap": {"$ne": ""}}},
+        {"$group": {"_id": {"$toLower": "$cap"}, "caption": {"$first": "$cap"}, "n": {"$sum": 1}, "last": {"$max": "$ts"}}},
+        {"$sort": {"n": -1, "last": -1}},
+        {"$limit": max(1, min(limit, 100))},
+    ]
+    rows = await db.site_visits.aggregate(pipeline).to_list(length=None)
+    return {"captions": [r["caption"] for r in rows]}
+
+
 
 @api_router.get("/site-visits", response_model=List[SiteVisit])
 async def list_site_visits(project_id: Optional[str] = None, mine: Optional[bool] = False, search: Optional[str] = None):

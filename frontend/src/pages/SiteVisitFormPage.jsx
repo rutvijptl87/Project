@@ -389,6 +389,13 @@ const SiteVisitFormPage = () => {
   });
   const updatePhotoCaption = (idx, caption) => setForm((f) => ({ ...f, photos: f.photos.map((p, i) => (i === idx ? { ...p, caption } : p)) }));
   const checklistLabels = [...new Set(form.checklist.map((c) => (c.label || '').trim()).filter(Boolean))];
+  const [captionMemory, setCaptionMemory] = useState([]);
+  useEffect(() => {
+    api.get('/site-visits/caption-suggestions', { params: { limit: 30 } })
+      .then((r) => setCaptionMemory(r.data?.captions || []))
+      .catch(() => {});
+  }, []);
+  const rememberedCaptions = captionMemory.filter((c) => !checklistLabels.some((l) => l.toLowerCase() === c.toLowerCase()));
 
   const canSubmit = useMemo(() => form.inspection_title.trim().length > 1, [form.inspection_title]);
 
@@ -744,16 +751,25 @@ const SiteVisitFormPage = () => {
                       placeholder="Caption…"
                       data-testid={`photo-caption-${idx}`}
                     />
-                    {checklistLabels.length > 0 && (
+                    {(checklistLabels.length > 0 || rememberedCaptions.length > 0) && (
                       <select
                         className="input w-auto max-w-[72px] rounded-none border-r-0 border-b-0 border-l text-[11px] px-1 cursor-pointer"
                         value=""
-                        title="Use a checklist item as caption"
+                        title="Pick a caption: checklist items or captions used before"
                         onChange={(e) => { if (e.target.value) updatePhotoCaption(idx, e.target.value); }}
                         data-testid={`photo-caption-pick-${idx}`}
                       >
                         <option value="">List ▾</option>
-                        {checklistLabels.map((l) => <option key={l} value={l}>{l}</option>)}
+                        {checklistLabels.length > 0 && (
+                          <optgroup label="Checklist items">
+                            {checklistLabels.map((l) => <option key={`cl-${l}`} value={l}>{l}</option>)}
+                          </optgroup>
+                        )}
+                        {rememberedCaptions.length > 0 && (
+                          <optgroup label="Used before">
+                            {rememberedCaptions.map((l) => <option key={`mem-${l}`} value={l}>{l}</option>)}
+                          </optgroup>
+                        )}
                       </select>
                     )}
                   </div>
