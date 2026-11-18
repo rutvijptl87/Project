@@ -609,3 +609,10 @@ User asked for two follow-ups on the account role:
 - Work List card: click an option name to rename inline (Enter/blur saves to draft, Esc cancels, duplicate guard); Save persists. Verified via screenshot.
 - Tax & Proforma invoice list: company name (client_company) shown in grey below client name in the Client column. Verified via screenshot.
 - Invoice list search (/invoices/paginated q=) now also matches client_company. Placeholder updated. Verified via curl.
+
+## 2026-06 — Daily backup by email
+- Emergent managed email (Resend proxy) via backend/emailer.py (guardrail gate, from_name=EMAIL_FROM_NAME). .env: EMERGENT_EMAIL_KEY, EMAIL_FROM_NAME.
+- backup.py: every backup now also stored zipped in GridFS bucket `backups` (retention BACKUP_RETENTION_COUNT); export now includes invoices, receipts, tasks, settings, auth_config, sales_tax_templates, tax_categories, and keeps `_id` for counters/settings/auth_config so they restore; restore accepts .json or .zip.
+- Endpoints: GET/PUT /api/backup/email-settings (admin; stores email, enabled, app_url from frontend origin), POST /api/backup/email-now (admin), GET /api/backup/files/{id}/download?token= (public, HMAC-signed 7-day link), GET /api/backup/download-latest now serves zip from GridFS. Cron POST /api/cron/daily-backup (WEBHOOK_CRON_SECRET) at 06:00 IST in .emergent/crons.yml.
+- Settings → "Daily Backup by Email" card (BackupEmailCard): email, on/off, Save, Send backup now, Download backup (.zip), last emailed/error.
+- Verified: send-now returned email id (to delivered@resend.dev test address), signed link downloads zip w/o login, tampered token 403, cron 202 + unauth 401, zip restore preview OK. Recipient address left EMPTY for the user to fill in Settings.

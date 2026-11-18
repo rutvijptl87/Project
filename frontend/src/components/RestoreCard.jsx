@@ -63,8 +63,8 @@ const RestoreCard = () => {
   const handleFileChange = (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (!f.name.toLowerCase().endsWith('.json')) {
-      setError('Please select a .json backup file');
+    if (!/\.(json|zip)$/i.test(f.name)) {
+      setError('Please select a .json or .zip backup file');
       return;
     }
     setLocalFile(f);
@@ -231,7 +231,7 @@ const RestoreCard = () => {
           <input
             id="restore-file-input"
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,application/zip,.zip"
             onChange={handleFileChange}
             className="hidden"
             data-testid="restore-file-input"

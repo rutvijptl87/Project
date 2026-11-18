@@ -8828,6 +8828,8 @@ backup_module.init(
         "documents", "document_types",
         "site_visits", "site_visit_templates", "users", "notifications",
         "push_subscriptions", "app_settings", "company_details",
+        "invoices", "receipts", "tasks", "settings", "auth_config",
+        "sales_tax_templates", "tax_categories",
     ],
 )
 api_router.include_router(backup_module.router)
@@ -9388,6 +9390,27 @@ async def cron_payment_reminders(request: Request):
     except Exception:
         return {"status": "duplicate", "run_id": run_id}
     asyncio.create_task(_run_payment_reminders())
+    return {"status": "accepted", "run_id": run_id}
+
+
+@api_router.post("/cron/daily-backup", status_code=202)
+async def cron_daily_backup(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    expected = os.environ.get("WEBHOOK_CRON_SECRET") or ""
+    auth = request.headers.get("Authorization") or ""
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not expected or not token or not secrets.compare_digest(token, expected):
+        raise HTTPException(401, "Unauthorized")
+    try:
+        body = await request.json() if (await request.body()) else {}
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body")
+    run_id = request.headers.get("X-Webhook-Id") or (body or {}).get("run_id") or _new_id()
+    try:
+        await db.cron_runs.insert_one({"_id": f"daily-backup:{run_id}", "created_at": _now()})
+    except Exception:
+        return {"status": "duplicate", "run_id": run_id}
+    asyncio.create_task(backup_module.run_scheduled_email_backup())
     return {"status": "accepted", "run_id": run_id}
 
 

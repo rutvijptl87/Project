@@ -3,6 +3,7 @@ import { api, API } from '../lib/api';
 import { Download, Database, ExternalLink, CheckCircle2, Upload , X } from 'lucide-react';
 import BackupCard from '../components/BackupCard';
 import RestoreCard from '../components/RestoreCard';
+import BackupEmailCard from '../components/BackupEmailCard';
 import UserManagementCard from '../components/UserManagementCard';
 import UserActivityCard from '../components/UserActivityCard';
 import DocumentTypesCard from '../components/DocumentTypesCard';
@@ -77,6 +78,7 @@ const SettingsPage = () => {
 
       {/* Google Drive Auto-Backup */}
       <BackupCard />
+      <BackupEmailCard />
 
       {/* Restore from backup */}
       <RestoreCard />

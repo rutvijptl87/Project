@@ -7,13 +7,20 @@ Exports a FastAPI router to be mounted under /api/backup.
 import os
 import io
 import json
+import hmac
+import hashlib
+import time
+import zipfile
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from html import escape
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Form, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+from bson import ObjectId
 from pydantic import BaseModel
 
 from google_auth_oauthlib.flow import Flow
@@ -161,18 +168,192 @@ def _sanitize(doc):
     return doc
 
 
+_ID_KEYED = {"counters", "settings", "auth_config"}
+
+
 async def _build_backup_payload() -> dict:
     payload = {
         "app": "Creator Consultant",
-        "backup_version": 1,
+        "backup_version": 2,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "collections": {},
     }
     for col in _COLLECTIONS:
-        docs = await _db[col].find({}, {"_id": 0}).to_list(length=None)
-        payload["collections"][col] = _sanitize(docs)
+        if col in _ID_KEYED:
+            docs = await _db[col].find({}).to_list(length=None)
+            docs = [{**_sanitize(d), "_id": str(d.get("_id"))} for d in docs]
+        else:
+            docs = await _db[col].find({}, {"_id": 0}).to_list(length=None)
+            docs = _sanitize(docs)
+        payload["collections"][col] = docs
         payload.setdefault("counts", {})[col] = len(docs)
     return payload
+
+
+def _payload_from_upload(filename: str, raw: bytes) -> dict:
+    name = (filename or "").lower()
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            inner = [n for n in zf.namelist() if n.lower().endswith(".json")]
+            if not inner:
+                raise HTTPException(400, "Zip does not contain a .json backup")
+            raw = zf.read(inner[0])
+    elif not name.endswith(".json"):
+        raise HTTPException(400, "Please upload a .json or .zip backup file")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(400, f"Invalid JSON: {e}")
+    if not isinstance(payload, dict) or "collections" not in payload:
+        raise HTTPException(400, "Not a valid Creator Consultant backup (missing 'collections')")
+    return payload
+
+
+# ---------- Persistent (GridFS) copy + email delivery ----------
+
+BACKUP_BUCKET = "backups"
+EMAIL_SETTINGS_ID = "backup_email"
+
+
+def _bucket():
+    return AsyncIOMotorGridFSBucket(_db, bucket_name=BACKUP_BUCKET)
+
+
+def _zip_bytes(filename: str, data: bytes) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(filename, data)
+    return buf.getvalue()
+
+
+async def _store_gridfs(filename: str, data: bytes, counts: dict) -> str:
+    zname = filename[:-5] + ".zip" if filename.endswith(".json") else filename + ".zip"
+    zdata = _zip_bytes(filename, data)
+    fid = await _bucket().upload_from_stream(zname, zdata, metadata={"counts": counts, "json_size": len(data)})
+    retention = int(os.environ.get("BACKUP_RETENTION_COUNT", "30"))
+    files = await _db[f"{BACKUP_BUCKET}.files"].find({}, {"_id": 1}).sort("uploadDate", -1).to_list(length=None)
+    for old in files[retention:]:
+        try:
+            await _bucket().delete(old["_id"])
+        except Exception:
+            pass
+    return str(fid)
+
+
+def _sign(file_id: str, exp: int) -> str:
+    msg = f"{file_id}.{exp}".encode()
+    return hmac.new(os.environ["JWT_SECRET"].encode(), msg, hashlib.sha256).hexdigest()
+
+
+def _download_token(file_id: str, days: int = 7) -> str:
+    exp = int(time.time()) + days * 86400
+    return f"{exp}.{_sign(file_id, exp)}"
+
+
+def _verify_token(file_id: str, token: str) -> bool:
+    try:
+        exp_s, sig = token.split(".", 1)
+        exp = int(exp_s)
+    except Exception:
+        return False
+    if exp < time.time():
+        return False
+    return hmac.compare_digest(sig, _sign(file_id, exp))
+
+
+async def get_email_settings() -> dict:
+    doc = await _db.settings.find_one({"_id": EMAIL_SETTINGS_ID}) or {}
+    return {
+        "email": doc.get("email") or "",
+        "app_url": doc.get("app_url") or "",
+        "enabled": bool(doc.get("enabled", True)),
+        "last_sent_at": doc.get("last_sent_at"),
+        "last_error": doc.get("last_error"),
+    }
+
+
+def _fmt_bytes(n: int) -> str:
+    if n < 1024:
+        return f"{n} B"
+    if n < 1048576:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 1048576:.2f} MB"
+
+
+def _backup_email_html(status: dict, link: str, app_url: str, counts: dict) -> str:
+    from emailer import EMAIL_FROM_NAME
+    ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST")
+    labels = [("clients", "Clients"), ("architects", "Architects"), ("projects", "Projects"), ("audits", "Audits"),
+              ("invoices", "Invoices"), ("payments", "Project payments"), ("audit_payments", "Audit payments"),
+              ("receipts", "Receipts"), ("tasks", "Tasks"), ("documents", "Documents"), ("site_visits", "Site visits"),
+              ("users", "Users")]
+    rows = "".join(
+        f'<tr><td style="padding:4px 12px 4px 0;color:#555">{escape(lbl)}</td>'
+        f'<td style="padding:4px 0;text-align:right;font-weight:bold">{int(counts.get(k, 0))}</td></tr>'
+        for k, lbl in labels if k in counts
+    )
+    total = sum(int(v) for v in counts.values())
+    return (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+        '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;color:#1f2937;font-size:14px">'
+        f'<h2 style="margin:0 0 4px;color:#14532d">{escape(EMAIL_FROM_NAME)} — Daily Backup</h2>'
+        f'<p style="margin:0 0 16px;color:#6b7280">{escape(ist)} · {escape(status.get("trigger", "scheduled"))}</p>'
+        f'<p style="margin:0 0 12px">Your complete data backup is ready. It contains <strong>{total:,}</strong> records '
+        f'({escape(_fmt_bytes(status.get("size_bytes", 0)))} JSON, zipped). The file is a restorable backup — '
+        'use Settings → Restore in the software to load it back.</p>'
+        f'<p style="margin:0 0 20px"><a href="{escape(link)}" style="display:inline-block;background:#14532d;color:#ffffff;'
+        'text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold">Download backup (.zip)</a></p>'
+        '<p style="margin:0 0 6px;color:#6b7280;font-size:12px">This download link works for 7 days and does not need a login. '
+        'Keep this email private.</p>'
+        f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:16px 0;font-size:13px">{rows}</table>'
+        f'<p style="margin:16px 0 0;font-size:12px;color:#888">Sent by {escape(EMAIL_FROM_NAME)} · '
+        f'<a href="{escape(app_url)}" style="color:#14532d">Open the software</a>. '
+        'We never ask for your password by email.</p>'
+        '</td></tr></table>'
+    )
+
+
+async def send_backup_email(trigger: str = "manual") -> dict:
+    """Run a backup, persist a zipped copy, and email a 7-day download link to the configured address."""
+    from emailer import send_email
+    cfg = await get_email_settings()
+    if not cfg["email"]:
+        raise HTTPException(400, "No backup email address configured in Settings")
+    app_url = (cfg["app_url"] or os.environ.get("FRONTEND_URL") or "").rstrip("/")
+    if not app_url.startswith("https://"):
+        raise HTTPException(400, "App URL for the download link is not set — save the backup email settings from the software once")
+    status = await _perform_backup(trigger=trigger)
+    file_id = status.get("gridfs_id")
+    if not file_id:
+        raise HTTPException(500, "Backup file could not be stored")
+    link = f"{app_url}/api/backup/files/{file_id}/download?token={_download_token(file_id)}"
+    subject = f"Daily backup — {datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime('%d %b %Y')}"
+    html = _backup_email_html(status, link, app_url, status.get("counts") or {})
+    try:
+        email_id = await send_email(to=cfg["email"], subject=subject, html=html)
+        await _db.settings.update_one(
+            {"_id": EMAIL_SETTINGS_ID},
+            {"$set": {"last_sent_at": datetime.now(timezone.utc).isoformat(), "last_error": None}}, upsert=True)
+        await _db.backup_log.update_one({"filename": status["filename"]}, {"$set": {"emailed_to": cfg["email"], "email_id": email_id}})
+        return {"ok": True, "email_id": email_id, "to": cfg["email"], "filename": status["filename"], "size_bytes": status["size_bytes"]}
+    except HTTPException as e:
+        await _db.settings.update_one({"_id": EMAIL_SETTINGS_ID}, {"$set": {"last_error": str(e.detail)}}, upsert=True)
+        raise
+    except Exception as e:
+        await _db.settings.update_one({"_id": EMAIL_SETTINGS_ID}, {"$set": {"last_error": str(e)}}, upsert=True)
+        raise HTTPException(500, f"Backup email failed: {e}")
+
+
+async def run_scheduled_email_backup():
+    try:
+        cfg = await get_email_settings()
+        if not cfg["enabled"] or not cfg["email"]:
+            logger.info("Daily backup email skipped — disabled or no address")
+            return
+        res = await send_backup_email(trigger="scheduled")
+        logger.info(f"Daily backup emailed to {res['to']} ({res['filename']})")
+    except Exception as e:
+        logger.error(f"Daily backup email failed: {e}")
 
 
 LOCAL_BACKUP_DIR = Path(__file__).parent / "backups"
@@ -203,14 +384,21 @@ async def _perform_backup(trigger: str = "manual") -> dict:
         "ok": True,
         "filename": filename,
         "size_bytes": len(data),
+        "counts": payload.get("counts") or {},
         "trigger": trigger,
         "started_at": started.isoformat(),
         "finished_at": None,
         "drive_uploaded": False,
         "drive_file_id": None,
         "drive_web_link": None,
+        "gridfs_id": None,
         "error": None,
     }
+
+    try:
+        status["gridfs_id"] = await _store_gridfs(filename, data, status["counts"])
+    except Exception as e:
+        logger.error(f"GridFS backup copy failed: {e}")
 
     service = await _get_drive_service()
     if service is None:
@@ -437,21 +625,78 @@ async def backup_history(limit: int = 50):
 
 @router.get("/download-latest")
 async def download_latest():
-    """Stream the most recent local backup file to the browser."""
-    files = sorted(LOCAL_BACKUP_DIR.glob("creator-consultant-backup-*.json"), reverse=True)
-    if not files:
-        # On-demand: generate a fresh backup if none exist yet
+    """Stream the most recent backup (zipped, from persistent storage) to the browser."""
+    latest = await _db[f"{BACKUP_BUCKET}.files"].find_one({}, sort=[("uploadDate", -1)])
+    if not latest:
         await _perform_backup(trigger="download")
-        files = sorted(LOCAL_BACKUP_DIR.glob("creator-consultant-backup-*.json"), reverse=True)
-        if not files:
+        latest = await _db[f"{BACKUP_BUCKET}.files"].find_one({}, sort=[("uploadDate", -1)])
+        if not latest:
             raise HTTPException(status_code=404, detail="No backup available")
-    latest = files[0]
-    data = latest.read_bytes()
+    return await _stream_backup_file(latest)
+
+
+async def _stream_backup_file(file_doc: dict):
+    stream = await _bucket().open_download_stream(file_doc["_id"])
+    data = await stream.read()
     return Response(
         content=data,
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{latest.name}"'},
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{file_doc["filename"]}"'},
     )
+
+
+@router.get("/files/{file_id}/download")
+async def download_backup_file(file_id: str, token: str = Query(...)):
+    """Public (signed-link) download used by the backup email. Token expires after 7 days."""
+    if not _verify_token(file_id, token):
+        raise HTTPException(status_code=403, detail="This download link is invalid or has expired")
+    try:
+        oid = ObjectId(file_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    doc = await _db[f"{BACKUP_BUCKET}.files"].find_one({"_id": oid})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Backup not found (it may have been rotated out)")
+    return await _stream_backup_file(doc)
+
+
+def _admin_only():
+    from auth import get_current_user_safe
+    user = get_current_user_safe()
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin role required")
+
+
+class EmailSettingsIn(BaseModel):
+    email: str
+    app_url: Optional[str] = None
+    enabled: bool = True
+
+
+@router.get("/email-settings")
+async def email_settings_get():
+    _admin_only()
+    return await get_email_settings()
+
+
+@router.put("/email-settings")
+async def email_settings_put(body: EmailSettingsIn):
+    _admin_only()
+    email = body.email.strip().lower()
+    if email and ("@" not in email or "." not in email.split("@")[-1]):
+        raise HTTPException(400, "Enter a valid email address")
+    upd = {"email": email, "enabled": body.enabled}
+    app_url = (body.app_url or "").strip().rstrip("/")
+    if app_url.startswith("https://"):
+        upd["app_url"] = app_url
+    await _db.settings.update_one({"_id": EMAIL_SETTINGS_ID}, {"$set": upd}, upsert=True)
+    return await get_email_settings()
+
+
+@router.post("/email-now")
+async def email_backup_now():
+    _admin_only()
+    return await send_backup_email(trigger="manual")
 
 
 # ------------------------ RESTORE (merge, add-missing) ------------------------
@@ -465,10 +710,26 @@ RESTORE_KEYS = {
     "payments": "id",
     "audits": "id",
     "audit_payments": "id",
+    "audit_quote_revisions": "id",
     "offers": "id",
     "activity_log": "id",
     "quote_revisions": "id",
+    "invoices": "id",
+    "receipts": "id",
+    "tasks": "id",
+    "documents": "id",
+    "document_types": "id",
+    "site_visits": "id",
+    "site_visit_templates": "id",
+    "users": "id",
+    "notifications": "id",
+    "push_subscriptions": "id",
+    "app_settings": "id",
+    "company_details": "id",
+    "sales_tax_templates": "id",
+    "tax_categories": "id",
     "counters": "_id",
+    "settings": "_id",
 }
 
 
@@ -526,7 +787,7 @@ async def _merge_restore(payload: dict) -> dict:
                 continue
             try:
                 # Ensure no Mongo _id slips in from exported dump (it was excluded but be safe)
-                d2 = {k: v for k, v in d.items() if k != "_id" or col == "counters"}
+                d2 = {k: v for k, v in d.items() if k != "_id" or col in _ID_KEYED}
                 await _db[col].insert_one(d2)
                 added += 1
             except Exception as e:
@@ -538,16 +799,8 @@ async def _merge_restore(payload: dict) -> dict:
 
 @router.post("/restore/preview")
 async def restore_preview(file: UploadFile = File(...)):
-    """Parse an uploaded JSON backup and return what would be added on merge-restore."""
-    if not file.filename.lower().endswith(".json"):
-        raise HTTPException(400, "Please upload a .json backup file")
-    raw = await file.read()
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(400, f"Invalid JSON: {e}")
-    if not isinstance(payload, dict) or "collections" not in payload:
-        raise HTTPException(400, "Not a valid Creator Consultant backup (missing 'collections')")
+    """Parse an uploaded JSON/zip backup and return what would be added on merge-restore."""
+    payload = _payload_from_upload(file.filename, await file.read())
     return await _preview_payload(payload)
 
 
@@ -556,21 +809,13 @@ async def restore_backup(
     file: UploadFile = File(...),
     confirm: str = Form(...),
 ):
-    """Merge-restore from an uploaded JSON backup.
+    """Merge-restore from an uploaded JSON/zip backup.
 
     Requires `confirm == 'RESTORE'` (case-insensitive) to guard against accidental calls.
     """
     if (confirm or "").strip().upper() != "RESTORE":
         raise HTTPException(400, "Confirmation missing or incorrect. Type RESTORE to confirm.")
-    if not file.filename.lower().endswith(".json"):
-        raise HTTPException(400, "Please upload a .json backup file")
-    raw = await file.read()
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(400, f"Invalid JSON: {e}")
-    if not isinstance(payload, dict) or "collections" not in payload:
-        raise HTTPException(400, "Not a valid Creator Consultant backup (missing 'collections')")
+    payload = _payload_from_upload(file.filename, await file.read())
 
     # Safety snapshot — save a local copy of the current DB right before restore
     try:

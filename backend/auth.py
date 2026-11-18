@@ -128,11 +128,14 @@ class DefaultSignatureIn(BaseModel):
 _PUBLIC_PATHS = {
     "/api/backup/google/callback",
     "/api/cron/payment-reminders",
+    "/api/cron/daily-backup",
 }
+# Signed-token downloads (backup email links) — token verified by the endpoint itself.
+_PUBLIC_PREFIXES = ("/api/backup/files/",)
 
 
 async def get_current_user(request: Request) -> dict:
-    if request.url.path in _PUBLIC_PATHS:
+    if request.url.path in _PUBLIC_PATHS or request.url.path.startswith(_PUBLIC_PREFIXES):
         # Synthetic anonymous user — endpoint can ignore this
         u = {"id": "anonymous", "username": "anonymous", "role": "anonymous"}
         current_user_var.set(u)
