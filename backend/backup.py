@@ -650,6 +650,19 @@ async def backup_history(limit: int = 50):
     return out
 
 
+@router.get("/email-history")
+async def backup_email_history(limit: int = 7):
+    _admin_only()
+    logs = await _db.backup_log.find(
+        {"emailed_to": {"$exists": True, "$ne": None}},
+        {"_id": 0, "filename": 1, "size_bytes": 1, "emailed_to": 1, "trigger": 1, "created_at": 1, "gridfs_id": 1},
+    ).sort("created_at", -1).to_list(length=limit)
+    for row in logs:
+        if isinstance(row.get("created_at"), datetime):
+            row["created_at"] = row["created_at"].isoformat()
+    return logs
+
+
 @router.get("/download-latest")
 async def download_latest():
     """Stream the most recent backup (zipped, from persistent storage) to the browser."""

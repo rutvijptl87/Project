@@ -617,3 +617,4 @@ User asked for two follow-ups on the account role:
 - Settings → "Daily Backup by Email" card (BackupEmailCard): email, on/off, Save, Send backup now, Download backup (.zip), last emailed/error.
 - Verified: send-now returned email id (to delivered@resend.dev test address), signed link downloads zip w/o login, tampered token 403, cron 202 + unauth 401, zip restore preview OK. Recipient address left EMPTY for the user to fill in Settings.
 - Backup failure alert: scheduled backup-email failure inserts `backup_failed` notification for every admin; bell turns red/pulses while unread, row shown red with warning icon and links to /settings. Verified via forced failure + screenshot; test data cleaned.
+- Daily Backup card: "Last 7 backup emails" table (date, size, sent to, manual/scheduled) via GET /api/backup/email-history. Verified via screenshot.

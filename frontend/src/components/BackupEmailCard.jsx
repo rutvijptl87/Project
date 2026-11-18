@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { api, API } from '../lib/api';
 import { downloadFile } from '../lib/download';
-import { Mail, Send, Download, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { Mail, Send, Download, CheckCircle2, AlertCircle, Clock, History } from 'lucide-react';
+
+const fmtBytes = (n) => {
+  if (n == null) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1048576).toFixed(2)} MB`;
+};
 
 const fmt = (iso) => {
   if (!iso) return 'never';
@@ -17,10 +24,13 @@ const BackupEmailCard = () => {
   const [downloading, setDownloading] = useState(false);
   const [msg, setMsg] = useState(null);
 
+  const [history, setHistory] = useState([]);
+
   const load = async () => {
     try {
-      const r = await api.get('/backup/email-settings');
+      const [r, h] = await Promise.all([api.get('/backup/email-settings'), api.get('/backup/email-history', { params: { limit: 7 } })]);
       setCfg(r.data); setEmail(r.data.email || ''); setEnabled(r.data.enabled !== false);
+      setHistory(h.data || []);
     } catch { /* non-admin or not configured */ }
   };
   useEffect(() => { load(); }, []);
@@ -84,6 +94,35 @@ const BackupEmailCard = () => {
           {msg.type === 'success' ? <CheckCircle2 size={14}/> : <AlertCircle size={14}/>} {msg.text}
         </div>
       )}
+      <div className="mt-5" data-testid="backup-email-history">
+        <div className="text-[11px] font-semibold uppercase tracking-wide mb-2 flex items-center gap-1.5" style={{ color: 'var(--cc-text-muted)' }}><History size={12}/> Last 7 backup emails</div>
+        {history.length === 0 ? (
+          <div className="text-xs italic" style={{ color: 'var(--cc-text-muted)' }} data-testid="backup-email-history-empty">No backup emails sent yet.</div>
+        ) : (
+          <div className="rounded-md border overflow-x-auto" style={{ borderColor: 'var(--cc-border)' }}>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left" style={{ background: 'var(--cc-surface)', color: 'var(--cc-text-muted)' }}>
+                  <th className="px-3 py-1.5 font-semibold">Date</th>
+                  <th className="px-3 py-1.5 font-semibold">Size</th>
+                  <th className="px-3 py-1.5 font-semibold">Sent to</th>
+                  <th className="px-3 py-1.5 font-semibold">Type</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((h, i) => (
+                  <tr key={h.filename || i} className="border-t" style={{ borderColor: 'var(--cc-border)' }} data-testid={`backup-email-history-row-${i}`}>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{fmt(h.created_at)}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{fmtBytes(h.size_bytes)}</td>
+                    <td className="px-3 py-1.5 truncate max-w-[220px]">{h.emailed_to}</td>
+                    <td className="px-3 py-1.5 capitalize" style={{ color: 'var(--cc-text-muted)' }}>{h.trigger}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
