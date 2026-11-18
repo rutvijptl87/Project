@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, API } from '../lib/api';
-import { ArrowLeft, ImagePlus, Trash2, Plus, X, Save, FileText, Loader2, ClipboardList, Camera, MapPin, LocateFixed, Search, Phone, Mail, MessageCircle } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Trash2, Plus, X, Save, FileText, Loader2, ClipboardList, Camera, MapPin, LocateFixed, Search, Phone, Mail, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import SignaturePad from '../components/SignaturePad';
 import { useAuth } from '../lib/auth';
 
@@ -370,6 +370,15 @@ const SiteVisitFormPage = () => {
   };
 
   const removePhoto = (idx) => setForm((f) => ({ ...f, photos: f.photos.filter((_, i) => i !== idx) }));
+  const [dragIdx, setDragIdx] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const movePhoto = (from, to) => setForm((f) => {
+    if (to < 0 || to >= f.photos.length || from === to) return f;
+    const photos = [...f.photos];
+    const [item] = photos.splice(from, 1);
+    photos.splice(to, 0, item);
+    return { ...f, photos };
+  });
   const updatePhotoCaption = (idx, caption) => setForm((f) => ({ ...f, photos: f.photos.map((p, i) => (i === idx ? { ...p, caption } : p)) }));
 
   const canSubmit = useMemo(() => form.inspection_title.trim().length > 1, [form.inspection_title]);
@@ -630,7 +639,7 @@ const SiteVisitFormPage = () => {
           <button type="button" onClick={addObservation} className="btn btn-outline btn-sm" data-testid="btn-add-observation"><Plus size={13}/> Add</button>
         </div>
         {form.observations.length === 0 ? (
-          <p className="text-xs italic" style={{ color: 'var(--cc-text-muted)' }}>Free-text notes you want to record.</p>
+          <p className="text-xs italic" style={{ color: 'var(--cc-text-muted)' }}>Free-text notes you want to record. Tip: write "see Photo 2" to reference a photo — it prints highlighted in the report.</p>
         ) : (
           <div className="space-y-2">
             {form.observations.map((o, idx) => (
@@ -665,12 +674,29 @@ const SiteVisitFormPage = () => {
         {form.photos.length === 0 ? (
           <p className="text-xs italic" style={{ color: 'var(--cc-text-muted)' }}>Photos taken on site will show here. You can capture from camera or pick from gallery.</p>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="photo-grid">
             {form.photos.map((p, idx) => {
               const src = p.url ? `${process.env.REACT_APP_BACKEND_URL}${p.url}` : p.data_url;
+              const isDragOver = dragOver === idx && dragIdx !== null && dragIdx !== idx;
               return (
-                <div key={p.url || `ph-${idx}`} className="rounded-md overflow-hidden relative group" style={{ border: '1px solid var(--cc-border)' }} data-testid={`photo-card-${idx}`}>
-                  <img src={src} alt={`photo-${idx + 1}`} className="block w-full h-32 object-cover" />
+                <div
+                  key={p.url || `ph-${idx}`}
+                  className="rounded-md overflow-hidden relative group"
+                  style={{ border: isDragOver ? '2px dashed var(--cc-dark-green)' : '1px solid var(--cc-border)', opacity: dragIdx === idx ? 0.5 : 1, transition: 'opacity 120ms, border-color 120ms' }}
+                  draggable
+                  onDragStart={(e) => { setDragIdx(idx); e.dataTransfer.effectAllowed = 'move'; }}
+                  onDragOver={(e) => { e.preventDefault(); if (dragOver !== idx) setDragOver(idx); }}
+                  onDragLeave={() => setDragOver(null)}
+                  onDrop={(e) => { e.preventDefault(); if (dragIdx !== null) movePhoto(dragIdx, idx); setDragIdx(null); setDragOver(null); }}
+                  onDragEnd={() => { setDragIdx(null); setDragOver(null); }}
+                  data-testid={`photo-card-${idx}`}
+                >
+                  <img src={src} alt={`photo-${idx + 1}`} className="block w-full h-32 object-cover cursor-grab active:cursor-grabbing" draggable={false} />
+                  <span className="absolute bottom-9 left-1 rounded px-1.5 py-0.5 text-[10px] font-bold shadow" style={{ background: 'rgba(10,46,31,0.85)', color: 'white' }} data-testid={`photo-number-${idx}`}>Photo {idx + 1}</span>
+                  <div className="absolute bottom-9 right-1 flex gap-0.5">
+                    <button type="button" onClick={() => movePhoto(idx, idx - 1)} disabled={idx === 0} className="rounded p-1 shadow disabled:opacity-30" style={{ background: 'rgba(255,255,255,0.92)', color: 'var(--cc-dark-green)' }} title="Move earlier" data-testid={`photo-move-left-${idx}`}><ChevronLeft size={12}/></button>
+                    <button type="button" onClick={() => movePhoto(idx, idx + 1)} disabled={idx === form.photos.length - 1} className="rounded p-1 shadow disabled:opacity-30" style={{ background: 'rgba(255,255,255,0.92)', color: 'var(--cc-dark-green)' }} title="Move later" data-testid={`photo-move-right-${idx}`}><ChevronRight size={12}/></button>
+                  </div>
                   <button type="button" onClick={() => removePhoto(idx)} className="absolute top-1 right-1 rounded-full p-1 shadow" style={{ background: 'rgba(220,38,38,0.92)', color: 'white' }} data-testid={`photo-remove-${idx}`}>
                     <X size={12}/>
                   </button>

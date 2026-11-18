@@ -7979,7 +7979,12 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
         c.drawString(margin, y, "Observations:"); c.setFillColor(colors.black)
         y -= 6 * mm
         for i, obs in enumerate(v.get("observations") or [], 1):
-            para = Paragraph(f"{i}. {obs}", body)
+            import re as _re
+            from xml.sax.saxutils import escape as _xml_escape
+            safe = _xml_escape(str(obs or ""))
+            safe = _re.sub(r"(?i)\b(photos?\s*(?:no\.?\s*)?#?\s*\d+(?:\s*(?:,|&amp;|and|to|-)\s*\d+)*)",
+                           lambda m: f'<font color="#0E9F6E"><b>{m.group(1)}</b></font>', safe)
+            para = Paragraph(f"{i}. {safe}", body)
             w, h = para.wrap(width - margin * 2 - 6 * mm, 100 * mm)
             para.drawOn(c, margin + 4 * mm, y - h + 9)
             y -= h + 2 * mm
