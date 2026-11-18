@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Bell, Check, BellOff, BellRing, Send } from 'lucide-react';
+import { Bell, Check, BellOff, BellRing, Send, AlertTriangle } from 'lucide-react';
 import { usePushSubscription } from '../lib/usePushSubscription';
 import { formatActivityDay } from '../lib/format';
 
@@ -61,16 +61,20 @@ const NotificationBell = () => {
     setUnread(0);
   };
 
+  const hasAlert = items.some((n) => n.type === 'backup_failed' && !n.is_read);
+
   return (
     <div className="relative" ref={wrapRef} data-testid="notification-bell-wrap">
       <button
         onClick={() => setOpen((o) => !o)}
         className="btn btn-outline btn-sm relative"
-        title="Notifications"
+        title={hasAlert ? 'Attention: backup email failed' : 'Notifications'}
+        style={hasAlert ? { borderColor: '#DC2626', color: '#DC2626', background: '#FEF2F2' } : undefined}
         data-testid="notification-bell-btn"
+        data-alert={hasAlert ? 'true' : 'false'}
         aria-label={`Notifications (${unread} unread)`}
       >
-        <Bell size={14}/>
+        <Bell size={14} className={hasAlert ? 'animate-pulse' : ''}/>
         {unread > 0 && (
           <span
             className="absolute -top-1 -right-1 rounded-full text-[10px] font-bold flex items-center justify-center"
@@ -163,26 +167,31 @@ const NotificationBell = () => {
                 You're all caught up.
               </div>
             ) : (
-              items.map((n) => (
+              items.map((n) => {
+                const isAlert = n.type === 'backup_failed';
+                return (
                 <Link
                   key={n.id}
-                  to={n.type === 'payment_reminder' ? '/accounting-tasks' : n.type === 'task' ? '/tasks' : (n.related_visit_id ? `/site-visits/${n.related_visit_id}` : '/site-visits')}
+                  to={isAlert ? '/settings' : n.type === 'payment_reminder' ? '/accounting-tasks' : n.type === 'task' ? '/tasks' : (n.related_visit_id ? `/site-visits/${n.related_visit_id}` : '/site-visits')}
                   onClick={() => { markRead(n); setOpen(false); }}
-                  className="block px-3 py-2.5 border-b text-sm hover:bg-emerald-50/40"
-                  style={{ borderColor: 'var(--cc-border)', background: n.is_read ? 'white' : 'rgba(16,185,129,0.06)' }}
+                  className={`block px-3 py-2.5 border-b text-sm ${isAlert ? 'hover:bg-red-50' : 'hover:bg-emerald-50/40'}`}
+                  style={{ borderColor: 'var(--cc-border)', background: isAlert && !n.is_read ? '#FEF2F2' : n.is_read ? 'white' : 'rgba(16,185,129,0.06)' }}
                   data-testid={`notification-item-${n.id}`}
                 >
                   <div className="flex items-start gap-2">
-                    {!n.is_read && (
+                    {isAlert ? (
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" style={{ color: '#DC2626' }} />
+                    ) : !n.is_read && (
                       <span className="mt-1.5 inline-block rounded-full" style={{ width: '7px', height: '7px', background: '#10B981' }} />
                     )}
                     <div className="flex-1 min-w-0">
-                      <div className={`text-sm leading-tight ${n.is_read ? '' : 'font-semibold'}`}>{n.message}</div>
+                      <div className={`text-sm leading-tight ${n.is_read ? '' : 'font-semibold'}`} style={isAlert ? { color: '#991B1B' } : undefined}>{n.message}</div>
                       <div className="text-[11px] mt-0.5" style={{ color: 'var(--cc-text-muted)' }}>{relTime(n.created_at)}</div>
                     </div>
                   </div>
                 </Link>
-              ))
+                );
+              })
             )}
           </div>
         </div>

@@ -344,6 +344,29 @@ async def send_backup_email(trigger: str = "manual") -> dict:
         raise HTTPException(500, f"Backup email failed: {e}")
 
 
+async def _notify_admins_backup_failed(reason: str):
+    """Red-alert in-app notification for every admin when the scheduled backup email fails."""
+    try:
+        admins = await _db.users.find({"role": "admin"}, {"_id": 0, "id": 1}).to_list(length=None)
+        now = datetime.now(timezone.utc).isoformat()
+        msg = f"Daily backup email could not be sent — {reason[:140]}. Open Settings → Daily Backup by Email to check."
+        for a in admins:
+            await _db.notifications.insert_one({
+                "id": str(ObjectId()),
+                "type": "backup_failed",
+                "message": msg,
+                "target_role": None,
+                "target_user_id": a["id"],
+                "related_task_id": "",
+                "created_by_user_id": "system",
+                "created_by_username": "system",
+                "read_by": [],
+                "created_at": now,
+            })
+    except Exception as e:
+        logger.error(f"backup failure notification error: {e}")
+
+
 async def run_scheduled_email_backup():
     try:
         cfg = await get_email_settings()
@@ -352,8 +375,12 @@ async def run_scheduled_email_backup():
             return
         res = await send_backup_email(trigger="scheduled")
         logger.info(f"Daily backup emailed to {res['to']} ({res['filename']})")
+    except HTTPException as e:
+        logger.error(f"Daily backup email failed: {e.detail}")
+        await _notify_admins_backup_failed(str(e.detail))
     except Exception as e:
         logger.error(f"Daily backup email failed: {e}")
+        await _notify_admins_backup_failed(str(e))
 
 
 LOCAL_BACKUP_DIR = Path(__file__).parent / "backups"
