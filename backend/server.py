@@ -8010,12 +8010,7 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
 
     photos = v.get("photos") or []
     if photos:
-        c.showPage(); header(); y = height - LH_TOP_RESERVE - 10 * mm
-        c.setFont("Roboto-Bold", 12); c.setFillColor(colors.HexColor("#0A2E1F"))
-        c.drawString(margin, y, "Site Visit Images & Remarks:"); c.setFillColor(colors.black)
-        y -= 8 * mm
-        img_w = (width - margin * 2 - 6 * mm) / 2; img_h = 55 * mm
-        col = 0
+        readers = []
         for p in photos:
             img_reader = _photo_to_image_reader(p)
             if not img_reader and p.get("_raw_bytes"):
@@ -8023,23 +8018,37 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
                     img_reader = ImageReader(io.BytesIO(p["_raw_bytes"]))
                 except Exception:
                     img_reader = None
-            if not img_reader:
-                continue
-            x = margin + col * (img_w + 6 * mm)
-            try:
-                c.drawImage(img_reader, x, y - img_h, width=img_w, height=img_h, preserveAspectRatio=True, mask='auto')
-            except Exception:
-                pass
-            cap = p.get("caption") or ""
-            if cap:
-                c.setFont("Roboto", 8)
-                c.drawString(x, y - img_h - 4 * mm, cap[:80])
-            col += 1
-            if col >= 2:
-                col = 0
-                y -= img_h + 12 * mm
-                if y < page_bottom_limit + img_h + 8 * mm:
-                    c.showPage(); header(); y = height - LH_TOP_RESERVE - 10 * mm
+            if img_reader:
+                readers.append((img_reader, (p.get("caption") or "").strip()))
+        gap = 5 * mm
+        cap_h = 5 * mm
+        cell_w = (width - margin * 2 - gap) / 2
+        for start in range(0, len(readers), 4):
+            page_items = readers[start:start + 4]
+            c.showPage(); header(); y = height - LH_TOP_RESERVE - 10 * mm
+            c.setFont("Roboto-Bold", 12); c.setFillColor(colors.HexColor("#0A2E1F"))
+            c.drawString(margin, y, "Site Visit Images & Remarks:"); c.setFillColor(colors.black)
+            y -= 6 * mm
+            top = y
+            bottom = page_bottom_limit + 4 * mm
+            rows = 2 if len(page_items) > 2 else 1
+            cell_h = (top - bottom - gap * (rows - 1)) / rows
+            img_h = cell_h - cap_h
+            for i, (img_reader, cap) in enumerate(page_items):
+                col, row = i % 2, i // 2
+                if len(page_items) == 1:
+                    x = margin; w_cell = width - margin * 2
+                else:
+                    x = margin + col * (cell_w + gap); w_cell = cell_w
+                cell_top = top - row * (cell_h + gap)
+                try:
+                    c.drawImage(img_reader, x, cell_top - img_h, width=w_cell, height=img_h,
+                                preserveAspectRatio=True, anchor='c', mask='auto')
+                except Exception:
+                    pass
+                if cap:
+                    c.setFont("Roboto", 8.5)
+                    c.drawCentredString(x + w_cell / 2, cell_top - img_h - 3.5 * mm, cap[:90])
 
     c.showPage(); c.save()
     pdf_bytes = buf.getvalue(); buf.close()
