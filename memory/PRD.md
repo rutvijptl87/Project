@@ -623,3 +623,8 @@ User asked for two follow-ups on the account role:
 - Site Visit form: photos reorderable by drag-and-drop (desktop) or ‹ › buttons (mobile); "Photo N" badge on each card. PDF observations: "Photo 2", "photo 1 & 3", "Photos 2-4" auto-highlighted bold green; observation text now XML-escaped. Verified via PDF render + screenshots.
 - Site Visit form: per-photo "List ▾" picker fills caption from checklist item names; per-observation "Photo ▾" picker appends "(see Photo N)" (or "See Photo N: " when empty). Verified via screenshots (desktop + mobile).
 - Caption memory: GET /api/site-visits/caption-suggestions (distinct past captions, most used first, case-insensitive). Photo caption "List ▾" picker now has "Checklist items" + "Used before" groups. Verified via curl + browser.
+
+## 2026-06 — Invoice discount + bulk task delete
+- Tax & Proforma invoices: one overall discount (₹ or %) before GST. Fields discount_type/discount_value on InvoiceIn; backend `_invoice_base()` used by all 6 computation sites (status/payable, create, update, payment sync, PDF, GST summary). PDF shows a "Discount (10%)" negative row in the items table so TOTAL row reconciles. Frontend Calculations Summary: Gross → Discount box (₹/% toggle + input) → Taxable Base; list payable also discount-aware; convert proforma→tax carries discount.
+- Bulk delete tasks (admin only): POST /api/tasks/bulk-delete {ids} (max 500). Engineering + Accounting task tables: checkbox column + select-all header (admin only), sticky green bar "N selected · Clear · Delete selected" with Swal confirm. Shared component components/TaskBulkSelect.jsx.
+- Verified: curl (discount amounts, PDF text, engineer 403, admin deletes 2) + browser screenshots.

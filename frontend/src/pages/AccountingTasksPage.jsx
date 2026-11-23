@@ -11,6 +11,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, Eye, X, FileText, Layers } from 'lucide-react';
 import BulkTaskModal from '../components/BulkTaskModal';
 import Swal from 'sweetalert2';
+import { useTaskSelection, SelectAllHeader, SelectCell, BulkDeleteBar } from '../components/TaskBulkSelect';
 import { toast } from 'react-toastify';
 
 
@@ -285,6 +286,7 @@ const AccountingTasksPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const sel = useTaskSelection();
   const isRestricted = user?.role === 'account' || user?.role === 'engineer' || user?.role === 'draftsman';
 
   const [tasks, setTasks]       = useState([]);
@@ -708,11 +710,17 @@ const AccountingTasksPage = () => {
           <div className="text-xs mt-1">{hasActiveFilters ? 'Try adjusting your filters or click "Clear All".' : 'Click "New Task" to create the first one.'}</div>
         </div>
       ) : (
+        <>
+        {isAdmin && (
+          <BulkDeleteBar selected={sel.selected} clear={sel.clear} testId="acc-bulk-delete"
+            onDeleted={(ids) => { setTasks((prev) => prev.filter((t) => !ids.includes(t.id))); setTotal((t) => Math.max(0, t - ids.length)); load(); }} />
+        )}
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="cc-table" data-testid="accounting-tasks-table">
               <thead>
                 <tr>
+                  {isAdmin && <SelectAllHeader ids={tasks.map((t) => t.id)} selected={sel.selected} toggleAll={sel.toggleAll} testId="acc-select-all" />}
                   <th style={{ width: 48 }} className="hidden sm:table-cell text-center">Sr No</th>
                   
                   {/* Project / Audit */}
@@ -814,6 +822,7 @@ const AccountingTasksPage = () => {
                   const canEdit = true;
                   return (
                     <tr key={task.id} style={{ opacity: task.status === 'done' || task.status === 'cancelled' ? 0.55 : 1, transition: 'opacity 0.2s' }} data-testid={`acc-task-row-${task.id}`}>
+                      {isAdmin && <SelectCell id={task.id} selected={sel.selected} toggle={sel.toggle} testId={`acc-task-select-${task.id}`} />}
                       <td className="font-mono-data text-xs text-center hidden sm:table-cell" style={{ color: 'var(--cc-text-muted)' }}>{(page - 1) * limit + idx + 1}</td>
                       <td className="hidden md:table-cell">
                         {task.project_id ? (
@@ -928,6 +937,7 @@ const AccountingTasksPage = () => {
             <Pagination page={page} setPage={setPage} limit={limit} total={total} />
           </div>
         </div>
+        </>
       )}
 
       {/* View Task Modal */}

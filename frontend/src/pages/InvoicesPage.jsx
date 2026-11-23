@@ -178,6 +178,8 @@ const InvoicesPage = () => {
     }],
     gst_percent: 18,
     gst_type: 'auto',
+    discount_type: 'amount',
+    discount_value: '',
     tds_percent: 10,
     tds_section: '194J',
     received_amount: 0,
@@ -287,6 +289,8 @@ const InvoicesPage = () => {
       }],
       gst_percent: inv.gst_percent ?? 18,
       gst_type: inv.gst_type || 'auto',
+      discount_type: inv.discount_type || 'amount',
+      discount_value: inv.discount_value ? inv.discount_value : '',
       tds_percent: inv.tds_percent ?? 10,
       tds_section: inv.tds_section || '194J',
       received_amount: inv.received_amount ?? 0,
@@ -319,6 +323,8 @@ const InvoicesPage = () => {
         }],
         gst_percent: convertModal.gst_percent || 18,
         gst_type: convertModal.gst_type || 'auto',
+        discount_type: convertModal.discount_type || 'amount',
+        discount_value: convertModal.discount_value || 0,
         tds_percent: tdsApplicable ? tdsPercent : 0,
         tds_section: tdsApplicable ? tdsSection : '',
         received_amount: convertModal.received_amount || 0,
@@ -440,6 +446,8 @@ const InvoicesPage = () => {
           rate: it.rate === '' ? 0 : parseFloat(it.rate) || 0,
         })),
         tds_percent: draft.tds_percent === '' ? 0 : parseInt(draft.tds_percent, 10) || 0,
+        discount_type: draft.discount_type || 'amount',
+        discount_value: parseFloat(draft.discount_value) || 0,
         type: formType,
         invoice_date: editingId ? (draft.invoice_date || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0]
       };
@@ -487,11 +495,17 @@ const InvoicesPage = () => {
   };
 
   // Safe numerical parses
-  const baseValue = draft.items ? draft.items.reduce((acc, it) => {
+  const grossValue = draft.items ? draft.items.reduce((acc, it) => {
     const q = it.qty === '' ? 1 : parseFloat(it.qty) || 0;
     const r = it.rate === '' ? 0 : parseFloat(it.rate) || 0;
     return acc + (q * r);
   }, 0) : 0;
+  const discountRaw = parseFloat(draft.discount_value) || 0;
+  const discountAmount = discountRaw <= 0 ? 0
+    : (draft.discount_type || 'amount') === 'percent'
+      ? grossValue * Math.min(discountRaw, 100) / 100
+      : Math.min(discountRaw, grossValue);
+  const baseValue = Math.max(0, grossValue - discountAmount);
   const gstAmount = baseValue * (draft.gst_percent / 100);
   const totalWithGst = baseValue + gstAmount;
   const detectedGstType = detectGstType(draft);
@@ -833,9 +847,12 @@ const InvoicesPage = () => {
                     </tr>
                   ) : (
                     filteredInvoices.map((inv) => {
-                      const base = inv.items && inv.items.length > 0
+                      const gross = inv.items && inv.items.length > 0
                         ? inv.items.reduce((s, it) => s + (it.qty * it.rate), 0)
                         : (inv.qty * inv.rate);
+                      const dv = parseFloat(inv.discount_value) || 0;
+                      const disc = dv <= 0 ? 0 : (inv.discount_type === 'percent' ? gross * Math.min(dv, 100) / 100 : Math.min(dv, gross));
+                      const base = Math.max(0, gross - disc);
                       const tax = base * (inv.gst_percent / 100);
                       const tdsDeduction = base * (inv.tds_percent / 100);
                       const payable = (base + tax) - tdsDeduction;
@@ -1444,8 +1461,44 @@ const InvoicesPage = () => {
 
                 <div className="space-y-2 text-sm font-mono-data">
                   <div className="flex justify-between">
+                    <span className="text-gray-500">Gross Amount:</span>
+                    <span className="font-semibold" data-testid="invoice-gross-value">{formatINR(grossValue)}</span>
+                  </div>
+
+                  <div className="rounded-md p-2 space-y-1.5" style={{ background: 'white', border: '1px solid var(--cc-border)' }} data-testid="invoice-discount-box">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-500 text-xs font-semibold uppercase tracking-wide">Discount</span>
+                      <div className="flex rounded overflow-hidden border" style={{ borderColor: 'var(--cc-border)' }}>
+                        {['amount', 'percent'].map((t) => (
+                          <button key={t} type="button" onClick={() => setDraft((d) => ({ ...d, discount_type: t }))}
+                            className="px-2 py-0.5 text-xs font-semibold"
+                            style={{ background: (draft.discount_type || 'amount') === t ? 'var(--cc-dark-green)' : 'white', color: (draft.discount_type || 'amount') === t ? 'white' : 'var(--cc-text-muted)' }}
+                            data-testid={`invoice-discount-type-${t}`}>
+                            {t === 'amount' ? '₹' : '%'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="number" min="0" step="0.01"
+                      max={(draft.discount_type || 'amount') === 'percent' ? 100 : undefined}
+                      className="input text-sm py-1"
+                      value={draft.discount_value ?? ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, discount_value: e.target.value === '' ? '' : e.target.value }))}
+                      placeholder={(draft.discount_type || 'amount') === 'percent' ? 'e.g. 10' : 'e.g. 5000'}
+                      data-testid="invoice-discount-input"
+                    />
+                    {discountAmount > 0 && (
+                      <div className="flex justify-between text-red-600 text-xs" data-testid="invoice-discount-line">
+                        <span>Less: Discount{(draft.discount_type || 'amount') === 'percent' ? ` (${parseFloat(draft.discount_value) || 0}%)` : ''}</span>
+                        <span>-{formatINR(discountAmount)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-between">
                     <span className="text-gray-500">Taxable Base:</span>
-                    <span className="font-bold">{formatINR(baseValue)}</span>
+                    <span className="font-bold" data-testid="invoice-taxable-base">{formatINR(baseValue)}</span>
                   </div>
 
                   {isIgst ? (

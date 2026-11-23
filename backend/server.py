@@ -1000,6 +1000,8 @@ class InvoiceIn(BaseModel):
     
     gst_percent: float = 18.0
     gst_type: Optional[str] = "auto"  # auto | cgst_sgst | igst
+    discount_type: Optional[str] = "amount"  # amount | percent
+    discount_value: Optional[float] = 0.0
     tds_percent: float = 10.0
     tds_section: str = "194J"
     received_amount: float = 0.0
@@ -8768,6 +8770,22 @@ async def delete_task(task_id: str, user: dict = Depends(get_current_user_safe))
     return {"ok": True}
 
 
+class TaskBulkDelete(BaseModel):
+    ids: List[str]
+
+
+@api_router.post("/tasks/bulk-delete")
+async def bulk_delete_tasks(data: TaskBulkDelete):
+    _require_admin()
+    ids = [i for i in dict.fromkeys(data.ids or []) if i]
+    if not ids:
+        raise HTTPException(400, "No tasks selected")
+    if len(ids) > 500:
+        raise HTTPException(400, "Too many tasks selected at once (max 500)")
+    result = await db.tasks.delete_many({"id": {"$in": ids}})
+    return {"ok": True, "deleted": result.deleted_count}
+
+
 class TaskStatusUpdate(BaseModel):
     status: str
     hold_reason: Optional[str] = None
@@ -9472,13 +9490,27 @@ async def cron_daily_backup(request: Request):
     return {"status": "accepted", "run_id": run_id}
 
 
-def _compute_invoice_amounts(inv: dict) -> dict:
-    """Compute base, payable, received, balance and derived payment_status for an invoice."""
+def _invoice_base(inv: dict) -> tuple:
+    """Return (gross, discount_amount, taxable) for an invoice dict; discount applies before GST."""
     items = inv.get("items") or []
     if items:
-        base = sum(float(it.get("qty", 1.0) or 0) * float(it.get("rate", 0.0) or 0) for it in items)
+        gross = sum(float(it.get("qty", 1.0) or 0) * float(it.get("rate", 0.0) or 0) for it in items)
     else:
-        base = float(inv.get("qty", 1.0) or 0) * float(inv.get("rate", 0.0) or 0)
+        gross = float(inv.get("qty", 1.0) or 0) * float(inv.get("rate", 0.0) or 0)
+    dval = float(inv.get("discount_value") or 0)
+    if dval <= 0:
+        return gross, 0.0, gross
+    if (inv.get("discount_type") or "amount") == "percent":
+        disc = gross * min(dval, 100.0) / 100.0
+    else:
+        disc = min(dval, gross)
+    disc = round(disc, 2)
+    return gross, disc, round(gross - disc, 2)
+
+
+def _compute_invoice_amounts(inv: dict) -> dict:
+    """Compute base, payable, received, balance and derived payment_status for an invoice."""
+    _, _, base = _invoice_base(inv)
     gst_percent = float(inv.get("gst_percent", 18) or 0)
     tds_percent = float(inv.get("tds_percent", 0) or 0)
     gst_amount = base * (gst_percent / 100)
@@ -10078,7 +10110,7 @@ async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_modu
                     "qty": float(invoice_data.get("qty", 1.0)),
                     "rate": float(invoice_data.get("rate", 0.0))
                 }]
-            base_value = sum(float(it.get("qty", 1.0)) * float(it.get("rate", 0.0)) for it in items)
+            base_value = _invoice_base({**invoice_data, "items": items})[2]
             gst_percent = float(invoice_data.get("gst_percent", 18))
             gst_amount = base_value * (gst_percent / 100)
             total_amount_with_gst = base_value + gst_amount
@@ -10173,7 +10205,7 @@ async def export_invoices_excel(
 
     for inv in invoices:
         items = inv.get("items", [])
-        base_value = sum(float(it.get("qty", 1.0)) * float(it.get("rate", 0.0)) for it in items)
+        base_value = _invoice_base({**inv, "items": items})[2]
         gst_percent = float(inv.get("gst_percent", 18))
         gst_amount = base_value * (gst_percent / 100)
         total_amount_with_gst = base_value + gst_amount
@@ -10294,7 +10326,7 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
             "qty": float(invoice_data.get("qty", 1.0)),
             "rate": float(invoice_data.get("rate", 0.0))
         }]
-    base_value = sum(float(it.get("qty", 1.0)) * float(it.get("rate", 0.0)) for it in items)
+    base_value = _invoice_base({**invoice_data, "items": items})[2]
     gst_percent = float(invoice_data.get("gst_percent", 18))
     gst_amount = base_value * (gst_percent / 100)
     total_amount_with_gst = base_value + gst_amount
@@ -10732,7 +10764,7 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
             "rate": float(invoice.get("rate", 0.0))
         }]
 
-    base_taxable     = sum(float(it.get("qty", 1.0)) * float(it.get("rate", 0.0)) for it in items)
+    gross_value, discount_amount, base_taxable = _invoice_base({**invoice, "items": items})
     gst_percent      = float(invoice.get("gst_percent", 18.0))
     tax_amount       = base_taxable * (gst_percent / 100.0)
     cgst_amount      = tax_amount / 2.0
@@ -10817,18 +10849,25 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
         cv.setFont(font, sz)
         cv.drawCentredString(x, y, text)
         cv.setFont(font, base_size)
-    for idx, item in enumerate(items):
+    display_items = list(items)
+    if discount_amount > 0:
+        disc_label = (f"Discount ({float(invoice.get('discount_value') or 0):g}%)"
+                      if (invoice.get("discount_type") or "amount") == "percent" else "Discount")
+        display_items.append({"service_description": disc_label, "qty": 1.0, "rate": -discount_amount, "_discount": True})
+    for idx, item in enumerate(display_items):
         item_qty = float(item.get("qty", 1.0))
         item_rate = float(item.get("rate", 0.0))
         item_tax = (item_qty * item_rate) * (gst_percent / 100.0)
         item_total = (item_qty * item_rate) + item_tax
+        is_disc_row = bool(item.get("_discount"))
 
         c.setFillColor(colors.black)
         c.setFont("Roboto", 9)
         text_y = current_y + 6
         
         # S.NO.
-        _draw_scaled_center(c, mid_sno, text_y, str(idx + 1), max_w=sno_w - 2 * mm)
+        if not is_disc_row:
+            _draw_scaled_center(c, mid_sno, text_y, str(idx + 1), max_w=sno_w - 2 * mm)
 
         # Services
         p = Paragraph(item.get("service_description", ""), desc_style)
@@ -10836,19 +10875,20 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
         p.drawOn(c, margin + sno_w + 2 * mm, current_y + 13 - p.height)
 
         # Quantity
-        _draw_scaled_center(c, mid_qty, text_y, f"{int(item_qty)} PCS", max_w=qty_w - 2 * mm)
+        if not is_disc_row:
+            _draw_scaled_center(c, mid_qty, text_y, f"{int(item_qty)} PCS", max_w=qty_w - 2 * mm)
         
         # Rate
-        _draw_scaled_right(c, col_x[3] - 2 * mm, text_y, _format_inr(item_rate), max_w=rate_w - 2 * mm)
+        _draw_scaled_right(c, col_x[3] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_rate)), max_w=rate_w - 2 * mm)
         
         # Tax
-        _draw_scaled_right(c, col_x[4] - 2 * mm, text_y, _format_inr(item_tax), max_w=tax_w - 2 * mm)
+        _draw_scaled_right(c, col_x[4] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_tax)), max_w=tax_w - 2 * mm)
         c.setFillColor(BRAND_MUTED)
         _draw_scaled_right(c, col_x[4] - 2 * mm, text_y - 12, f"({int(gst_percent)}%)", max_w=tax_w - 2 * mm, base_size=9)
         c.setFillColor(colors.black)
         
         # Amount
-        _draw_scaled_right(c, width - margin - 2 * mm, text_y, _format_inr(item_total), max_w=amt_w_avail - 2 * mm)
+        _draw_scaled_right(c, width - margin - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_total)), max_w=amt_w_avail - 2 * mm)
 
         row_h = max(p.height, 12)
         current_y -= max(row_h + 15, 30)
@@ -11628,7 +11668,7 @@ async def _build_gst_summary(fy: str) -> dict:
     rows = []
     for inv in invoices:
         items = inv.get("items") or [{"qty": inv.get("qty", 1), "rate": inv.get("rate", 0)}]
-        taxable = sum(float(it.get("qty", 1) or 0) * float(it.get("rate", 0) or 0) for it in items)
+        taxable = _invoice_base({**inv, "items": items})[2]
         gst_pct = float(inv.get("gst_percent", 18) or 0)
         tax = round(taxable * gst_pct / 100.0, 2)
         gtype = _resolve_gst_type(inv)
