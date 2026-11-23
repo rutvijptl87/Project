@@ -8841,6 +8841,46 @@ async def bulk_assign_tasks(data: TaskBulkAssign):
     return {"ok": True, "updated": result.modified_count}
 
 
+class TaskBulkDueDate(BaseModel):
+    ids: List[str]
+    mode: str = "set"  # set | shift
+    date: Optional[str] = None  # YYYY-MM-DD for set
+    days: Optional[int] = None  # +/- days for shift
+
+
+@api_router.post("/tasks/bulk-due-date")
+async def bulk_update_due_date(data: TaskBulkDueDate):
+    _require_admin()
+    ids = [i for i in dict.fromkeys(data.ids or []) if i]
+    if not ids:
+        raise HTTPException(400, "No tasks selected")
+    if data.mode == "set":
+        try:
+            new_date = datetime.strptime((data.date or "")[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "Pick a valid date")
+        result = await db.tasks.update_many({"id": {"$in": ids}}, {"$set": {"due_date": new_date}})
+        return {"ok": True, "updated": result.modified_count, "skipped": 0}
+    if data.mode == "shift":
+        if not data.days:
+            raise HTTPException(400, "Enter the number of days to shift (e.g. 7 or -3)")
+        if abs(data.days) > 3650:
+            raise HTTPException(400, "Shift is too large")
+        tasks = await db.tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "due_date": 1}).to_list(length=None)
+        updated = skipped = 0
+        for t in tasks:
+            raw = (t.get("due_date") or "")[:10]
+            try:
+                d = datetime.strptime(raw, "%Y-%m-%d")
+            except ValueError:
+                skipped += 1
+                continue
+            await db.tasks.update_one({"id": t["id"]}, {"$set": {"due_date": (d + timedelta(days=data.days)).strftime("%Y-%m-%d")}})
+            updated += 1
+        return {"ok": True, "updated": updated, "skipped": skipped}
+    raise HTTPException(400, "Invalid mode")
+
+
 class TaskStatusUpdate(BaseModel):
     status: str
     hold_reason: Optional[str] = None

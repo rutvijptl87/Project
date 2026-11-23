@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
 import Swal from 'sweetalert2';
 import { toast } from 'sonner';
-import { Trash2, X, CheckSquare, Square, CheckCircle2, PauseCircle, PlayCircle } from 'lucide-react';
+import { Trash2, X, CheckSquare, Square, CheckCircle2, PauseCircle, PlayCircle, CalendarClock } from 'lucide-react';
 import { api } from '../lib/api';
 
 export const useTaskSelection = () => {
   const [selected, setSelected] = useState(() => new Set());
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const toggleAll = (ids) => setSelected((s) => (ids.every((id) => s.has(id)) ? new Set() : new Set(ids)));
+  // Toggles only the ids on the current page; selections from other pages are kept.
+  const toggleAll = (ids) => setSelected((s) => {
+    const n = new Set(s);
+    if (ids.length && ids.every((id) => n.has(id))) ids.forEach((id) => n.delete(id)); else ids.forEach((id) => n.add(id));
+    return n;
+  });
+  const addMany = (ids) => setSelected((s) => { const n = new Set(s); ids.forEach((id) => n.add(id)); return n; });
   const clear = () => setSelected(new Set());
-  return { selected, toggle, toggleAll, clear };
+  return { selected, toggle, toggleAll, addMany, clear };
 };
 
 export const SelectAllHeader = ({ ids, selected, toggleAll, testId }) => {
@@ -29,13 +35,33 @@ export const SelectCell = ({ id, selected, toggle, testId }) => (
   </td>
 );
 
-export const BulkDeleteBar = ({ selected, clear, onDeleted, onChanged, users = [], label = 'tasks', testId = 'bulk-delete' }) => {
+export const BulkDeleteBar = ({ selected, clear, onDeleted, onChanged, users = [], label = 'tasks', testId = 'bulk-delete', total = 0, fetchAllIds, addMany }) => {
   const [busy, setBusy] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
   const [holdReason, setHoldReason] = useState('');
+  const [dueOpen, setDueOpen] = useState(false);
+  const [dueDate, setDueDate] = useState('');
+  const [shiftDays, setShiftDays] = useState('');
   if (selected.size === 0) return null;
   const ids = () => [...selected];
   const done = (r, verb) => { toast.success(`${r.data.updated} ${label} ${verb}.`); clear(); onChanged?.(); };
+  const selectAllMatching = async () => {
+    if (!fetchAllIds) return;
+    setBusy(true);
+    try { addMany(await fetchAllIds()); } catch { toast.error('Could not load all matching tasks'); }
+    finally { setBusy(false); }
+  };
+  const applyDue = async () => {
+    setBusy(true);
+    try {
+      const body = dueDate ? { ids: ids(), mode: 'set', date: dueDate } : { ids: ids(), mode: 'shift', days: parseInt(shiftDays, 10) };
+      const r = await api.post('/tasks/bulk-due-date', body);
+      const skipped = r.data.skipped ? ` (${r.data.skipped} without a due date skipped)` : '';
+      toast.success(`${r.data.updated} ${label} due date ${dueDate ? 'set' : 'shifted'}${skipped}.`);
+      clear(); onChanged?.(); setDueOpen(false); setDueDate(''); setShiftDays('');
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Due date update failed'); }
+    finally { setBusy(false); }
+  };
   const setStatus = async (status, hold_reason) => {
     setBusy(true);
     try {
@@ -87,11 +113,19 @@ export const BulkDeleteBar = ({ selected, clear, onDeleted, onChanged, users = [
   return (
     <div className="sticky top-16 z-20 mb-3 rounded-lg px-3 py-2 shadow-md" style={{ background: 'var(--cc-dark-green)', color: 'white' }} data-testid={`${testId}-bar`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold" data-testid={`${testId}-count`}>{selected.size} selected</span>
+        <span className="text-sm font-semibold flex items-center gap-2 flex-wrap" data-testid={`${testId}-count`}>
+          {selected.size} selected
+          {fetchAllIds && total > selected.size && (
+            <button type="button" disabled={busy} onClick={selectAllMatching} className="text-xs underline underline-offset-2 font-medium" style={{ color: '#A7F3D0' }} data-testid={`${testId}-select-matching`}>
+              Select all {total} matching
+            </button>
+          )}
+        </span>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={busy} onClick={() => setStatus('done')} className="btn btn-sm text-xs" style={ghost} data-testid={`${testId}-done`}><CheckCircle2 size={13}/> Mark Done</button>
-          <button type="button" disabled={busy} onClick={() => setHoldOpen((o) => !o)} className="btn btn-sm text-xs" style={ghost} data-testid={`${testId}-hold`}><PauseCircle size={13}/> Hold…</button>
+          <button type="button" disabled={busy} onClick={() => { setHoldOpen((o) => !o); setDueOpen(false); }} className="btn btn-sm text-xs" style={ghost} data-testid={`${testId}-hold`}><PauseCircle size={13}/> Hold…</button>
           <button type="button" disabled={busy} onClick={() => setStatus('in progress')} className="btn btn-sm text-xs" style={ghost} data-testid={`${testId}-inprogress`}><PlayCircle size={13}/> In Progress</button>
+          <button type="button" disabled={busy} onClick={() => { setDueOpen((o) => !o); setHoldOpen(false); }} className="btn btn-sm text-xs" style={ghost} data-testid={`${testId}-due`}><CalendarClock size={13}/> Due date…</button>
           {users.length > 0 && (
             <select className="input text-xs py-1 h-8 w-auto max-w-[180px]" value="" disabled={busy} onChange={(e) => reassign(e.target.value)} data-testid={`${testId}-reassign`}>
               <option value="">Reassign to…</option>
@@ -107,6 +141,18 @@ export const BulkDeleteBar = ({ selected, clear, onDeleted, onChanged, users = [
           <input autoFocus className="input text-sm py-1 flex-1" placeholder="Reason for hold (required)" value={holdReason} onChange={(e) => setHoldReason(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && holdReason.trim()) setStatus('hold', holdReason.trim()); }} data-testid={`${testId}-hold-reason`} />
           <button type="button" disabled={busy || !holdReason.trim()} onClick={() => setStatus('hold', holdReason.trim())} className="btn btn-sm text-xs bg-amber-500 text-white hover:bg-amber-600" data-testid={`${testId}-hold-confirm`}>Put {selected.size} on hold</button>
+        </div>
+      )}
+      {dueOpen && (
+        <div className="mt-2 flex flex-col sm:flex-row gap-2 sm:items-center" data-testid={`${testId}-due-panel`}>
+          <label className="text-xs font-semibold whitespace-nowrap">Set to</label>
+          <input type="date" className="input text-sm py-1 sm:w-44" value={dueDate} onChange={(e) => { setDueDate(e.target.value); if (e.target.value) setShiftDays(''); }} data-testid={`${testId}-due-date`} />
+          <span className="text-xs opacity-80">or shift by</span>
+          <input type="number" className="input text-sm py-1 w-24" placeholder="± days" value={shiftDays} onChange={(e) => { setShiftDays(e.target.value); if (e.target.value) setDueDate(''); }} data-testid={`${testId}-due-shift`} />
+          <span className="text-xs opacity-80">days (e.g. 7 or -3)</span>
+          <button type="button" disabled={busy || (!dueDate && !parseInt(shiftDays, 10))} onClick={applyDue} className="btn btn-sm text-xs bg-sky-600 text-white hover:bg-sky-700" data-testid={`${testId}-due-confirm`}>
+            Apply to {selected.size}
+          </button>
         </div>
       )}
     </div>

@@ -287,6 +287,11 @@ const AccountingTasksPage = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const sel = useTaskSelection();
+  const lastParamsRef = useRef({});
+  const fetchAllIds = async () => {
+    const r = await api.get('/tasks/paginated', { params: { ...lastParamsRef.current, page: 1, limit: Math.min(Math.max(total, 1), 2000) } });
+    return (r.data.data || []).map((t) => t.id);
+  };
   const isRestricted = user?.role === 'account' || user?.role === 'engineer' || user?.role === 'draftsman';
 
   const [tasks, setTasks]       = useState([]);
@@ -355,7 +360,7 @@ const AccountingTasksPage = () => {
     try {
       const calls = [
         api.get('/tasks/paginated', {
-          params: {
+          params: (lastParamsRef.current = {
             page,
             limit,
             q: debouncedSearch,
@@ -366,7 +371,7 @@ const AccountingTasksPage = () => {
             assigned_by: assignedByFilter || undefined,
             sort_by: sortBy,
             sort_dir: sortDir
-          }
+          })
         }),
         api.get('/projects'),
         api.get('/audits'),
@@ -712,7 +717,7 @@ const AccountingTasksPage = () => {
       ) : (
         <>
         {isAdmin && (
-          <BulkDeleteBar selected={sel.selected} clear={sel.clear} testId="acc-bulk-delete" users={users} onChanged={load}
+          <BulkDeleteBar selected={sel.selected} clear={sel.clear} testId="acc-bulk-delete" users={users} onChanged={load} total={total} fetchAllIds={fetchAllIds} addMany={sel.addMany}
             onDeleted={(ids) => { setTasks((prev) => prev.filter((t) => !ids.includes(t.id))); setTotal((t) => Math.max(0, t - ids.length)); load(); }} />
         )}
         <div className="card overflow-hidden">
