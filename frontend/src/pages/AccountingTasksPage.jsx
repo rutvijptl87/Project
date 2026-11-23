@@ -712,7 +712,7 @@ const AccountingTasksPage = () => {
       ) : (
         <>
         {isAdmin && (
-          <BulkDeleteBar selected={sel.selected} clear={sel.clear} testId="acc-bulk-delete"
+          <BulkDeleteBar selected={sel.selected} clear={sel.clear} testId="acc-bulk-delete" users={users} onChanged={load}
             onDeleted={(ids) => { setTasks((prev) => prev.filter((t) => !ids.includes(t.id))); setTotal((t) => Math.max(0, t - ids.length)); load(); }} />
         )}
         <div className="card overflow-hidden">

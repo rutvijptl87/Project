@@ -8786,6 +8786,61 @@ async def bulk_delete_tasks(data: TaskBulkDelete):
     return {"ok": True, "deleted": result.deleted_count}
 
 
+class TaskBulkStatus(BaseModel):
+    ids: List[str]
+    status: str
+    hold_reason: Optional[str] = None
+
+
+@api_router.post("/tasks/bulk-status")
+async def bulk_update_task_status(data: TaskBulkStatus):
+    _require_admin()
+    if data.status not in ["in progress", "hold", "done", "cancelled"]:
+        raise HTTPException(400, "Invalid status")
+    ids = [i for i in dict.fromkeys(data.ids or []) if i]
+    if not ids:
+        raise HTTPException(400, "No tasks selected")
+    fields = {"status": data.status}
+    if data.status == "hold":
+        reason = (data.hold_reason or "").strip()
+        if not reason:
+            raise HTTPException(400, "A reason is required to put tasks on hold")
+        fields["hold_reason"] = reason[:200]
+    else:
+        fields["hold_reason"] = None
+    if data.status == "done":
+        fields["completed_at"] = _now()
+    else:
+        fields["completed_at"] = None
+    result = await db.tasks.update_many({"id": {"$in": ids}}, {"$set": fields})
+    return {"ok": True, "updated": result.modified_count}
+
+
+class TaskBulkAssign(BaseModel):
+    ids: List[str]
+    assigned_to_user_id: str
+
+
+@api_router.post("/tasks/bulk-assign")
+async def bulk_assign_tasks(data: TaskBulkAssign):
+    _require_admin()
+    ids = [i for i in dict.fromkeys(data.ids or []) if i]
+    if not ids:
+        raise HTTPException(400, "No tasks selected")
+    target = await db.users.find_one({"id": data.assigned_to_user_id}, {"_id": 0, "id": 1, "username": 1})
+    if not target:
+        raise HTTPException(400, "Selected user not found")
+    tasks = await db.tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "work": 1, "submission_date": 1, "assigned_to_user_id": 1}).to_list(length=None)
+    result = await db.tasks.update_many({"id": {"$in": ids}}, {"$set": {"assigned_to_user_id": target["id"]}})
+    moved = [t for t in tasks if t.get("assigned_to_user_id") != target["id"]]
+    if moved:
+        message = f"{len(moved)} task{'s' if len(moved) != 1 else ''} reassigned to you: " + "; ".join((t.get("work") or "")[:40] for t in moved[:3])
+        if len(moved) > 3:
+            message += f" (+{len(moved) - 3} more)"
+        await _notify_user(user_id=target["id"], message=message, related_task_id=moved[0]["id"])
+    return {"ok": True, "updated": result.modified_count}
+
+
 class TaskStatusUpdate(BaseModel):
     status: str
     hold_reason: Optional[str] = None
