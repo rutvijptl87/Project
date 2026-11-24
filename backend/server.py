@@ -7925,7 +7925,7 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
     # the bottom ~32mm (green band + contact details). We keep our body well
     # inside those zones so nothing visually clashes.
     LH_TOP_RESERVE = 22 * mm   # space below top of page where our title sits
-    LH_BOTTOM_RESERVE = 46 * mm  # space above the letterhead footer band
+    LH_BOTTOM_RESERVE = 57 * mm  # space above the letterhead footer band (band is ~54mm tall)
     page_bottom_limit = LH_BOTTOM_RESERVE
 
     def header():
@@ -8114,7 +8114,18 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
     pdf_bytes = buf.getvalue(); buf.close()
     # Stamp the Creator Consultant letterhead under every page
     pdf_bytes = _apply_letterhead(pdf_bytes)
-    fname = f"{v.get('visit_code', 'site_visit')}.pdf"
+    import re as _re
+    parts = [str(v.get("job_no") or v.get("project_code") or v.get("visit_code") or "site_visit").strip()]
+    plot = str(v.get("plot_no") or "").strip()
+    if plot:
+        parts.append(plot if plot.lower().startswith("plot") else f"Plot {plot}")
+    vd = str(v.get("visit_date") or "")[:10]
+    try:
+        parts.append(datetime.strptime(vd, "%Y-%m-%d").strftime("%d-%m-%Y"))
+    except ValueError:
+        if vd:
+            parts.append(vd)
+    fname = _re.sub(r'[\\/:*?"<>|]+', "-", " - ".join(parts)) + ".pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
