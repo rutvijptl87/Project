@@ -29,14 +29,12 @@ const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload || !payload.length) return null;
   const proj = payload.find((p) => p.dataKey === 'project_amount')?.value || 0;
   const aud = payload.find((p) => p.dataKey === 'audit_amount')?.value || 0;
-  const inv = payload.find((p) => p.dataKey === 'invoice_amount')?.value || 0;
-  const total = proj + aud + inv;
+  const total = proj + aud;
   return (
     <div className="rounded-lg border shadow-md px-3 py-2 text-xs" style={{ background: '#fff', borderColor: 'var(--cc-border)' }}>
       <div className="font-semibold mb-1" style={{ color: 'var(--cc-dark-green)' }}>{label}</div>
       <div className="flex justify-between gap-4"><span style={{ color: 'var(--cc-text-muted)' }}>Projects</span><span className="font-mono-data">{formatINR(proj)}</span></div>
       <div className="flex justify-between gap-4"><span style={{ color: 'var(--cc-text-muted)' }}>Audits</span><span className="font-mono-data">{formatINR(aud)}</span></div>
-      <div className="flex justify-between gap-4"><span style={{ color: 'var(--cc-text-muted)' }}>Other invoices</span><span className="font-mono-data">{formatINR(inv)}</span></div>
       <div className="flex justify-between gap-4 border-t mt-1 pt-1 font-semibold" style={{ borderColor: 'var(--cc-border)', color: 'var(--cc-dark-green)' }}>
         <span>Total</span><span className="font-mono-data">{formatINR(total)}</span>
       </div>
@@ -128,8 +126,7 @@ const MonthlyRevenueChart = () => {
               <Tooltip content={<CustomTooltip />} cursor={TOOLTIP_CURSOR} />
               <Legend wrapperStyle={LEGEND_STYLE} iconType="circle" />
               <Bar dataKey="project_amount" stackId="a" name="Projects" fill="#10B981" radius={BAR_RADIUS_FLAT} />
-              <Bar dataKey="audit_amount" stackId="a" name="Audits" fill="#0A2E1F" radius={BAR_RADIUS_FLAT} />
-              <Bar dataKey="invoice_amount" stackId="a" name="Other invoices (not linked to a project)" fill="#F59E0B" radius={BAR_RADIUS_TOP} />
+              <Bar dataKey="audit_amount" stackId="a" name="Audits" fill="#0A2E1F" radius={BAR_RADIUS_TOP} />
             </BarChart>
           </ResponsiveContainer>
         )}

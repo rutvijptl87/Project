@@ -913,6 +913,7 @@ class SiteVisit(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
     visit_code: str  # SV-0001
+    project_visit_no: Optional[int] = None  # per-project running number (1, 2, 3…)
     template_id: Optional[str] = None
     template_name: str = ""
     job_no: str = ""
@@ -5372,7 +5373,7 @@ async def dashboard_monthly_revenue(months: int = 12):
             month = 12
             year -= 1
     for k in reversed(keys):
-        buckets[k] = {"month": k, "project_amount": 0.0, "audit_amount": 0.0, "invoice_amount": 0.0, "total": 0.0, "count": 0}
+        buckets[k] = {"month": k, "project_amount": 0.0, "audit_amount": 0.0, "total": 0.0, "count": 0}
 
     def add(date_str: Optional[str], amount: float, kind: str):
         if not date_str:
@@ -5387,7 +5388,7 @@ async def dashboard_monthly_revenue(months: int = 12):
             return
         b = buckets[k]
         b[kind] += float(amount or 0)
-        b["total"] = round(b["project_amount"] + b["audit_amount"] + b["invoice_amount"], 2)
+        b["total"] = round(b["project_amount"] + b["audit_amount"], 2)
         b["count"] += 1
 
     project_pays = await db.payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
@@ -5397,15 +5398,6 @@ async def dashboard_monthly_revenue(months: int = 12):
     audit_pays = await db.audit_payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
     for p in audit_pays:
         add(p.get("payment_date"), p.get("amount", 0), "audit_amount")
-
-    # Payments received on invoices that are NOT linked to a project (otherwise they already
-    # appear as project payments). Bucketed by invoice date, as no separate receipt date is stored.
-    unlinked = await db.invoices.find(
-        {"$or": [{"project_id": None}, {"project_id": ""}, {"project_id": {"$exists": False}}], "received_amount": {"$gt": 0}},
-        {"_id": 0, "received_amount": 1, "invoice_date": 1},
-    ).to_list(100000)
-    for inv in unlinked:
-        add(inv.get("invoice_date"), inv.get("received_amount", 0), "invoice_amount")
 
     rows = list(buckets.values())
     return {"months": rows, "total_received": round(sum(r["total"] for r in rows), 2)}
@@ -6694,6 +6686,24 @@ async def _seed_sv_templates_if_missing():
         await db.site_visit_templates.insert_many(docs)
 
 
+async def _project_visit_no(project_id: Optional[str], visit_id: Optional[str] = None, created_at: Optional[str] = None) -> Optional[int]:
+    """Per-project running number (1, 2, 3…). For legacy visits without one, derive from creation order and persist."""
+    if not project_id:
+        return None
+    if visit_id:
+        q = {"project_id": project_id, "id": {"$ne": visit_id}}
+        if created_at:
+            q["created_at"] = {"$lt": created_at}
+        n = await db.site_visits.count_documents(q) + 1
+        await db.site_visits.update_one({"id": visit_id}, {"$set": {"project_visit_no": n}})
+        return n
+    last = await db.site_visits.find({"project_id": project_id}, {"_id": 0, "project_visit_no": 1}).sort("project_visit_no", -1).limit(1).to_list(1)
+    base = int((last[0] or {}).get("project_visit_no") or 0) if last else 0
+    if base == 0:
+        base = await db.site_visits.count_documents({"project_id": project_id})
+    return base + 1
+
+
 async def _next_visit_code() -> str:
     counter = await db.counters.find_one_and_update(
         {"_id": "site_visit"},
@@ -7088,6 +7098,7 @@ async def create_site_visit(data: SiteVisitIn):
     doc = {
         "id": _new_id(),
         "visit_code": await _next_visit_code(),
+        "project_visit_no": await _project_visit_no(data.project_id or None),
         "template_id": data.template_id or None,
         "template_name": data.template_name or "",
         "job_no": data.job_no or "",
@@ -7887,6 +7898,8 @@ async def site_visit_pdf(vid: str):
     if not v:
         raise HTTPException(404, "Site visit not found")
     await _enrich_site_visit(v)
+    if v.get("project_id") and not v.get("project_visit_no"):
+        v["project_visit_no"] = await _project_visit_no(v["project_id"], v["id"], v.get("created_at"))
     await _preload_visit_photo_bytes(v)
     return _render_site_visit_pdf_response(v)
 
@@ -7898,6 +7911,8 @@ async def site_visit_public_pdf(token: str):
     if not v:
         raise HTTPException(404, "Site visit not found or link expired")
     await _enrich_site_visit(v)
+    if v.get("project_id") and not v.get("project_visit_no"):
+        v["project_visit_no"] = await _project_visit_no(v["project_id"], v["id"], v.get("created_at"))
     await _preload_visit_photo_bytes(v)
     return _render_site_visit_pdf_response(v)
 
@@ -7937,7 +7952,12 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
         c.drawString(margin, height - LH_TOP_RESERVE, "SITE VISIT REPORT")
         c.setFillColor(colors.HexColor("#10B981"))
         c.setFont("Roboto-Bold", 12)
-        c.drawRightString(width - margin, height - LH_TOP_RESERVE, v.get("visit_code", ""))
+        if v.get("project_visit_no"):
+            c.drawRightString(width - margin, height - LH_TOP_RESERVE, f"VISIT NO. {int(v['project_visit_no'])}")
+            c.setFillColor(colors.HexColor("#9CA3AF")); c.setFont("Roboto", 7.5)
+            c.drawRightString(width - margin, height - LH_TOP_RESERVE - 2 * mm - 8, f"Ref {v.get('visit_code', '')}")
+        else:
+            c.drawRightString(width - margin, height - LH_TOP_RESERVE, v.get("visit_code", ""))
         # Thin underline
         c.setStrokeColor(colors.HexColor("#10B981"))
         c.setLineWidth(0.8)
