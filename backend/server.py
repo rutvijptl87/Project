@@ -8139,6 +8139,8 @@ def _render_site_visit_pdf_response(v: dict) -> StreamingResponse:
     plot = str(v.get("plot_no") or "").strip()
     if plot:
         parts.append(plot if plot.lower().startswith("plot") else f"Plot {plot}")
+    if v.get("project_visit_no"):
+        parts.append(f"Visit {int(v['project_visit_no'])}")
     vd = str(v.get("visit_date") or "")[:10]
     try:
         parts.append(datetime.strptime(vd, "%Y-%m-%d").strftime("%d-%m-%Y"))
@@ -13880,6 +13882,23 @@ async def on_startup():
     global _receipt_bucket
     _photo_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="site_visit_photos")
     _receipt_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="receipt_attachments")
+    # One-time backfill: per-project visit numbers for legacy site visits (idempotent)
+    try:
+        legacy = await db.site_visits.find(
+            {"project_id": {"$nin": [None, ""]}, "project_visit_no": {"$in": [None, 0]}},
+            {"_id": 0, "id": 1, "project_id": 1}).to_list(length=None)
+        for pid in {v["project_id"] for v in legacy}:
+            vs = await db.site_visits.find({"project_id": pid}, {"_id": 0, "id": 1, "created_at": 1, "project_visit_no": 1}).to_list(length=None)
+            vs.sort(key=lambda x: str(x.get("created_at") or ""))
+            n = 0
+            for v in vs:
+                n += 1
+                if not v.get("project_visit_no"):
+                    await db.site_visits.update_one({"id": v["id"]}, {"$set": {"project_visit_no": n}})
+        if legacy:
+            logger.info(f"Backfilled project_visit_no for {len(legacy)} site visits")
+    except Exception as e:
+        logger.warning(f"project_visit_no backfill skipped: {e}")
     # Auto-seed demo data on first run
     try:
         if await db.projects.count_documents({}) == 0:

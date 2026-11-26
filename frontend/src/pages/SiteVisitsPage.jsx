@@ -193,7 +193,8 @@ const SiteVisitsPage = () => {
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-mono-data font-bold text-sm" style={{ color: 'var(--cc-dark-green)' }}>
-                    {v.visit_code}{v.job_no ? ` · Job ${v.job_no}` : ''}
+                    {v.project_visit_no ? <span data-testid={`sv-card-visit-no-${v.visit_code}`}>Visit {v.project_visit_no}</span> : v.visit_code}{v.job_no ? ` · Job ${v.job_no}` : ''}
+                    {v.project_visit_no && <span className="font-normal text-[10px] ml-1" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</span>}
                   </span>
                   <StatusBadge status={v.status} />
                 </div>
@@ -212,7 +213,7 @@ const SiteVisitsPage = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr style={{ background: 'var(--cc-surface)', color: 'var(--cc-dark-green)' }}>
-                  <th className="text-left px-3 py-2 font-semibold">Code</th>
+                  <th className="text-left px-3 py-2 font-semibold">Visit No.</th>
                   <th className="text-left px-3 py-2 font-semibold">Inspection</th>
                   <th className="text-left px-3 py-2 font-semibold">Project</th>
                   <th className="text-left px-3 py-2 font-semibold">Customer / Site</th>
@@ -226,7 +227,8 @@ const SiteVisitsPage = () => {
                 {filtered.map((v) => (
                   <tr key={v.id} className="border-t hover:bg-emerald-50/30" style={{ borderColor: 'var(--cc-border)' }} data-testid={`site-visit-row-${v.visit_code}`}>
                     <td className="px-3 py-2 font-mono-data font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
-                      <div>{v.visit_code}</div>
+                      <div>{v.project_visit_no ? <span data-testid={`sv-row-visit-no-${v.visit_code}`}>Visit {v.project_visit_no}</span> : v.visit_code}</div>
+                      {v.project_visit_no && <div className="text-[10px] font-normal" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</div>}
                       {v.job_no && <div className="text-[10px]" style={{ color: 'var(--cc-accent)' }}>Job {v.job_no}</div>}
                     </td>
                     <td className="px-3 py-2">{v.inspection_title || '—'}</td>

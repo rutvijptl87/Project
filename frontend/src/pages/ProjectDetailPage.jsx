@@ -583,7 +583,8 @@ const ProjectDetailPage = () => {
                 data-testid={`project-pinned-visit-${v.visit_code}`}
               >
                 <div className="flex items-center gap-2 flex-wrap mb-1">
-                  <span className="font-mono-data text-xs font-bold" style={{ color: 'var(--cc-dark-green)' }}>{v.visit_code}</span>
+                  <span className="font-mono-data text-xs font-bold" style={{ color: 'var(--cc-dark-green)' }} data-testid={`project-pinned-visit-no-${v.visit_code}`}>{v.project_visit_no ? `Visit ${v.project_visit_no}` : v.visit_code}</span>
+                  {v.project_visit_no && <span className="font-mono-data text-[10px]" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</span>}
                   <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold uppercase" style={{ background: (v.status || '').toLowerCase() === 'draft' ? '#FEF3C7' : '#D1FAE5', color: (v.status || '').toLowerCase() === 'draft' ? '#92400E' : '#065F46' }}>
                     {(v.status || 'submitted').toUpperCase()}
                   </span>
@@ -616,7 +617,7 @@ const ProjectDetailPage = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr style={{ background: 'var(--cc-surface)', color: 'var(--cc-dark-green)' }}>
-                  <th className="text-left px-3 py-2 font-semibold">Code</th>
+                  <th className="text-left px-3 py-2 font-semibold">Visit No.</th>
                   <th className="text-left px-3 py-2 font-semibold">Inspection</th>
                   <th className="text-left px-3 py-2 font-semibold hidden md:table-cell">Date</th>
                   <th className="text-left px-3 py-2 font-semibold hidden lg:table-cell">Engineer</th>
@@ -628,10 +629,11 @@ const ProjectDetailPage = () => {
                 {siteVisits.map((v) => (
                   <tr key={v.id} className="border-t hover:bg-emerald-50/40" style={{ borderColor: 'var(--cc-border)' }} data-testid={`project-sv-row-${v.visit_code}`}>
                     <td className="px-3 py-2 font-mono-data font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
-                      <span className="inline-flex items-center gap-1">
-                        {v.visit_code}
+                      <span className="inline-flex items-center gap-1" data-testid={`project-sv-visit-no-${v.visit_code}`}>
+                        {v.project_visit_no ? `Visit ${v.project_visit_no}` : v.visit_code}
                         {v.is_pinned && <Pin size={11} style={{ color: '#92400E' }} />}
                       </span>
+                      {v.project_visit_no && <div className="text-[10px] font-normal" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</div>}
                     </td>
                     <td className="px-3 py-2">{v.inspection_title || '—'}</td>
                     <td className="px-3 py-2 text-xs font-mono-data hidden md:table-cell">{(v.visit_date || '').slice(0, 10) || '—'}</td>
