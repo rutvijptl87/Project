@@ -203,7 +203,7 @@ body {
     position: sticky;
     right: 0;
     z-index: 2;
-    box-shadow: -6px 0 10px -6px rgba(10, 46, 31, 0.25);
+    box-shadow: inset 6px 0 8px -6px rgba(10, 46, 31, 0.28);
 }
 .cc-table thead th.cc-sticky-right { background: var(--cc-deep); }
 .cc-table tbody td.cc-sticky-right { background: #fff; }

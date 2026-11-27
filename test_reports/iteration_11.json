@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only check of the pinned (sticky) Actions column fix on Accounting Tasks and Engineering Tasks. The fix works. At 1280x800 and 1100x800 the Actions th/td have class cc-sticky-right, computed position:sticky, and are the last column. With no horizontal scroll, th.right=1247 (1280) and 1067 (1100), and every action button stays inside innerWidth. After scrolling the wrapper (Acc 239/300px, Eng 141px), the Actions rect.right does not move, while other columns shift (col3 left went from 272 to -28). Pinned View and Edit buttons pass the elementFromPoint hit-test, and clicking them opens 'Task Details' and the 'Edit Accounting Task' modal. Both were closed without saving. The bulk bar (acc-bulk-delete-bar) stays inside the viewport at 1100/1280/768/390, wraps onto more lines on narrow widths, and all 7 buttons (done, hold, inprogress, due, reassign, clear, btn) are visible. Clear removes the bar. At 1920 the layout is normal (no overflow, wrapper scrollWidth equals clientWidth). At 390 the table scrolls inside its wrapper and the page has no horizontal overflow. No tasks were changed, deleted or reassigned.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AccountingTasksPage / EngineeringTasksPage header toolbar (search + Filter + Add Multiple + New Task)", "issue": "Existing issue, not caused by this fix: at 768px (tablet) the toolbar div 'flex items-center gap-3 w-full md:w-auto' overflows the page. documentElement.scrollWidth is 972 on Accounting and 980 on Engineering vs innerWidth 768, so 'New Task' (btn-new-acc-task / btn-new-eng-task) sits off-screen and the whole page scrolls sideways. No overflow at 390 or >=1100.", "selector": "[data-testid=btn-new-acc-task], [data-testid=btn-new-eng-task]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Tasks tables, sticky Actions column", "issues": [
+        "The box-shadow '-6px 0 10px -6px' has a negative spread, so the left divider shadow stops about 6px short of the top and bottom of each row and looks cut off. Consider 'box-shadow: inset 6px 0 6px -6px ...' or a border-left on the sticky cell.",
+        "The divider shadow shows even when the table does not overflow (e.g. 1920px). This is cosmetic; it could be shown only when wrapper scrollWidth > clientWidth.",
+        "At 390px the pinned Actions column (~115px wide) takes about a third of the table viewport. This is acceptable, but icons could be tighter (gap-1) on mobile."
+      ]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional, existing issue: make the Tasks page header toolbar wrap (flex-wrap) or shrink the search input at md widths (~768px) so New Task does not overflow the page.",
+    "Optional cosmetic: fix the sticky column divider shadow so it covers the full row height."
+  ],
+  "critical_code_review_comments": [
+    "The .cc-sticky-right CSS is correct. The table uses border-collapse: separate with 0 spacing, so the sticky td covers the full row height (td height equals tr height). Even-row and hover backgrounds are mirrored, so the scrolled content does not show through.",
+    "The thead sticky th is also :last-child, so it keeps the 10px top-right radius. Good."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% for requested checks"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Engineering Tasks page is at /engineering-tasks. Login form needs ~1.5s after load before fill, otherwise the inputs get reset; then click the 'Sign in' button. Accounting had 1 task and Engineering 3 tasks at test time. At 1280 the Engineering table does not overflow (wrapper 1214=1214), so its scroll check was done at 1100.",
+  "rca of the issue": "Customer case (~1580px browser): the Actions column was the last column of a wide table inside div.overflow-x-auto, so it was cut off until you scrolled sideways. The fix makes th/td sticky with right:0, which pins them to the wrapper's right edge. I checked this at 1100/1280 by measurement and by clicking the pinned buttons. I could not reproduce the exact 1580px production view or the production data. Locally the Accounting table (scrollWidth 1453) would not overflow at 1580, but the same CSS covers that case."
+}
