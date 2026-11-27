@@ -819,7 +819,7 @@ const AccountingTasksPage = () => {
                     </div>
                   </th>
 
-                  <th className="text-center">Actions</th>
+                  <th className="text-center cc-sticky-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -907,7 +907,7 @@ const AccountingTasksPage = () => {
                           <option value="cancelled" style={{ background: '#fff', color: '#374151' }}>Cancelled</option>
                         </select>
                       </td>
-                      <td>
+                      <td className="cc-sticky-right">
                         <div className="flex items-center justify-center gap-2">
                           <button 
                             onClick={() => setViewTask(task)} 

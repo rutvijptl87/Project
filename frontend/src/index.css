@@ -197,6 +197,19 @@ body {
     vertical-align: middle;
 }
 
+/* Pinned (always visible) actions column for wide tables */
+.cc-table th.cc-sticky-right,
+.cc-table td.cc-sticky-right {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    box-shadow: -6px 0 10px -6px rgba(10, 46, 31, 0.25);
+}
+.cc-table thead th.cc-sticky-right { background: var(--cc-deep); }
+.cc-table tbody td.cc-sticky-right { background: #fff; }
+.cc-table tbody tr:nth-child(even) td.cc-sticky-right { background: #FCFDFC; }
+.cc-table tbody tr:hover td.cc-sticky-right { background: var(--cc-surface); }
+
 .cc-table tbody tr:last-child td {
     border-bottom: none;
 }

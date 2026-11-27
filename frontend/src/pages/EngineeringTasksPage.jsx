@@ -850,7 +850,7 @@ const EngineeringTasksPage = () => {
                     </div>
                   </th>
 
-                  <th className="text-center">Actions</th>
+                  <th className="text-center cc-sticky-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -941,7 +941,7 @@ const EngineeringTasksPage = () => {
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td className="cc-sticky-right">
                         <div className="flex items-center justify-center gap-2">
                           <button 
                             onClick={() => setViewTask(task)} 
