@@ -197,6 +197,10 @@ body {
     vertical-align: middle;
 }
 
+/* Denser variant for column-heavy tables */
+.cc-table-compact thead th { padding: 0.7rem 0.6rem; }
+.cc-table-compact tbody td { padding: 0.65rem 0.6rem; }
+
 /* Pinned (always visible) actions column for wide tables */
 .cc-table th.cc-sticky-right,
 .cc-table td.cc-sticky-right {

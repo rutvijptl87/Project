@@ -722,7 +722,7 @@ const AccountingTasksPage = () => {
         )}
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="cc-table" data-testid="accounting-tasks-table">
+            <table className="cc-table cc-table-compact" data-testid="accounting-tasks-table">
               <thead>
                 <tr>
                   {isAdmin && <SelectAllHeader ids={tasks.map((t) => t.id)} selected={sel.selected} toggleAll={sel.toggleAll} testId="acc-select-all" />}
@@ -757,7 +757,7 @@ const AccountingTasksPage = () => {
                   <th className="cursor-pointer select-none" onClick={() => toggleSort('follow_up_date')}>Follow Up Date <SortIcon col="follow_up_date" /></th>
 
                   {/* Assign By */}
-                  <th className="hidden md:table-cell">
+                  <th className="hidden xl:table-cell">
                     <div className="flex items-center justify-between gap-1.5">
                       <div 
                         className="cursor-pointer select-none inline-flex items-center flex-1 hover:text-[var(--cc-dark-green)]" 
@@ -851,10 +851,11 @@ const AccountingTasksPage = () => {
                           <div className="text-[10px] font-mono-data text-gray-400">{task.project_code}</div>
                         ) : null}
                       </td>
-                      <td className="hidden lg:table-cell"><div className="text-xs max-w-[180px]">{task.site_location || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</div></td>
-                      <td className="hidden lg:table-cell font-mono-data text-xs">{task.contact_name || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</td>
-                      <td className="hidden lg:table-cell font-mono-data text-xs">{task.contact_no || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</td>
+                      <td className="hidden lg:table-cell"><div className="text-xs max-w-[150px] line-clamp-2 leading-snug" title={task.site_location || ''}>{task.site_location || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</div></td>
+                      <td className="hidden lg:table-cell font-mono-data text-xs"><div className="max-w-[130px] line-clamp-2 leading-snug" title={task.contact_name || ''}>{task.contact_name || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</div></td>
+                      <td className="hidden lg:table-cell font-mono-data text-xs whitespace-nowrap">{task.contact_no || <span style={{ color: 'var(--cc-text-muted)' }}>—</span>}</td>
                       <td>
+                        <div className="max-w-[260px]">
                         <div className="font-medium text-sm leading-snug" style={{ color: 'var(--cc-text)' }}>{task.work || <span style={{ color: 'var(--cc-text-muted)', fontStyle: 'italic' }}>No work title</span>}</div>
                         {task.invoice_id && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -872,14 +873,15 @@ const AccountingTasksPage = () => {
                           </div>
                         )}
                         <ExpandableDescription text={task.notes} />
+                        </div>
                       </td>
-                      <td className="font-mono-data text-xs hidden md:table-cell" style={{ color: 'var(--cc-text-muted)' }}>
-                        {task.created_at ? new Date(task.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                      <td className="font-mono-data text-xs hidden md:table-cell whitespace-nowrap" style={{ color: 'var(--cc-text-muted)' }}>
+                        {task.created_at ? new Date(task.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
                       </td>
-                      <td className="font-mono-data text-xs" style={{ color: 'var(--cc-text-muted)' }}>
-                        {task.follow_up_date ? new Date(task.follow_up_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                      <td className="font-mono-data text-xs whitespace-nowrap" style={{ color: 'var(--cc-text-muted)' }}>
+                        {task.follow_up_date ? new Date(task.follow_up_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
                       </td>
-                      <td className="hidden md:table-cell" style={{ color: 'var(--cc-text-muted)', fontSize: 12 }}>
+                      <td className="hidden xl:table-cell" style={{ color: 'var(--cc-text-muted)', fontSize: 12 }}>
                         {task.created_by_username || '—'}
                       </td>
                       <td className="hidden md:table-cell"><AssigneeChip task={task} /></td>
