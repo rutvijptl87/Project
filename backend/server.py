@@ -8901,23 +8901,25 @@ async def bulk_update_due_date(data: TaskBulkDueDate):
             new_date = datetime.strptime((data.date or "")[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
         except ValueError:
             raise HTTPException(400, "Pick a valid date")
-        result = await db.tasks.update_many({"id": {"$in": ids}}, {"$set": {"due_date": new_date}})
-        return {"ok": True, "updated": result.modified_count, "skipped": 0}
+        r1 = await db.tasks.update_many({"id": {"$in": ids}, "category": "accounting"}, {"$set": {"follow_up_date": new_date}})
+        r2 = await db.tasks.update_many({"id": {"$in": ids}, "category": {"$ne": "accounting"}}, {"$set": {"due_date": new_date}})
+        return {"ok": True, "updated": r1.modified_count + r2.modified_count, "skipped": 0}
     if data.mode == "shift":
         if not data.days:
             raise HTTPException(400, "Enter the number of days to shift (e.g. 7 or -3)")
         if abs(data.days) > 3650:
             raise HTTPException(400, "Shift is too large")
-        tasks = await db.tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "due_date": 1}).to_list(length=None)
+        tasks = await db.tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "category": 1, "due_date": 1, "follow_up_date": 1}).to_list(length=None)
         updated = skipped = 0
         for t in tasks:
-            raw = (t.get("due_date") or "")[:10]
+            field = "follow_up_date" if t.get("category") == "accounting" else "due_date"
+            raw = (t.get(field) or "")[:10]
             try:
                 d = datetime.strptime(raw, "%Y-%m-%d")
             except ValueError:
                 skipped += 1
                 continue
-            await db.tasks.update_one({"id": t["id"]}, {"$set": {"due_date": (d + timedelta(days=data.days)).strftime("%Y-%m-%d")}})
+            await db.tasks.update_one({"id": t["id"]}, {"$set": {field: (d + timedelta(days=data.days)).strftime("%Y-%m-%d")}})
             updated += 1
         return {"ok": True, "updated": updated, "skipped": skipped}
     raise HTTPException(400, "Invalid mode")
