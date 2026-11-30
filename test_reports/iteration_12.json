@@ -1,0 +1,36 @@
+{
+  "summary": "Bulk due-date fix checked end to end. BACKEND: POST /api/tasks/bulk-due-date now writes follow_up_date for accounting tasks and due_date for the others. Checked set (2026-08-20, updated=2), shift +7 (2026-08-27, updated=2, skipped=0), shift -27 and engineering set/shift, each confirmed through GET /api/tasks/paginated. Validation returns 400 as expected. 3/3 pytest tests pass. FRONTEND: on /accounting-tasks and /engineering-tasks, ticking a row and using 'Due date…' updates the date column for both 'Set to' and '± days' shift. Found and fixed a second bug: TaskBulkSelect.jsx imported toast from 'sonner', but the app only mounts react-toastify's ToastContainer. Because of that, no success or error toast from any bulk action ever appeared. This probably added to the customer's 'nothing happened' report. After the fix the toast '1 tasks due date set.' appears. Only temporary TEST_ tasks were changed. The one real accounting task (82ff89ff) has no follow-up date, which bulk cannot restore to empty, so I used temp tasks created via the API instead. All temp tasks are deleted and real data is unchanged.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/tasks/bulk-due-date (set)", "issue": "updated = modified_count, so tasks that already have the target date count as 0. The toast then says '0 tasks due date set', which looks like a failure. Use matched_count instead."},
+      {"endpoint": "GET /api/tasks/paginated", "issue": "due_from/due_to and overdue filters only check due_date. Accounting tasks use follow_up_date, so they never show in overdue/date-range counts or filters."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TaskBulkSelect.jsx BulkDeleteBar", "issue": "toast was imported from 'sonner', which has no mounted Toaster, so all bulk-action success/error toasts were invisible. FIXED by importing from react-toastify.", "selector": "[data-testid=acc-bulk-delete-due-confirm]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Accounting Tasks bulk bar", "issues": ["Wording says 'Due date…' and the toast says '1 tasks due date set' / 'without a due date skipped', but the column is 'Follow Up Date'. Consider passing label='follow-up date' for accounting, and fix the plural ('1 task')."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration12_bulk_due_date.py", "/app/test_reports/pytest/iter12_bulk_due.xml"],
+  "action_items": [
+    "Keep the toast import fix in TaskBulkSelect.jsx (react-toastify)",
+    "Optional: use matched_count in set mode; use follow-up wording and singular/plural in accounting bulk toasts",
+    "Optional: make overdue/due-range filters on accounting use follow_up_date"
+  ],
+  "critical_code_review_comments": [
+    "server.py is over 14k lines and should be split into routers",
+    "bulk shift does one update_one per task inside a loop; fine for small sets, but bulk_write would scale better"
+  ],
+  "updated_files": ["/app/frontend/src/components/TaskBulkSelect.jsx", "/app/backend/tests/test_iteration12_bulk_due_date.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% after toast fix"},
+  "seed_data_creation": "Temporary TEST_/QA tasks were created via the API and deleted with bulk-delete by id. No real task was modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The paginated tasks response key is 'data' (not 'items'). The real accounting task 82ff89ff has follow_up_date=None. Engineering tasks a3338d85 (2026-10-15) and 94ee1e4b (2026-09-25) are leftover DueFilter test rows; leave them alone. UI login button: data-testid login-submit-btn.",
+  "rca of the issue": "Main bug: the endpoint wrote due_date, but accounting tasks show follow_up_date. Now fixed and verified. Second bug: BulkDeleteBar used sonner toast while the app uses a react-toastify container, so users never got feedback, including error messages."
+}

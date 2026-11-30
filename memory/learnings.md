@@ -1,0 +1,2 @@
+- Toasts: app mounts react-toastify's ToastContainer only. Import `toast` from 'react-toastify', NOT 'sonner' (sonner has no Toaster mounted → silent).
+- Tasks date fields: engineering → due_date, accounting → follow_up_date.

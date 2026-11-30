@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import Swal from 'sweetalert2';
-import { toast } from 'sonner';
+import { toast } from 'react-toastify';
 import { Trash2, X, CheckSquare, Square, CheckCircle2, PauseCircle, PlayCircle, CalendarClock } from 'lucide-react';
 import { api } from '../lib/api';
 
