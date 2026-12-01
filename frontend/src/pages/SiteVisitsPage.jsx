@@ -29,6 +29,16 @@ const SiteVisitsPage = () => {
   const [debouncedQ, setDebouncedQ] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const statusFilter = (searchParams.get('status') || '').toLowerCase();
+  const engineerFilter = searchParams.get('engineer') || '';
+  const engineerName = searchParams.get('engineer_name') || '';
+  const monthFilter = searchParams.get('month') || '';
+  const setEngineerFilter = (eng) => {
+    const next = new URLSearchParams(searchParams);
+    if (eng) { next.set('engineer', eng.user_id); next.set('engineer_name', eng.name); next.set('month', eng.month); }
+    else { next.delete('engineer'); next.delete('engineer_name'); next.delete('month'); }
+    setSearchParams(next);
+    setPage(1);
+  };
   const [exportMonth, setExportMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -55,6 +65,8 @@ const SiteVisitsPage = () => {
         limit,
         status: statusFilter,
         search: debouncedQ,
+        engineer_id: engineerFilter || undefined,
+        month: monthFilter || undefined,
       };
       const r = await api.get('/site-visits/paginated', { params });
       setItems(r.data.data || []);
@@ -67,7 +79,7 @@ const SiteVisitsPage = () => {
     }
   };
 
-  useEffect(() => { load(); }, [page, statusFilter, debouncedQ]); // eslint-disable-line
+  useEffect(() => { load(); }, [page, statusFilter, debouncedQ, engineerFilter, monthFilter]); // eslint-disable-line
 
   const filtered = items;
   const setStatus = (s) => {
@@ -144,8 +156,14 @@ const SiteVisitsPage = () => {
       </div>
 
       {/* Admin: whole-team monthly view; everyone: own weekly chart */}
-      {user?.role === 'admin' && <TeamSvMonthlyCard />}
+      {user?.role === 'admin' && <TeamSvMonthlyCard activeEngineerId={engineerFilter} onEngineerSelect={setEngineerFilter} />}
       <MySvWeeklyChart />
+      {engineerFilter && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.35)' }} data-testid="sv-engineer-filter-banner">
+          <span>Showing visits by <strong style={{ color: 'var(--cc-dark-green)' }}>{engineerName || 'selected engineer'}</strong>{monthFilter ? ` in ${new Date(monthFilter + '-01').toLocaleString('default', { month: 'long', year: 'numeric' })}` : ''}</span>
+          <button type="button" onClick={() => setEngineerFilter(null)} className="ml-auto text-xs underline underline-offset-2" style={{ color: 'var(--cc-dark-green)' }} data-testid="sv-engineer-filter-clear">Show all visits</button>
+        </div>
+      )}
 
       {/* Status filter pills (kept above the search row for easy phone access) */}
       <div className="flex items-center gap-1.5 mb-4 flex-wrap" data-testid="status-filter-pills">

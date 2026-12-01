@@ -7062,6 +7062,8 @@ async def list_site_visits_paginated(
     search: Optional[str] = None,
     mine: Optional[bool] = False,
     project_id: Optional[str] = None,
+    engineer_id: Optional[str] = None,
+    month: Optional[str] = None,
 ):
     q: dict = {}
     if project_id:
@@ -7070,6 +7072,10 @@ async def list_site_visits_paginated(
         user = get_current_user_safe()
         if user:
             q["created_by_user_id"] = user["id"]
+    elif engineer_id:
+        q["created_by_user_id"] = engineer_id
+    if month and len(month) == 7:
+        q["$and"] = [{"$or": [{"visit_date": {"$regex": f"^{month}"}}, {"visit_date": {"$in": [None, ""]}, "created_at": {"$regex": f"^{month}"}}]}]
     if status:
         q["status"] = status.lower()
     if search:

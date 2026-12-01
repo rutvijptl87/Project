@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid, ResponsiveContainer } from 'recharts';
 import { api } from '../lib/api';
-import { Calendar, Users, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { Calendar, Users, ChevronDown, ChevronRight, ExternalLink, Filter } from 'lucide-react';
 
 const monthOptions = () => {
   const out = [];
@@ -16,14 +16,24 @@ const monthOptions = () => {
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
 
-const EngineerRow = ({ e, max }) => {
+const EngineerRow = ({ e, max, active, onSelect }) => {
   const [open, setOpen] = useState(false);
   const pct = max ? Math.round((e.total / max) * 100) : 0;
   return (
     <div className="border-t" style={{ borderColor: 'var(--cc-border)' }} data-testid={`sv-team-eng-${e.user_id}`}>
       <button type="button" onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-3 py-2 text-left" data-testid={`sv-team-eng-toggle-${e.user_id}`}>
         {open ? <ChevronDown size={14} style={{ color: 'var(--cc-text-muted)' }}/> : <ChevronRight size={14} style={{ color: 'var(--cc-text-muted)' }}/>}
-        <span className="font-semibold text-sm w-40 truncate" style={{ color: 'var(--cc-dark-green)' }}>{e.name}</span>
+        <span className="font-semibold text-sm w-40 truncate flex items-center gap-1" style={{ color: 'var(--cc-dark-green)' }}>
+          {e.name}
+          {onSelect && (
+            <span role="button" tabIndex={0} onClick={(ev) => { ev.stopPropagation(); onSelect(active ? null : e); }} onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); onSelect(active ? null : e); } }}
+              className="ml-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+              style={{ background: active ? 'var(--cc-dark-green)' : 'rgba(16,185,129,0.12)', color: active ? 'white' : 'var(--cc-dark-green)' }}
+              title={active ? 'Clear filter' : 'Filter the list below to this engineer'} data-testid={`sv-team-eng-filter-${e.user_id}`}>
+              <Filter size={9}/> {active ? 'Filtered' : 'Filter list'}
+            </span>
+          )}
+        </span>
         <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: 'var(--cc-surface)' }}>
           <div className="h-full rounded-full" style={{ width: `${pct}%`, background: '#10B981', transition: 'width 300ms' }} />
         </div>
@@ -48,7 +58,7 @@ const EngineerRow = ({ e, max }) => {
   );
 };
 
-const TeamSvMonthlyCard = () => {
+const TeamSvMonthlyCard = ({ activeEngineerId = '', onEngineerSelect }) => {
   const [month, setMonth] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -94,7 +104,7 @@ const TeamSvMonthlyCard = () => {
       <div className="mt-3" data-testid="sv-team-engineers">
         <div className="text-[10px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--cc-text-muted)' }}>Visits by engineer — click a name for the list</div>
         {data.engineers.length === 0 && <div className="text-xs italic py-2" style={{ color: 'var(--cc-text-muted)' }}>No site visits recorded this month.</div>}
-        {data.engineers.map((e) => <EngineerRow key={e.user_id} e={e} max={max} />)}
+        {data.engineers.map((e) => <EngineerRow key={e.user_id} e={{ ...e, month: data.month }} max={max} active={activeEngineerId === e.user_id} onSelect={onEngineerSelect} />)}
       </div>
     </div>
   );
