@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { useUndo } from '../lib/undo';
 import { downloadFile } from '../lib/download';
 import MySvWeeklyChart from '../components/MySvWeeklyChart';
+import TeamSvMonthlyCard from '../components/TeamSvMonthlyCard';
 import SiteVisitPdfDownloadButton from '../components/SiteVisitPdfDownloadButton';
 import Pagination from '../components/Pagination';
 
@@ -142,7 +143,8 @@ const SiteVisitsPage = () => {
         </div>
       </div>
 
-      {/* Engineer's weekly chart (also useful for admins viewing their own visits) */}
+      {/* Admin: whole-team monthly view; everyone: own weekly chart */}
+      {user?.role === 'admin' && <TeamSvMonthlyCard />}
       <MySvWeeklyChart />
 
       {/* Status filter pills (kept above the search row for easy phone access) */}

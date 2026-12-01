@@ -5494,6 +5494,53 @@ async def dashboard_my_sv_weekly(month: Optional[str] = None, engineer_id: Optio
     }
 
 
+@api_router.get("/dashboard/sv-team-monthly")
+async def dashboard_sv_team_monthly(month: Optional[str] = None):
+    """Admin: all site visits in a month — weekly totals, per-engineer counts and each engineer's visit list."""
+    _require_admin()
+    now = datetime.now(timezone.utc)
+    month_str = month or f"{now.year:04d}-{now.month:02d}"
+    try:
+        y, m = map(int, month_str.split("-"))
+    except Exception:
+        raise HTTPException(400, "month must be YYYY-MM")
+    rows = await db.site_visits.find(
+        {"$or": [{"visit_date": {"$regex": f"^{month_str}"}}, {"visit_date": {"$in": [None, ""]}, "created_at": {"$regex": f"^{month_str}"}}]},
+        {"_id": 0, "id": 1, "visit_code": 1, "project_visit_no": 1, "project_code": 1, "project_id": 1, "inspection_title": 1,
+         "visit_date": 1, "created_at": 1, "status": 1, "created_by_user_id": 1, "created_by_username": 1},
+    ).to_list(5000)
+    users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "username": 1, "name": 1}).to_list(500)}
+    weeks = [{"week": f"W{i+1}", "draft": 0, "submitted": 0, "total": 0} for i in range(5)]
+    by_eng: dict = {}
+    for r in rows:
+        d_str = (r.get("visit_date") or r.get("created_at") or "")[:10]
+        try:
+            day = int(d_str.split("-")[2])
+        except Exception:
+            continue
+        idx = min(4, max(0, (day - 1) // 7))
+        s = (r.get("status") or "").lower()
+        key = "draft" if s == "draft" else "submitted" if s == "submitted" else None
+        if key:
+            weeks[idx][key] += 1
+        weeks[idx]["total"] += 1
+        uid = r.get("created_by_user_id") or "unknown"
+        u = users.get(uid, {})
+        e = by_eng.setdefault(uid, {"user_id": uid, "name": u.get("name") or u.get("username") or r.get("created_by_username") or "Unknown",
+                                    "draft": 0, "submitted": 0, "total": 0, "visits": []})
+        if key:
+            e[key] += 1
+        e["total"] += 1
+        e["visits"].append({"id": r["id"], "visit_code": r.get("visit_code"), "project_visit_no": r.get("project_visit_no"),
+                            "project_code": r.get("project_code"), "project_id": r.get("project_id"),
+                            "title": r.get("inspection_title") or "", "date": d_str, "status": s})
+    for e in by_eng.values():
+        e["visits"].sort(key=lambda v: v["date"], reverse=True)
+    engineers = sorted(by_eng.values(), key=lambda e: -e["total"])
+    return {"month": month_str, "weeks": weeks, "total": sum(w["total"] for w in weeks),
+            "submitted": sum(w["submitted"] for w in weeks), "draft": sum(w["draft"] for w in weeks), "engineers": engineers}
+
+
 @api_router.get("/users/{user_id}/activity")
 async def user_activity_feed(user_id: str, limit: int = 100):
     """All activity_log events created by user_id, plus the user's own site visits.
