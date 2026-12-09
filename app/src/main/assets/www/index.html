@@ -80,7 +80,11 @@ button,select,input{font:inherit;color:inherit}
 .txt{width:100%;height:46px;border:1.5px solid var(--rule);background:var(--paper);padding:0 12px;font-size:16px;font-weight:600;border-radius:0;text-transform:uppercase}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .presets button{min-height:36px;border:1px solid color-mix(in srgb,var(--rule) 45%,transparent);background:transparent;padding:0 10px;font-size:13px;cursor:pointer}
-.seg.col{flex-direction:column}.seg.col button+button{border-left:0;border-top:1.5px solid var(--rule)}
+.seg.col{flex-direction:column}
+.markrow{display:flex;gap:8px;margin-bottom:10px}.markrow .btn{min-height:44px;font-size:15px}
+#bClear{flex:0 0 96px}
+.note{font-size:13.5px;color:var(--acc);margin:0 0 10px}
+.marking .stage{cursor:crosshair}.seg.col button+button{border-left:0;border-top:1.5px solid var(--rule)}
 .seg.col button{text-align:left;padding:0 14px}
 .btn{width:100%;min-height:50px;border:2px solid var(--rule);background:var(--acc);color:#fff;font-weight:800;font-size:16px;cursor:pointer;border-radius:0}
 .btn.sec{background:transparent;color:var(--ink)}
@@ -96,7 +100,12 @@ button,select,input{font:inherit;color:inherit}
 </style>
   <section id="sheetSec" hidden>
     <p class="lab" id="sheetLab">Sheets</p>
-    <div class="seg col" id="mode" role="group" aria-label="PDF output">
+    <div class="markrow">
+      <button class="btn sec" id="bMark">Mark sheets by hand</button>
+      <button class="btn sec" id="bClear" hidden>Clear</button>
+    </div>
+    <p class="note nar" id="markHint" hidden>Drag a box around each sheet on the preview. Tap a box to remove it. Tap Done when finished.</p>
+    <div class="seg col" id="mode" role="group" aria-label="PDF output" hidden>
       <button data-v="separate" aria-pressed="true">Separate PDF for each sheet</button>
       <button data-v="pages">One PDF, one sheet per page</button>
       <button data-v="one">Everything on one page</button>
@@ -208,6 +217,7 @@ button,select,input{font:inherit;color:inherit}
       </div>
     </div>
     <canvas id="cv"></canvas>
+    <canvas id="ov" style="pointer-events:none"></canvas>
     <div class="empty" id="empty">
       <div>
         <svg viewBox="0 0 260 170" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -691,50 +701,88 @@ button,select,input{font:inherit;color:inherit}
 
   // ---------- sheets: several title-block frames in model space ----------
   function findSheets(prims, tops) {
-    var cands = [];
-    tops.forEach(function (t) {
-      var e = t.e, ty = e.type, bb = null;
-      if (ty === "INSERT") {
-        if (t.b - t.a < 4) return;
-        bb = [Infinity, Infinity, -Infinity, -Infinity];
-        for (var i = t.a; i < t.b; i++) { var q = primBox(prims[i]); bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[2]), Math.max(bb[3], q[3])]; }
-      } else if ((ty === "LWPOLYLINE" || ty === "POLYLINE2D") && t.b - t.a === 1) {
-        var p = prims[t.a].p, n = p.length / 2;
-        if (n === 5 && Math.abs(p[0] - p[8]) < 1e-6 && Math.abs(p[1] - p[9]) < 1e-6) n = 4;
-        if (n !== 4 || !(prims[t.a].c || (e.flag & 1))) { if (n !== 4) return; }
-        for (var j = 0; j < 4; j++) {
-          var dx = p[2 * ((j + 1) % 4)] - p[2 * j], dy = p[2 * ((j + 1) % 4) + 1] - p[2 * j + 1], L = Math.hypot(dx, dy);
-          if (!(L > 0) || (Math.abs(dx) / L > 0.002 && Math.abs(dy) / L > 0.002)) return;
-        }
-        bb = primBox(prims[t.a]);
-      } else return;
+    var cands = [], all = extents(prims).all, AW = all[2] - all[0], AH = all[3] - all[1];
+    var minSide = Math.max(AW, AH) * 0.04;
+    function addBox(bb) {
       var w = bb[2] - bb[0], h = bb[3] - bb[1];
-      if (!(w > 0 && h > 0)) return;
+      if (!(w > 0 && h > 0) || Math.min(w, h) < minSide) return;
       var r = Math.max(w, h) / Math.min(w, h);
-      if (r < 1.2 || r > 2.6) return;
+      if (r < 1.15 || r > 3.2) return;
       cands.push({ b: bb, area: w * h });
+    }
+    // (a) whole block inserts such as a title-block/border block
+    tops.forEach(function (t) {
+      if (t.e.type !== "INSERT" || t.b - t.a < 4) return;
+      var bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (var i = t.a; i < t.b; i++) { var q = primBox(prims[i]); bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[2]), Math.max(bb[3], q[3])]; }
+      addBox(bb);
     });
+    // (b) any polyline that is an axis-aligned rectangle, also inside blocks
+    var tol = Math.max(AW, AH) * 1e-5;
+    prims.forEach(function (p) {
+      if (p.k !== 1 || p.p.length < 8 || p.p.length > 64) return;
+      var pts = [];
+      for (var i = 0; i < p.p.length; i += 2) {
+        var x = p.p[i], y = p.p[i + 1], L = pts[pts.length - 1];
+        if (!L || Math.abs(L[0] - x) > tol || Math.abs(L[1] - y) > tol) pts.push([x, y]);
+      }
+      if (pts.length > 2 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) <= tol && Math.abs(pts[0][1] - pts[pts.length - 1][1]) <= tol) pts.pop();
+      // drop collinear points
+      var c = [];
+      for (var j = 0; j < pts.length; j++) {
+        var A = pts[(j - 1 + pts.length) % pts.length], B = pts[j], C = pts[(j + 1) % pts.length];
+        var cr = (B[0] - A[0]) * (C[1] - B[1]) - (B[1] - A[1]) * (C[0] - B[0]);
+        if (Math.abs(cr) > tol * Math.max(AW, AH)) c.push(B);
+      }
+      if (c.length !== 4) return;
+      for (var k = 0; k < 4; k++) { var P = c[k], Q = c[(k + 1) % 4]; if (Math.abs(P[0] - Q[0]) > tol * 10 && Math.abs(P[1] - Q[1]) > tol * 10) return; }
+      addBox(primBox(p));
+    });
+    // (c) rectangles drawn with four separate lines
+    var hz = [], vt = [], lim = Math.max(AW, AH) * 0.04, gap = Math.max(AW, AH) * 0.002;
+    prims.forEach(function (p) {
+      if (p.k !== 1 || p.p.length !== 4) return;
+      var x0 = p.p[0], y0 = p.p[1], x1 = p.p[2], y1 = p.p[3];
+      if (Math.abs(y0 - y1) <= tol * 10 && Math.abs(x1 - x0) >= lim) hz.push([Math.min(x0, x1), Math.max(x0, x1), y0]);
+      else if (Math.abs(x0 - x1) <= tol * 10 && Math.abs(y1 - y0) >= lim) vt.push([Math.min(y0, y1), Math.max(y0, y1), x0]);
+    });
+    if (hz.length * hz.length < 4e6) {
+      var near = function (a, b) { return Math.abs(a - b) <= gap; };
+      for (var i1 = 0; i1 < hz.length; i1++) for (var i2 = 0; i2 < hz.length; i2++) {
+        var T = hz[i1], B2 = hz[i2];
+        if (!(T[2] > B2[2]) || !near(T[0], B2[0]) || !near(T[1], B2[1])) continue;
+        var hasL = vt.some(function (v) { return near(v[2], T[0]) && near(v[0], B2[2]) && near(v[1], T[2]); });
+        if (!hasL) continue;
+        var hasR = vt.some(function (v) { return near(v[2], T[1]) && near(v[0], B2[2]) && near(v[1], T[2]); });
+        if (hasR) addBox([T[0], B2[2], T[1], T[2]]);
+      }
+    }
     if (cands.length < 2) return [];
-    function inside(a, b, tol) { var tw = (b[2] - b[0]) * tol, th = (b[3] - b[1]) * tol; return a[0] >= b[0] - tw && a[1] >= b[1] - th && a[2] <= b[2] + tw && a[3] <= b[3] + th; }
+    function inside(a, b, tl) { var tw = (b[2] - b[0]) * tl, th = (b[3] - b[1]) * tl; return a[0] >= b[0] - tw && a[1] >= b[1] - th && a[2] <= b[2] + tw && a[3] <= b[3] + th; }
     cands.sort(function (x, y) { return y.area - x.area; });
     var keep = [];
-    cands.forEach(function (c) {
-      if (keep.some(function (k) { return inside(c.b, k.b, 0.01); })) return;
-      if (keep.some(function (k) { var ix = Math.min(c.b[2], k.b[2]) - Math.max(c.b[0], k.b[0]), iy = Math.min(c.b[3], k.b[3]) - Math.max(c.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * c.area; })) return;
-      keep.push(c);
+    cands.forEach(function (cd) {
+      if (keep.some(function (k) { return inside(cd.b, k.b, 0.01); })) return;
+      if (keep.some(function (k) { var ix = Math.min(cd.b[2], k.b[2]) - Math.max(cd.b[0], k.b[0]), iy = Math.min(cd.b[3], k.b[3]) - Math.max(cd.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * cd.area; })) return;
+      keep.push(cd);
     });
     var big = keep.length ? keep[0].area : 0;
-    keep = keep.filter(function (k) { return k.area >= big * 0.2; });
+    keep = keep.filter(function (k) { return k.area >= big * 0.15; });
     keep = keep.filter(function (k) {
       var n = 0;
-      for (var i = 0; i < prims.length && n < 15; i++) { var q = primBox(prims[i]), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
+      for (var i = 0; i < prims.length && n < 15; i++) { var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
       return n >= 15;
     });
     if (keep.length < 2) return [];
-    // reading order: rows top to bottom, then left to right
-    var minH = Math.min.apply(null, keep.map(function (k) { return k.b[3] - k.b[1]; }));
-    keep.sort(function (a, b) { var ya = (a.b[1] + a.b[3]) / 2, yb = (b.b[1] + b.b[3]) / 2; if (Math.abs(ya - yb) > minH / 2) return yb - ya; return a.b[0] - b.b[0]; });
-    return keep.map(function (k, i) { return { box: k.b, name: sheetTitle(prims, k.b) || "", no: i + 1 }; });
+    return order(keep.map(function (k) { return k.b; })).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
+  }
+  // reading order: rows top to bottom, then left to right
+  function order(boxes) {
+    var minH = Math.min.apply(null, boxes.map(function (b) { return b[3] - b[1]; }));
+    return boxes.slice().sort(function (a, b) { var ya = (a[1] + a[3]) / 2, yb = (b[1] + b[3]) / 2; if (Math.abs(ya - yb) > minH / 2) return yb - ya; return a[0] - b[0]; });
+  }
+  function makeSheets(prims, boxes) {
+    return order(boxes).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
   }
   function sheetTitle(prims, b) {
     var texts = prims.filter(function (p) { return p.k === 3 && p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]; });
@@ -877,7 +925,7 @@ button,select,input{font:inherit;color:inherit}
     ctx.setLineDash([]);
   }
 
-  var API = { build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 
@@ -985,7 +1033,7 @@ async function handle(file) {
     step(3, n ? "done" : "err", n ? `Drawing ready · ${n.toLocaleString("en-IN")} items` : "Nothing to plot in model space");
     bar(1);
     $("area").hidden = !S.res.bbox.outliers;
-    S.sel = -1; setupSheets();
+    S.sel = -1; S.manual = false; if (S.marking) setMarking(false); setupSheets();
     S.ver = ver; S.lastDb = db; chips(ver, db);
     $("pvT").textContent = file.name;
     $("empty").hidden = true;
@@ -1015,18 +1063,42 @@ function box() {
 const wmText = () => S.wmOn ? S.wm.trim().toUpperCase() : "";
 function wmStore() { try { localStorage.setItem("cc-dwg-wm", JSON.stringify({ t: S.wm, on: S.wmOn })); } catch (e) {} }
 const sheetName = sh => "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
-function setupSheets() {
+function setupSheets(askNow) {
   const sh = S.res.sheets, many = sh.length > 1;
-  $("sheetSec").hidden = !many; $("tabs").hidden = !many;
-  $("tabs").innerHTML = ""; $("ask").hidden = true;
-  if (!many) return;
-  $("sheetLab").textContent = sh.length + " sheets in this drawing";
+  $("sheetSec").hidden = false; $("tabs").hidden = !many; $("mode").hidden = !many;
+  $("tabs").innerHTML = ""; if (askNow !== false) $("ask").hidden = true;
+  $("sheetLab").textContent = many ? sh.length + " sheets in this drawing" + (S.manual ? " (marked by hand)" : "") : "Only one sheet found. If this drawing has more, mark them by hand.";
+  if (S.sel >= sh.length) S.sel = -1;
+  if (!many) { S.sel = -1; pdfLabel(); return; }
   const mk = (label, i) => { const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", i === S.sel ? "true" : "false");
     b.onclick = () => { S.sel = i; $("tabs").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false")); fitView(); render(); chips(S.ver, S.lastDb); }; $("tabs").appendChild(b); };
   mk("All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
+  pdfLabel();
+  if (askNow === false) return;
   $("askT").textContent = sh.length + " sheets found";
   $("askP").textContent = "This drawing has " + sh.length + " sheets: " + sh.map(x => x.name || ("Sheet " + x.no)).join(", ") + ". How do you want the PDF?";
   $("ask").hidden = false;
+}
+// ---------- marking sheets by hand ----------
+function setMarking(on) {
+  S.marking = on; document.documentElement.classList.toggle("marking", on);
+  $("bMark").textContent = on ? "Done" : "Mark sheets by hand";
+  $("markHint").hidden = !on; $("bClear").hidden = !on;
+  if (on) { S.sel = -1; $("ask").hidden = true; fitView(); render(); }
+  else if (S.res.sheets.length > 1 && S.manual) { setupSheets(true); render(); }
+}
+$("bMark").onclick = () => { if (S.res) setMarking(!S.marking); };
+$("bClear").onclick = () => { S.res.sheets = []; S.manual = true; setupSheets(false); render(); };
+function toWorld(cx, cy) { const m = S.map; return m ? [(cx * m.dpr - m.tx) / m.s, (m.ty - cy * m.dpr) / m.s] : null; }
+function addManual(b) {
+  const boxes = S.res.sheets.map(x => x.box).concat([b]);
+  S.res.sheets = R.makeSheets(S.res.prims, boxes); S.manual = true; setupSheets(false); render();
+}
+function removeManualAt(w) {
+  const i = S.res.sheets.findIndex(x => w[0] > x.box[0] && w[0] < x.box[2] && w[1] > x.box[1] && w[1] < x.box[3]);
+  if (i < 0) return false;
+  const boxes = S.res.sheets.map(x => x.box); boxes.splice(i, 1);
+  S.res.sheets = boxes.length ? R.makeSheets(S.res.prims, boxes) : []; S.manual = true; setupSheets(false); render(); return true;
 }
 $("ask").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { setMode(b.dataset.v); $("ask").hidden = true; }));
 function setMode(v) { S.mode = v; $("mode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === v ? "true" : "false")); pdfLabel(); }
@@ -1064,6 +1136,18 @@ function render() {
   const view = { s, tx, ty, dpr, pxPerPaperMM: k, paperS: f.s };
   drawNoBg(ctx, view);
   ctx.restore();
+  S.map = { s, tx, ty, dpr };
+  if (S.sel < 0 && S.res.sheets.length) {
+    ctx.save(); ctx.strokeStyle = "rgba(0,112,143,.9)"; ctx.fillStyle = "rgba(0,112,143,.9)"; ctx.lineWidth = 2 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.font = `700 ${13 * dpr}px Archivo, Arial, sans-serif`; ctx.textBaseline = "top";
+    S.res.sheets.forEach(x => {
+      const X = tx + x.box[0] * s, Y = ty - x.box[3] * s, W = (x.box[2] - x.box[0]) * s, H = (x.box[3] - x.box[1]) * s;
+      ctx.strokeRect(X, Y, W, H);
+      const lab = String(x.no); const tw = ctx.measureText(lab).width + 10 * dpr;
+      ctx.fillRect(X, Y, tw, 20 * dpr); ctx.fillStyle = "#fff"; ctx.fillText(lab, X + 5 * dpr, Y + 3 * dpr); ctx.fillStyle = "rgba(0,112,143,.9)";
+    });
+    ctx.restore();
+  }
   if (wmText()) R.watermarkCanvas(ctx, px, py, f.pw, f.ph, k, wmText());
 }
 function drawNoBg(ctx, view) {
@@ -1089,12 +1173,29 @@ function gStart() {
   const d = a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
   g = { c0: { x: c.x - r.left, y: c.y - r.top }, d0: d, n: a.length, sc: 1, dx: 0, dy: 0 };
 }
+const ov = $("ov"); let mk = null;
+function drawDrag() {
+  const r = stage.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr);
+  const c = ov.getContext("2d"); c.clearRect(0, 0, ov.width, ov.height);
+  if (!mk) return;
+  c.fillStyle = "rgba(0,112,143,.12)"; c.strokeStyle = "#00708f"; c.lineWidth = 2 * dpr;
+  const x = Math.min(mk.x0, mk.x1) * dpr, y = Math.min(mk.y0, mk.y1) * dpr, w = Math.abs(mk.x1 - mk.x0) * dpr, h = Math.abs(mk.y1 - mk.y0) * dpr;
+  c.fillRect(x, y, w, h); c.strokeRect(x, y, w, h);
+}
 stage.addEventListener("pointerdown", e => {
-  if (!S.view || e.target.closest(".ask")) return; stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!S.view || e.target.closest(".ask")) return;
+  if (S.marking && e.isPrimary && pts.size === 0) {
+    const r = stage.getBoundingClientRect();
+    stage.setPointerCapture(e.pointerId);
+    mk = { id: e.pointerId, x0: e.clientX - r.left, y0: e.clientY - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top };
+    return;
+  } stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (g) gEnd(); gStart();
   const now = Date.now(); if (pts.size === 1 && now - lastTap < 300) { fitView(); render(); g = null; } lastTap = now;
 });
 stage.addEventListener("pointermove", e => {
+  if (mk && e.pointerId === mk.id) { const r = stage.getBoundingClientRect(); mk.x1 = e.clientX - r.left; mk.y1 = e.clientY - r.top; drawDrag(); return; }
   if (!g || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const a = [...pts.values()], r = stage.getBoundingClientRect();
   const c = a.length > 1 ? { x: (a[0].x + a[1].x) / 2 - r.left, y: (a[0].y + a[1].y) / 2 - r.top } : { x: a[0].x - r.left, y: a[0].y - r.top };
@@ -1107,7 +1208,16 @@ function gEnd() {
   const v = S.view; v.x = v.x * g.sc + g.dx; v.y = v.y * g.sc + g.dy; v.k *= g.sc;
   g = null; render();
 }
-["pointerup", "pointercancel"].forEach(ev => stage.addEventListener(ev, e => { pts.delete(e.pointerId); gEnd(); if (pts.size) gStart(); }));
+["pointerup", "pointercancel"].forEach(ev => stage.addEventListener(ev, e => {
+  if (mk && e.pointerId === mk.id) {
+    const m = mk; mk = null; drawDrag();
+    if (ev === "pointercancel") return;
+    const a = toWorld(Math.min(m.x0, m.x1), Math.max(m.y0, m.y1)), b = toWorld(Math.max(m.x0, m.x1), Math.min(m.y0, m.y1));
+    if (Math.abs(m.x1 - m.x0) < 12 || Math.abs(m.y1 - m.y0) < 12) { removeManualAt(toWorld(m.x1, m.y1)); return; }
+    addManual([a[0], a[1], b[0], b[1]]); return;
+  }
+  pts.delete(e.pointerId); gEnd(); if (pts.size) gStart();
+}));
 const ro = new ResizeObserver(() => { if (S.res) { fitView(); render(); } }); ro.observe(stage);
 
 // ---------- options ----------

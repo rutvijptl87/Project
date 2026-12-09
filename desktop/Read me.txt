@@ -18,8 +18,10 @@ USE
   - Share PDF opens the Windows share menu (Mail, WhatsApp, Nearby sharing).
     Share DXF (Windows can't share this type) saves the file in
     Downloads\Creator DWG and selects it, ready to drag into WhatsApp or e-mail.
-  - Drawings with several sheets: choose separate PDFs (zip), one PDF with
-    one sheet per page, or everything on one page.
+  - Drawings with several sheets: the tool finds each title-block frame and
+    asks: separate PDFs (zip), one PDF with one sheet per page, or everything
+    on one page. If it does not find them, click "Mark sheets by hand" and
+    drag a box around each sheet on the preview, then click Done.
 
 OPEN DWG FILES DIRECTLY
   Right-click any .dwg -> Open with -> Choose another app ->
