@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DWG to DXF and PDF</title>
+<meta name="claude:search" content="A phone-friendly converter that opens an AutoCAD DWG drawing in the browser and saves it as a DXF file and a vector PDF. Pick a DWG, check the drawing in a zoomable preview, choose paper size and black or colour plotting, then download. Looks like a drafting sheet. Also called a DWG viewer, DWG to PDF plotter or CAD file converter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Narrow:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a site tool for a structural engineer - plain, exact, thumb-sized
+   IDEA: a plotter tray - a drawing sheet comes out, ready to send
+   PICTURE: the live sheet preview with paper edge, pinch to zoom
+   COLOUR and TYPE: drawing-paper white, ink black, CAD-cyan accent; Archivo + Archivo Narrow
+   LAYOUT: one column on phone: title, picker, preview, settings, downloads; two columns on desktop */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe6,#0f1416);--paper:light-dark(#ffffff,#161d20);--ink:light-dark(#121416,#e6ebec);--mute:light-dark(#5b6166,#9aa4a8);--rule:light-dark(#121416,#cfd7da);--acc:light-dark(#00708f,#3cc3e6);--accbg:light-dark(#e2f2f6,#12313a);--warn:light-dark(#a33a1a,#ff9a7a);--ok:light-dark(#11703a,#6fdc9a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2{margin:0;font-weight:800;line-height:1.05;text-wrap:balance}
+.nar{font-family:"Archivo Narrow",Archivo,sans-serif}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.sheet{max-width:1240px;margin:clamp(0px,2vw,24px) auto;border:2px solid var(--rule);background:var(--paper);display:grid;grid-template-columns:340px minmax(0,1fr)}
+.side{border-right:2px solid var(--rule);display:flex;flex-direction:column}
+.side>section,.main>section{border-bottom:1px solid var(--rule);padding:16px 18px}
+.lab{font-size:13px;color:var(--mute);margin:0 0 8px}
+.title h1{font-size:34px}
+.title p{margin:8px 0 0;font-size:15px;color:var(--mute)}
+.pick{display:block;position:relative;border:2px solid var(--rule);background:var(--ink);color:var(--paper);text-align:center;padding:16px;cursor:pointer}
+.pick strong{display:block;font-size:18px}
+.pick span{font-size:13px;opacity:.75}
+.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.fname{margin-top:10px;font-size:15px;overflow-wrap:anywhere;font-weight:600}
+.steps{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
+.steps li{display:flex;gap:8px;align-items:center;min-height:28px;color:var(--mute)}
+.steps li::before{content:"";width:10px;height:10px;border:1.5px solid currentColor;flex:none}
+.steps li.run{color:var(--acc)}.steps li.run::before{background:var(--accbg)}
+.steps li.done{color:var(--ink)}.steps li.done::before{background:var(--ok);border-color:var(--ok)}
+.steps li.err{color:var(--warn)}.steps li.err::before{background:var(--warn);border-color:var(--warn)}
+.bar{height:4px;background:color-mix(in srgb,var(--rule) 12%,transparent);margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+</style>
+<div class="sheet">
+<aside class="side">
+  <section class="title">
+    <h1>DWG to DXF + PDF</h1>
+    <p>Open an AutoCAD drawing on your phone, check it, and save it as DXF and as a vector PDF.</p>
+  </section>
+  <section>
+    <label class="pick" id="pickLbl">
+      <input type="file" id="file" accept=".dwg,.dxf,application/acad,image/vnd.dwg,application/dxf">
+      <strong>Choose DWG file</strong>
+      <span>DXF also accepted for PDF</span>
+    </label>
+    <div class="fname" id="fname"></div>
+    <ul class="steps nar" id="steps">
+      <li id="s0">Load converter (7.8 MB, first time)</li>
+      <li id="s1">Read drawing</li>
+      <li id="s2">Write DXF</li>
+      <li id="s3">Prepare drawing</li>
+    </ul>
+    <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+  </section>
+
+<style>
+.opts{display:grid;gap:12px}
+.seg{display:flex;border:1.5px solid var(--rule)}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;cursor:pointer;font-weight:600;font-size:15px}
+.seg button+button{border-left:1.5px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.dl{display:grid;gap:8px}
+.seg.col{flex-direction:column}.seg.col button+button{border-left:0;border-top:1.5px solid var(--rule)}
+.seg.col button{text-align:left;padding:0 14px}
+.btn{width:100%;min-height:50px;border:2px solid var(--rule);background:var(--acc);color:#fff;font-weight:800;font-size:16px;cursor:pointer;border-radius:0}
+.btn.sec{background:transparent;color:var(--ink)}
+.btn:disabled{opacity:.35;cursor:default}
+.in-app .z{display:none}
+.msg{font-size:14px;min-height:1.4em;margin-top:8px}
+.msg.err{color:var(--warn)}
+.foot{font-size:12.5px;color:var(--mute);line-height:1.45;margin-top:auto}
+.foot b{color:var(--ink)}
+</style>
+  <section id="sheetSec" hidden>
+    <p class="lab" id="sheetLab">Sheets</p>
+    <div class="seg col" id="mode" role="group" aria-label="PDF output">
+      <button data-v="separate" aria-pressed="true">Separate PDF for each sheet</button>
+      <button data-v="pages">One PDF, one sheet per page</button>
+      <button data-v="one">Everything on one page</button>
+    </div>
+  </section>
+  <section>
+    <p class="lab">Paper</p>
+    <div class="opts">
+      <div class="seg" id="paper" role="group" aria-label="Paper size">
+        <button data-v="A4">A4</button><button data-v="A3" aria-pressed="true">A3</button><button data-v="A2">A2</button><button data-v="A1">A1</button><button data-v="A0">A0</button>
+      </div>
+      <div class="seg" id="ink" role="group" aria-label="Plot colour">
+        <button data-v="mono" aria-pressed="true">Black</button><button data-v="color">Colour</button>
+      </div>
+      <div class="seg" id="lw" role="group" aria-label="Line weights">
+        <button data-v="dwg" aria-pressed="true">Drawing weights</button><button data-v="thin">All thin</button>
+      </div>
+      <div class="seg" id="area" role="group" aria-label="Area" hidden>
+        <button data-v="main" aria-pressed="true">Main drawing</button><button data-v="all">Everything</button>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="dl">
+      <button class="btn" id="bPdf" disabled>Download PDF</button>
+      <button class="btn sec" id="bDxf" disabled>Download DXF<span class="z"> (.zip)</span></button>
+    </div>
+    <div class="msg" id="msg" role="status"></div>
+  </section>
+  <section class="foot nar">
+    <b>Creator Consultant</b> · Airoli, Navi Mumbai<br>
+    Files stay on your phone: nothing is uploaded. Saved files go to Downloads/Creator DWG. Model space is plotted; layouts, SHX fonts (shown as Helvetica), 3D solids and xrefs are not. Converter engine: LibreDWG (GPL-3.0) via libredwg-web.
+  </section>
+</aside>
+
+<style>
+.main{display:flex;flex-direction:column;min-height:70vh}
+.pvbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.pvbar h2{font-size:20px;flex:1 1 200px;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.chips span{border:1px solid color-mix(in srgb,var(--rule) 40%,transparent);padding:2px 8px;white-space:nowrap}
+.zoom{display:flex;border:1.5px solid var(--rule)}
+.zoom button{min-width:46px;height:44px;border:0;background:transparent;cursor:pointer;font-weight:700;font-size:18px}
+.zoom button+button{border-left:1.5px solid var(--rule)}
+.stage{position:relative;flex:1;min-height:420px;background:color-mix(in srgb,var(--rule) 9%,var(--paper));overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+.empty svg{width:min(260px,70%);height:auto;display:block;margin:0 auto 14px;color:var(--rule)}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:8px 18px;border-bottom:1px solid var(--rule);scroll-snap-type:x proximity}
+.tabs button{flex:none;min-height:40px;border:1.5px solid var(--rule);background:transparent;padding:0 12px;cursor:pointer;font-size:14px;font-weight:600;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;scroll-snap-align:start}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.ask{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(2px)}
+.ask .card{background:var(--paper);border:2px solid var(--rule);padding:18px;width:min(380px,100%);display:grid;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.ask h2{font-size:24px}.ask p{margin:0 0 4px;color:var(--mute);font-size:15px}
+.ask button{min-height:52px;border:2px solid var(--rule);background:transparent;cursor:pointer;font-weight:700;font-size:16px;text-align:left;padding:8px 14px}
+.ask button:first-of-type{background:var(--acc);color:#fff;border-color:var(--acc)}
+.ask button span{display:block;font-weight:400;font-size:13px;opacity:.85}
+.hint{font-size:13px;color:var(--mute);padding:8px 18px;border-top:1px solid var(--rule)}
+@media(max-width:860px){
+  .sheet{grid-template-columns:minmax(0,1fr);margin:0;border-width:0}
+  .side{display:contents}.side>section{order:3}
+  .side>section.title{order:0}.side>section:nth-child(2){order:1}
+  .main{order:2;min-height:0;border-bottom:2px solid var(--rule)}
+  .stage{flex:none;min-height:0;height:62vh}
+  .foot{order:9}
+  .title h1{font-size:30px}
+}
+</style>
+<main class="main">
+  <section class="pvbar">
+    <h2 id="pvT">Preview</h2>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button id="zFit" aria-label="Fit sheet">⤢</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button>
+    </div>
+    <div class="chips nar" id="chips" style="flex-basis:100%"></div>
+  </section>
+  <div class="tabs nar" id="tabs" hidden></div>
+  <div class="stage" id="stage">
+    <div class="ask" id="ask" hidden role="dialog" aria-labelledby="askT">
+      <div class="card">
+        <h2 id="askT">3 sheets found</h2>
+        <p id="askP">This drawing has more than one sheet. How do you want the PDF?</p>
+        <button data-v="separate">Keep all separate<span>One PDF per sheet, in a .zip</span></button>
+        <button data-v="pages">One PDF, one sheet per page</button>
+        <button data-v="one">Everything on one page</button>
+      </div>
+    </div>
+    <canvas id="cv"></canvas>
+    <div class="empty" id="empty">
+      <div>
+        <svg viewBox="0 0 260 170" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="6" y="6" width="248" height="158"/><rect x="12" y="12" width="236" height="146" stroke-width=".8"/>
+          <rect x="176" y="126" width="72" height="32" stroke-width=".8"/><line x1="176" y1="140" x2="248" y2="140" stroke-width=".8"/>
+          <g stroke-dasharray="8 3 2 3" stroke-width=".7"><line x1="40" y1="20" x2="40" y2="120"/><line x1="100" y1="20" x2="100" y2="120"/><line x1="160" y1="20" x2="160" y2="120"/><line x1="24" y1="40" x2="176" y2="40"/><line x1="24" y1="100" x2="176" y2="100"/></g>
+          <g fill="currentColor" stroke="none"><rect x="35" y="35" width="10" height="10"/><rect x="95" y="35" width="10" height="10"/><rect x="155" y="35" width="10" height="10"/><rect x="35" y="95" width="10" height="10"/><rect x="95" y="95" width="10" height="10"/><rect x="155" y="95" width="10" height="10"/></g>
+          <line x1="45" y1="38" x2="95" y2="38"/><line x1="45" y1="42" x2="95" y2="42"/><line x1="105" y1="38" x2="155" y2="38"/><line x1="105" y1="42" x2="155" y2="42"/>
+          <line x1="45" y1="98" x2="95" y2="98"/><line x1="45" y1="102" x2="95" y2="102"/><line x1="105" y1="98" x2="155" y2="98"/><line x1="105" y1="102" x2="155" y2="102"/>
+        </svg>
+        Choose a DWG file to see the sheet here.
+      </div>
+    </div>
+  </div>
+  <div class="hint nar">Pinch or scroll to zoom, drag to move. Double-tap to fit.</div>
+</main>
+</div>
+
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script>
+/* DWG database -> flat 2D primitives -> canvas preview / jsPDF vector PDF.
+   Creator Consultant. Model space only. */
+(function (root) {
+  "use strict";
+  var TAU = Math.PI * 2;
+
+  // ---------- ACI colour table ----------
+  var ACI = (function () {
+    var t = [];
+    t[0] = [0, 0, 0];
+    var base = [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255], [128, 128, 128], [192, 192, 192]];
+    for (var i = 1; i <= 9; i++) t[i] = base[i - 1];
+    var vals = [1, 1, 0.8, 0.8, 0.6, 0.6, 0.5, 0.5, 0.3, 0.3];
+    for (i = 10; i <= 249; i++) {
+      var h = Math.floor((i - 10) / 10) * 15, k = (i - 10) % 10, v = vals[k], s = k % 2 ? 0.5 : 1;
+      t[i] = hsv(h, s, v);
+    }
+    var g = [51, 91, 132, 173, 214, 255];
+    for (i = 250; i <= 255; i++) t[i] = [g[i - 250], g[i - 250], g[i - 250]];
+    return t;
+  })();
+  function hsv(h, s, v) {
+    var c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c, r, g, b;
+    if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; } else if (h < 180) { r = 0; g = c; b = x; }
+    else if (h < 240) { r = 0; g = x; b = c; } else if (h < 300) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  // ---------- affine 2D: [a,b,c,d,e,f] x' = a*x + c*y + e ; y' = b*x + d*y + f ----------
+  var I = [1, 0, 0, 1, 0, 0];
+  function mul(m, n) { return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; }
+  function T(x, y) { return [1, 0, 0, 1, x, y]; }
+  function R(a) { var c = Math.cos(a), s = Math.sin(a); return [c, s, -s, c, 0, 0]; }
+  function S(x, y) { return [x, 0, 0, y, 0, 0]; }
+  function ap(m, x, y) { return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+  function vec(m, x, y) { return [m[0] * x + m[2] * y, m[1] * x + m[3] * y]; }
+  function ocs(e) { var z = e && e.extrusionDirection; return z && z.z < -0.5 ? S(-1, 1) : I; }
+
+  // ---------- geometry helpers ----------
+  function arcPts(cx, cy, r, a0, a1, ccw) {
+    if (ccw === false) { var t = a0; a0 = a1; a1 = t; }
+    var sw = a1 - a0; while (sw <= 1e-9) sw += TAU; if (sw > TAU + 1e-9) sw = TAU;
+    var n = Math.max(6, Math.ceil(sw / TAU * 72)), out = [];
+    for (var i = 0; i <= n; i++) { var a = a0 + sw * i / n; out.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+    if (ccw === false) { var rev = []; for (i = out.length - 2; i >= 0; i -= 2) rev.push(out[i], out[i + 1]); out = rev; }
+    return out;
+  }
+  function ellPts(c, maj, ratio, t0, t1, ccw) {
+    var mx = maj.x, my = maj.y, nx = -my * ratio, ny = mx * ratio;
+    if (ccw === false) { var t = t0; t0 = t1; t1 = t; }
+    var sw = t1 - t0; while (sw <= 1e-9) sw += TAU; if (sw > TAU + 1e-9) sw = TAU;
+    var n = Math.max(8, Math.ceil(sw / TAU * 96)), out = [];
+    for (var i = 0; i <= n; i++) { var a = t0 + sw * i / n; out.push(c.x + mx * Math.cos(a) + nx * Math.sin(a), c.y + my * Math.cos(a) + ny * Math.sin(a)); }
+    return out;
+  }
+  function bulgePts2(vs, closed) {
+    var out = [], n = vs.length;
+    if (!n) return out;
+    var segs = closed ? n : n - 1;
+    out.push(vs[0].x, vs[0].y);
+    for (var i = 0; i < segs; i++) {
+      var p = vs[i], q = vs[(i + 1) % n], b = p.bulge || 0;
+      if (Math.abs(b) < 1e-9) { out.push(q.x, q.y); continue; }
+      var th = 4 * Math.atan(b), dx = q.x - p.x, dy = q.y - p.y, ch = Math.hypot(dx, dy);
+      if (ch < 1e-12) continue;
+      var rad = ch / (2 * Math.abs(Math.sin(th / 2)));
+      var mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      var d = Math.sqrt(Math.max(0, rad * rad - ch * ch / 4));
+      // centre lies to the left of p->q for positive bulge (ccw) when |th|<pi
+      var sgn = (b > 0 ? 1 : -1) * (Math.abs(th) < Math.PI ? 1 : -1);
+      var cx = mx - sgn * d * dy / ch, cy = my + sgn * d * dx / ch;
+      var a0 = Math.atan2(p.y - cy, p.x - cx), steps = Math.max(4, Math.ceil(Math.abs(th) / TAU * 72));
+      for (var k = 1; k < steps; k++) { var a = a0 + th * k / steps; out.push(cx + rad * Math.cos(a), cy + rad * Math.sin(a)); }
+      out.push(q.x, q.y);
+    }
+    return out;
+  }
+  function bspline(deg, cps, knots, weights) {
+    var n = cps.length;
+    if (n < 2) return [];
+    if (!knots || knots.length !== n + deg + 1) { knots = []; for (var i = 0; i < n + deg + 1; i++) knots.push(i <= deg ? 0 : i >= n ? n - deg : i - deg); }
+    var lo = knots[deg], hi = knots[n], steps = Math.max(16, n * 10), out = [];
+    for (var s = 0; s <= steps; s++) {
+      var u = lo + (hi - lo) * s / steps; if (s === steps) u = hi - 1e-10;
+      var k = deg; while (k < n - 1 && u >= knots[k + 1]) k++;
+      var d = [];
+      for (var j = 0; j <= deg; j++) { var P = cps[k - deg + j], w = weights ? (weights[k - deg + j] || 1) : 1; d.push([P.x * w, P.y * w, w]); }
+      for (var r = 1; r <= deg; r++) for (j = deg; j >= r; j--) {
+        var idx = k - deg + j, den = knots[idx + deg - r + 1] - knots[idx], al = den ? (u - knots[idx]) / den : 0;
+        d[j] = [(1 - al) * d[j - 1][0] + al * d[j][0], (1 - al) * d[j - 1][1] + al * d[j][1], (1 - al) * d[j - 1][2] + al * d[j][2]];
+      }
+      out.push(d[deg][0] / d[deg][2], d[deg][1] / d[deg][2]);
+    }
+    return out;
+  }
+  function catmull(pts) {
+    var out = [], n = pts.length;
+    if (n < 2) return out;
+    for (var i = 0; i < n - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+      for (var s = 0; s < 10; s++) {
+        var t = s / 10, t2 = t * t, t3 = t2 * t;
+        out.push(0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3));
+      }
+    }
+    out.push(pts[n - 1].x, pts[n - 1].y);
+    return out;
+  }
+
+  // ---------- text cleanup ----------
+  function acadChars(s) {
+    return String(s || "").replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoOkK]/g, "").replace(/%%%/g, "%")
+      .replace(/\\U\+([0-9A-Fa-f]{4})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); });
+  }
+  function mtextLines(s) {
+    s = acadChars(s);
+    s = s.replace(/\\\\/g, "\u0001").replace(/\\[{}]/g, function (m) { return m === "\\{" ? "\u0002" : "\u0003"; });
+    s = s.replace(/\\S([^;]*?)[\^#\/]([^;]*?);/g, "$1/$2");
+    s = s.replace(/\\P/g, "\n");
+    s = s.replace(/\\[fFhHcCtTqQwWaAp][^;\\\n]*;/g, "");
+    s = s.replace(/\\[nN]/g, "\n").replace(/\\~/g, " ").replace(/\\[LlOoKkX]/g, "").replace(/[{}]/g, "");
+    s = s.replace(/\u0001/g, "\\").replace(/\u0002/g, "{").replace(/\u0003/g, "}");
+    return s.split("\n");
+  }
+
+  // ---------- build primitives ----------
+  function build(db, opt) {
+    opt = opt || {};
+    var layers = {}, ltypes = {}, blocksByName = {}, blocksByHandle = {};
+    (db.tables.LAYER && db.tables.LAYER.entries || []).forEach(function (l) { layers[l.name] = l; });
+    (db.tables.LTYPE && db.tables.LTYPE.entries || []).forEach(function (l) { ltypes[(l.name || "").toUpperCase()] = l; });
+    (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries || []).forEach(function (b) { blocksByName[b.name] = b; blocksByName[(b.name || "").toUpperCase()] = b; blocksByHandle[b.handle] = b; });
+    var styles = {};
+    (db.tables.STYLE && db.tables.STYLE.entries || []).forEach(function (st) { styles[(st.name || "").toUpperCase()] = st; });
+    function textH(h, styleName) {
+      if (h > 0) return h;
+      var st = styles[(styleName || "STANDARD").toUpperCase()];
+      return (st && (st.fixedTextHeight > 0 ? st.fixedTextHeight : st.lastHeight > 0 ? st.lastHeight : 0)) || hdr.TEXTSIZE || 2.5;
+    }
+    var hdr = db.header || {}, LTS = (hdr.LTSCALE || 1) * (hdr.CELTSCALE || 1);
+    var prims = [], stats = { drawn: 0, skipped: {} };
+    function skip(t) { stats.skipped[t] = (stats.skipped[t] || 0) + 1; }
+
+    function layerOf(e, ctx) { var n = e.layer === "0" && ctx.layer ? ctx.layer : e.layer; return layers[n]; }
+    function colorOf(e, ctx) {
+      var ci = e.colorIndex;
+      if (e.color !== undefined && e.color !== null && e.colorIndex !== 256 && e.colorIndex !== 0 && e.color >= 0 && e.color <= 0xffffff && e.colorName === "TRUECOLOR") return [(e.color >> 16) & 255, (e.color >> 8) & 255, e.color & 255];
+      if (ci === 0) return ctx.color || [0, 0, 0];
+      if (ci === 256 || ci === undefined || ci === null) { var L = layerOf(e, ctx); ci = L ? Math.abs(L.colorIndex) : 7; }
+      return ACI[ci] || [0, 0, 0];
+    }
+    var LWT = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+    function lwVal(w) { // DWG stores an index 0-23, 29 bylayer, 30 byblock, 31 default
+      if (w === undefined || w === null) return "L";
+      if (w === 29 || w === -1) return "L"; if (w === 30 || w === -2) return "B"; if (w === 31 || w === -3) return -1;
+      if (w >= 0 && w < LWT.length) return LWT[w] / 100;
+      return w > 23 ? w / 100 : -1;
+    }
+    function lwOf(e, ctx) {
+      var w = lwVal(e.lineweight);
+      if (w === "B") return ctx.lw;
+      if (w === "L") { var L = layerOf(e, ctx); w = L ? lwVal(L.lineweight) : -1; if (typeof w !== "number") w = -1; }
+      return w; // mm, -1 = default
+    }
+    function ltOf(e, ctx) {
+      var n = (e.lineType || "").toUpperCase();
+      if (n === "BYBLOCK") return ctx.lt;
+      if (!n || n === "BYLAYER") { var L = layerOf(e, ctx); n = L ? (L.lineType || "").toUpperCase() : ""; }
+      var lt = ltypes[n];
+      if (!lt || !lt.pattern || !lt.pattern.length) return null;
+      var pat = lt.pattern.map(function (p) { return p.elementLength; });
+      if (!pat.some(function (v) { return v < 0; })) return null;
+      return { pat: pat, scale: LTS * (e.lineTypeScale || 1) };
+    }
+    function visible(e, ctx) {
+      if (e.isVisible === false) return false;
+      var L = layerOf(e, ctx);
+      if (L && (L.off || L.frozen || L.colorIndex < 0)) return false;
+      if (L && /^defpoints$/i.test(L.name)) return false;
+      return true;
+    }
+    function props(e, ctx) { return { col: colorOf(e, ctx), lw: lwOf(e, ctx), lt: ltOf(e, ctx), ltm: ctx.ltm }; }
+    function emitPl(m, pts, closed, pr, widthUnits) {
+      if (pts.length < 4) return;
+      var o = new Array(pts.length);
+      for (var i = 0; i < pts.length; i += 2) { var p = ap(m, pts[i], pts[i + 1]); o[i] = p[0]; o[i + 1] = p[1]; }
+      var sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      prims.push({ k: 1, p: o, c: !!closed, col: pr.col, lw: pr.lw, lt: pr.lt ? { pat: pr.lt.pat, s: pr.lt.scale * sc } : null, wu: widthUnits ? widthUnits * sc : 0 });
+      stats.drawn++;
+    }
+    function emitFill(m, rings, pr) {
+      var rs = rings.filter(function (r) { return r.length >= 6; }).map(function (r) {
+        var o = new Array(r.length); for (var i = 0; i < r.length; i += 2) { var p = ap(m, r[i], r[i + 1]); o[i] = p[0]; o[i + 1] = p[1]; } return o;
+      });
+      if (rs.length) { prims.push({ k: 2, r: rs, col: pr.col }); stats.drawn++; }
+    }
+    function emitText(m, s, x, y, h, rot, ha, va, pr, wf) {
+      s = String(s); if (!s.trim() || !(h > 0)) return;
+      var p = ap(m, x, y), d = vec(m, Math.cos(rot), Math.sin(rot)), up = vec(m, -Math.sin(rot) * h, Math.cos(rot) * h);
+      var hh = Math.hypot(up[0], up[1]);
+      prims.push({ k: 3, s: s, x: p[0], y: p[1], h: hh, a: Math.atan2(d[1], d[0]), ha: ha, va: va, col: pr.col, wf: wf || 1 });
+      stats.drawn++; stats.texts = (stats.texts || 0) + 1;
+    }
+
+    function ent(e, m, ctx, depth) {
+      if (!visible(e, ctx)) return;
+      var t = e.type, pr, mm;
+      try {
+        switch (t) {
+          case "LINE": pr = props(e, ctx); emitPl(m, [e.startPoint.x, e.startPoint.y, e.endPoint.x, e.endPoint.y], false, pr); break;
+          case "CIRCLE": pr = props(e, ctx); mm = mul(m, ocs(e)); emitPl(mm, arcPts(e.center.x, e.center.y, e.radius, 0, TAU), true, pr); break;
+          case "ARC": pr = props(e, ctx); mm = mul(m, ocs(e)); emitPl(mm, arcPts(e.center.x, e.center.y, e.radius, e.startAngle, e.endAngle), false, pr); break;
+          case "ELLIPSE": pr = props(e, ctx); emitPl(m, ellPts(e.center, e.majorAxisEndPoint, e.axisRatio, e.startAngle, e.endAngle), false, pr); break;
+          case "LWPOLYLINE": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var cl = (e.flag & 1) || (e.flag & 512);
+            emitPl(mm, bulgePts2(e.vertices || [], cl), cl, pr, e.constantWidth || 0);
+            break;
+          }
+          case "POLYLINE2D": case "POLYLINE3D": {
+            pr = props(e, ctx); mm = t === "POLYLINE2D" ? mul(m, ocs(e)) : m;
+            var vs = (e.vertices || []).filter(function (v) { return !((v.flag || 0) & 16); }); // skip spline frame ctrl
+            var cl2 = !!(e.flag & 1);
+            emitPl(mm, t === "POLYLINE2D" ? bulgePts2(vs, cl2) : [].concat.apply([], vs.map(function (v) { return [v.x, v.y]; })).concat(cl2 && vs.length ? [vs[0].x, vs[0].y] : []), cl2, pr, e.startWidth || 0);
+            break;
+          }
+          case "SPLINE": {
+            pr = props(e, ctx);
+            var pts = (e.controlPoints && e.controlPoints.length >= 2) ? bspline(e.degree || 3, e.controlPoints, e.knots, e.weights) : catmull(e.fitPoints || []);
+            emitPl(m, pts, false, pr); break;
+          }
+          case "SOLID": case "TRACE": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var c1 = e.corner1, c2 = e.corner2, c3 = e.corner3, c4 = e.corner4 || e.corner3;
+            emitFill(mm, [[c1.x, c1.y, c2.x, c2.y, c4.x, c4.y, c3.x, c3.y]], pr); break;
+          }
+          case "3DFACE": {
+            pr = props(e, ctx); var f = [e.corner1, e.corner2, e.corner3, e.corner4 || e.corner3];
+            emitPl(m, [].concat.apply([], f.map(function (q) { return [q.x, q.y]; })), true, pr); break;
+          }
+          case "POINT": break;
+          case "TEXT": case "ATTRIB": {
+            if (t === "ATTRIB" && (e.flags & 1)) break;
+            var tx = t === "ATTRIB" ? e.text : e;
+            if (!tx) break;
+            pr = props(e, ctx); mm = mul(m, ocs(tx));
+            var ha = tx.halign || 0, va = tx.valign || 0, useEnd = (ha || va) && !(ha === 3 || ha === 5) && tx.endPoint && (tx.endPoint.x || tx.endPoint.y);
+            var P = useEnd ? tx.endPoint : tx.startPoint;
+            if (t === "ATTRIB" && useEnd && e.alignmentPoint && (e.alignmentPoint.x || e.alignmentPoint.y)) P = e.alignmentPoint;
+            var HA = ha === 1 || ha === 4 ? "C" : ha === 2 ? "R" : "L", VA = ha === 4 ? "M" : va === 3 ? "T" : va === 2 ? "M" : va === 1 ? "B" : "BL";
+            emitText(mm, acadChars(tx.text), P.x, P.y, textH(tx.textHeight, tx.styleName), tx.rotation || 0, HA, VA, pr, tx.xScale || 1);
+            break;
+          }
+          case "MTEXT": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var lines = mtextLines(e.text), h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1);
+            var rot = e.direction && (e.direction.x || e.direction.y) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
+            var ap_ = e.attachmentPoint || 1, col = (ap_ - 1) % 3, row = Math.floor((ap_ - 1) / 3);
+            var HA2 = col === 0 ? "L" : col === 1 ? "C" : "R";
+            var total = (lines.length - 1) * ls + h;
+            var y0;
+            if (row === 0) y0 = -h; else if (row === 1) y0 = (total / 2) - h; else y0 = (lines.length - 1) * ls;
+            var cs = Math.cos(rot), sn = Math.sin(rot);
+            lines.forEach(function (ln, i) {
+              var oy = y0 - i * ls;
+              emitText(mm, ln, e.insertionPoint.x - sn * oy, e.insertionPoint.y + cs * oy, h, rot, HA2, "BL", pr, 1);
+            });
+            break;
+          }
+          case "INSERT": {
+            var b = blocksByName[e.name] || blocksByName[(e.name || "").toUpperCase()];
+            if (!b || depth > 12) { skip("INSERT (missing block)"); break; }
+            pr = props(e, ctx);
+            var bp = b.basePoint || { x: 0, y: 0 };
+            var nc = Math.max(1, e.columnCount || 1), nr = Math.max(1, e.rowCount || 1);
+            var nctx = { layer: e.layer === "0" ? ctx.layer : e.layer, color: pr.col, lw: pr.lw, lt: pr.lt, ltm: ctx.ltm };
+            var base = mul(mul(m, ocs(e)), mul(T(e.insertionPoint.x, e.insertionPoint.y), R(e.rotation || 0)));
+            for (var ci_ = 0; ci_ < nc; ci_++) for (var ri = 0; ri < nr; ri++) {
+              var M2 = mul(base, mul(T(ci_ * (e.columnSpacing || 0), ri * (e.rowSpacing || 0)), mul(S(e.xScale || 1, e.yScale || 1), T(-bp.x, -bp.y))));
+              (b.entities || []).forEach(function (s) { ent(s, M2, nctx, depth + 1); });
+            }
+            (e.attribs || []).forEach(function (a) { ent(a, m, ctx, depth + 1); });
+            break;
+          }
+          case "DIMENSION": case "ACAD_TABLE": {
+            var b2 = t === "DIMENSION" ? (blocksByName[e.name] || blocksByName[(e.name || "").toUpperCase()]) : blocksByHandle[e.blockRecordHandle];
+            pr = props(e, ctx);
+            if (b2 && b2.entities && b2.entities.length) {
+              var nctx2 = { layer: e.layer, color: pr.col, lw: pr.lw, lt: pr.lt };
+              var M3 = t === "DIMENSION" && e.insertionPoint && (e.insertionPoint.x || e.insertionPoint.y) ? mul(m, T(e.insertionPoint.x, e.insertionPoint.y)) : m;
+              b2.entities.forEach(function (s) { ent(s, M3, nctx2, depth + 1); });
+            } else if (t === "DIMENSION" && e.textPoint) {
+              var txt = e.text && e.text !== "<>" ? e.text.replace("<>", String(Math.round(e.measurement))) : String(Math.round(e.measurement || 0));
+              emitText(m, txt, e.textPoint.x, e.textPoint.y, hdr.DIMTXT || 2.5, e.textRotation || 0, "C", "M", pr, 1);
+            } else skip(t);
+            break;
+          }
+          case "LEADER": { pr = props(e, ctx); emitPl(m, [].concat.apply([], (e.vertices || []).map(function (v) { return [v.x, v.y]; })), false, pr); break; }
+          case "MULTILEADER": {
+            pr = props(e, ctx);
+            (e.leaderSections || []).forEach(function (sec) {
+              (sec.leaderLines || []).forEach(function (ll) {
+                var pts2 = [].concat.apply([], (ll.vertices || []).map(function (v) { return [v.x, v.y]; }));
+                if (sec.lastLeaderLinePoint) pts2.push(sec.lastLeaderLinePoint.x, sec.lastLeaderLinePoint.y);
+                emitPl(m, pts2, false, pr);
+              });
+              if (sec.lastLeaderLinePoint && sec.doglegVector && sec.doglegLength) {
+                var L0 = sec.lastLeaderLinePoint;
+                emitPl(m, [L0.x, L0.y, L0.x + sec.doglegVector.x * sec.doglegLength, L0.y + sec.doglegVector.y * sec.doglegLength], false, pr);
+              }
+            });
+            if (e.hasMText && e.textContent && e.textAnchor) {
+              var ml = mtextLines(e.textContent), th = e.textHeight || 2.5;
+              ml.forEach(function (ln, i) { emitText(m, ln, e.textAnchor.x, e.textAnchor.y - th - i * th * 5 / 3, th, e.textRotation || 0, "L", "BL", pr, 1); });
+            }
+            break;
+          }
+          case "HATCH": hatch(e, m, ctx); break;
+          case "MLINE": {
+            pr = props(e, ctx);
+            emitPl(m, [].concat.apply([], (e.vertices || []).map(function (v) { return [v.vertex.x, v.vertex.y]; })), !!(e.flags & 2), pr); break;
+          }
+          case "OLE2FRAME": skip("OLE (pasted Word/Excel)"); break;
+          case "ATTDEF": case "VIEWPORT": case "XLINE": case "RAY": case "WIPEOUT": break;
+          default: skip(t);
+        }
+      } catch (err) { skip(t + " (error)"); }
+    }
+
+    function hatchRings(e) {
+      var rings = [];
+      (e.boundaryPaths || []).forEach(function (bp) {
+        if (bp.vertices) { var r = bulgePts2(bp.vertices, true); rings.push(r); return; }
+        var r2 = [];
+        (bp.edges || []).forEach(function (ed) {
+          var seg;
+          if (ed.type === 1) seg = [ed.start.x, ed.start.y, ed.end.x, ed.end.y];
+          else if (ed.type === 2) seg = arcPts(ed.center.x, ed.center.y, ed.radius, ed.startAngle, ed.endAngle, ed.isCCW === undefined ? true : !!ed.isCCW);
+          else if (ed.type === 3) seg = ellPts(ed.center, ed.end, ed.lengthOfMinorAxis, ed.startAngle, ed.endAngle, ed.isCCW === undefined ? true : !!ed.isCCW);
+          else if (ed.type === 4) seg = ed.controlPoints && ed.controlPoints.length ? bspline(ed.degree || 3, ed.controlPoints, ed.knots, ed.controlPoints.map(function (c) { return c.weight || 1; })) : catmull(ed.fitDatum || []);
+          if (seg) for (var i = 0; i < seg.length; i++) r2.push(seg[i]);
+        });
+        rings.push(r2);
+      });
+      return rings.filter(function (r) { return r.length >= 6; });
+    }
+    function hatch(e, m, ctx) {
+      var pr = props(e, ctx), mm = mul(m, ocs(e)), rings = hatchRings(e);
+      if (!rings.length) return;
+      if (e.solidFill === 1 || /^SOLID$/i.test(e.patternName || "")) { emitFill(mm, rings, pr); return; }
+      // pattern lines clipped to rings (even-odd), in hatch OCS
+      var bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      rings.forEach(function (r) { for (var i = 0; i < r.length; i += 2) { bx0 = Math.min(bx0, r[i]); bx1 = Math.max(bx1, r[i]); by0 = Math.min(by0, r[i + 1]); by1 = Math.max(by1, r[i + 1]); } });
+      var budget = 4000, segs = [];
+      (e.definitionLines || []).forEach(function (dl) {
+        var dx = Math.cos(dl.angle), dy = Math.sin(dl.angle), nx = -dy, ny = dx;
+        var step = dl.offset.x * nx + dl.offset.y * ny, shift = dl.offset.x * dx + dl.offset.y * dy;
+        if (Math.abs(step) < 1e-9) return;
+        var corners = [[bx0, by0], [bx1, by0], [bx0, by1], [bx1, by1]], smin = Infinity, smax = -Infinity, tmin = Infinity, tmax = -Infinity;
+        corners.forEach(function (c) { var s = (c[0] - dl.base.x) * nx + (c[1] - dl.base.y) * ny; smin = Math.min(smin, s); smax = Math.max(smax, s); });
+        var k0 = Math.ceil(Math.min(smin / step, smax / step)), k1 = Math.floor(Math.max(smin / step, smax / step));
+        if (k1 - k0 > budget) return;
+        budget -= (k1 - k0);
+        var dash = dl.dashLengths || [], dtot = dash.reduce(function (a, v) { return a + Math.abs(v); }, 0);
+        for (var k = k0; k <= k1; k++) {
+          var ox = dl.base.x + k * dl.offset.x, oy = dl.base.y + k * dl.offset.y, ts = [];
+          rings.forEach(function (r) {
+            var n = r.length / 2;
+            for (var i = 0; i < n; i++) {
+              var ax = r[2 * i], ay = r[2 * i + 1], cx = r[(2 * i + 2) % r.length], cy = r[(2 * i + 3) % r.length];
+              var ex = cx - ax, ey = cy - ay, den = dx * ey - dy * ex;
+              if (Math.abs(den) < 1e-12) continue;
+              var u = ((ax - ox) * ey - (ay - oy) * ex) / den, v = ((ax - ox) * dy - (ay - oy) * dx) / den;
+              if (v >= 0 && v < 1) ts.push(u);
+            }
+          });
+          ts.sort(function (a, b) { return a - b; });
+          for (var j = 0; j + 1 < ts.length; j += 2) {
+            var t0 = ts[j], t1 = ts[j + 1];
+            if (!dash.length || dtot < 1e-9) { segs.push(ox + dx * t0, oy + dy * t0, ox + dx * t1, oy + dy * t1); continue; }
+            var start = Math.floor(t0 / dtot) * dtot, guard = 0;
+            for (var p = start; p < t1 && guard < 2000; guard++) {
+              for (var q = 0; q < dash.length && p < t1; q++) {
+                var L = dash[q], a = p, b = p + Math.abs(L);
+                if (L >= 0) { var s0 = Math.max(a, t0), s1 = Math.min(L === 0 ? a + dtot * 0.02 : b, t1); if (s1 > s0) segs.push(ox + dx * s0, oy + dy * s0, ox + dx * s1, oy + dy * s1); }
+                p = b;
+              }
+            }
+          }
+        }
+      });
+      for (var i = 0; i < segs.length; i += 4) emitPl(mm, [segs[i], segs[i + 1], segs[i + 2], segs[i + 3]], false, { col: pr.col, lw: pr.lw, lt: null });
+      if (!segs.length && budget <= 0) emitFill(mm, rings, { col: [200, 200, 200] });
+    }
+
+    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null };
+    var ents = db.entities && db.entities.length ? db.entities : ((blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"] || {}).entities || []);
+    var tops = [];
+    ents.forEach(function (e) { if (e.isInPaperSpace) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
+    var out = { prims: prims, stats: stats, bbox: extents(prims) };
+    out.sheets = findSheets(prims, tops);
+    return out;
+  }
+
+  function primBox(p) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, i, a;
+    function add(x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (p.k === 1) for (i = 0; i < p.p.length; i += 2) add(p.p[i], p.p[i + 1]);
+    else if (p.k === 2) p.r.forEach(function (r) { for (i = 0; i < r.length; i += 2) add(r[i], r[i + 1]); });
+    else { var w = p.s.length * p.h * 0.75 * p.wf; add(p.x, p.y); add(p.x + w * Math.cos(p.a), p.y + w * Math.sin(p.a)); add(p.x - p.h * Math.sin(p.a), p.y + p.h * Math.cos(p.a)); }
+    return [x0, y0, x1, y1];
+  }
+  function extents(prims) {
+    var all = [Infinity, Infinity, -Infinity, -Infinity], cx = [], cy = [];
+    prims.forEach(function (p) {
+      var b = primBox(p); if (!isFinite(b[0])) return;
+      all = [Math.min(all[0], b[0]), Math.min(all[1], b[1]), Math.max(all[2], b[2]), Math.max(all[3], b[3])];
+      cx.push((b[0] + b[2]) / 2); cy.push((b[1] + b[3]) / 2);
+    });
+    if (!isFinite(all[0])) return { all: [0, 0, 100, 100], main: [0, 0, 100, 100] };
+    cx.sort(function (a, b) { return a - b; }); cy.sort(function (a, b) { return a - b; });
+    var n = cx.length, lo = Math.floor(n * 0.005), hi = Math.max(lo, Math.ceil(n * 0.995) - 1);
+    var main = [cx[lo], cy[lo], cx[hi], cy[hi]], mw = main[2] - main[0], mh = main[3] - main[1];
+    main = [main[0] - mw * 0.03, main[1] - mh * 0.03, main[2] + mw * 0.03, main[3] + mh * 0.03];
+    var aw = all[2] - all[0], ah = all[3] - all[1];
+    var outliers = n > 50 && mw > 0 && mh > 0 && aw * ah > 40 * mw * mh;
+    return { all: all, main: outliers ? main : all, outliers: outliers };
+  }
+
+  // ---------- page fitting ----------
+  var PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+  function fit(box, paper, margin) {
+    var w = box[2] - box[0] || 1, h = box[3] - box[1] || 1, P = PAPER[paper] || PAPER.A3;
+    var land = w >= h, pw = land ? P[0] : P[1], ph = land ? P[1] : P[0];
+    var s = Math.min((pw - 2 * margin) / w, (ph - 2 * margin) / h);
+    var ox = (pw - w * s) / 2, oy = (ph - h * s) / 2;
+    return { pw: pw, ph: ph, s: s, ox: ox, oy: oy, box: box, land: land };
+  }
+  function lwmm(p, f, opt) {
+    if (p.wu) return Math.max(0.13, p.wu * f.s);
+    if (opt.lw === "thin") return 0.13;
+    return p.lw > 0 ? Math.max(0.09, p.lw) : 0.18;
+  }
+  function inkOf(col, opt) {
+    if (opt.mono) return [0, 0, 0];
+    var r = col[0], g = col[1], b = col[2];
+    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum > 215) return [0, 0, 0];      // white/very light on paper -> black
+    if (lum > 160) { r *= 0.7; g *= 0.7; b *= 0.7; }
+    return [Math.round(r), Math.round(g), Math.round(b)];
+  }
+  function dashMM(p, f) {
+    if (!p.lt) return null;
+    var d = p.lt.pat.map(function (v) { return Math.max(0.25, Math.abs(v) * p.lt.s * f.s); });
+    var tot = d.reduce(function (a, v) { return a + v; }, 0);
+    if (tot < 1) return null;
+    return d;
+  }
+
+  // ---------- sheets: several title-block frames in model space ----------
+  function findSheets(prims, tops) {
+    var cands = [];
+    tops.forEach(function (t) {
+      var e = t.e, ty = e.type, bb = null;
+      if (ty === "INSERT") {
+        if (t.b - t.a < 4) return;
+        bb = [Infinity, Infinity, -Infinity, -Infinity];
+        for (var i = t.a; i < t.b; i++) { var q = primBox(prims[i]); bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[2]), Math.max(bb[3], q[3])]; }
+      } else if ((ty === "LWPOLYLINE" || ty === "POLYLINE2D") && t.b - t.a === 1) {
+        var p = prims[t.a].p, n = p.length / 2;
+        if (n === 5 && Math.abs(p[0] - p[8]) < 1e-6 && Math.abs(p[1] - p[9]) < 1e-6) n = 4;
+        if (n !== 4 || !(prims[t.a].c || (e.flag & 1))) { if (n !== 4) return; }
+        for (var j = 0; j < 4; j++) {
+          var dx = p[2 * ((j + 1) % 4)] - p[2 * j], dy = p[2 * ((j + 1) % 4) + 1] - p[2 * j + 1], L = Math.hypot(dx, dy);
+          if (!(L > 0) || (Math.abs(dx) / L > 0.002 && Math.abs(dy) / L > 0.002)) return;
+        }
+        bb = primBox(prims[t.a]);
+      } else return;
+      var w = bb[2] - bb[0], h = bb[3] - bb[1];
+      if (!(w > 0 && h > 0)) return;
+      var r = Math.max(w, h) / Math.min(w, h);
+      if (r < 1.2 || r > 2.6) return;
+      cands.push({ b: bb, area: w * h });
+    });
+    if (cands.length < 2) return [];
+    function inside(a, b, tol) { var tw = (b[2] - b[0]) * tol, th = (b[3] - b[1]) * tol; return a[0] >= b[0] - tw && a[1] >= b[1] - th && a[2] <= b[2] + tw && a[3] <= b[3] + th; }
+    cands.sort(function (x, y) { return y.area - x.area; });
+    var keep = [];
+    cands.forEach(function (c) {
+      if (keep.some(function (k) { return inside(c.b, k.b, 0.01); })) return;
+      if (keep.some(function (k) { var ix = Math.min(c.b[2], k.b[2]) - Math.max(c.b[0], k.b[0]), iy = Math.min(c.b[3], k.b[3]) - Math.max(c.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * c.area; })) return;
+      keep.push(c);
+    });
+    var big = keep.length ? keep[0].area : 0;
+    keep = keep.filter(function (k) { return k.area >= big * 0.2; });
+    keep = keep.filter(function (k) {
+      var n = 0;
+      for (var i = 0; i < prims.length && n < 15; i++) { var q = primBox(prims[i]), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
+      return n >= 15;
+    });
+    if (keep.length < 2) return [];
+    // reading order: rows top to bottom, then left to right
+    var minH = Math.min.apply(null, keep.map(function (k) { return k.b[3] - k.b[1]; }));
+    keep.sort(function (a, b) { var ya = (a.b[1] + a.b[3]) / 2, yb = (b.b[1] + b.b[3]) / 2; if (Math.abs(ya - yb) > minH / 2) return yb - ya; return a.b[0] - b.b[0]; });
+    return keep.map(function (k, i) { return { box: k.b, name: sheetTitle(prims, k.b) || "", no: i + 1 }; });
+  }
+  function sheetTitle(prims, b) {
+    var texts = prims.filter(function (p) { return p.k === 3 && p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]; });
+    var lab = texts.filter(function (t) { return /^\s*(DWG|DRG|DRAWING)\.?\s*TITLE/i.test(t.s); })[0];
+    if (!lab) return "";
+    var own = lab.s.replace(/^\s*(DWG|DRG|DRAWING)\.?\s*TITLE\s*[:\-]*\s*/i, "").trim();
+    if (own.length > 2) return own;
+    var best = null, bd = Infinity;
+    texts.forEach(function (t) {
+      if (t === lab || t.x <= lab.x) return;
+      var dy = Math.abs(t.y - lab.y); if (dy > lab.h * 1.6) return;
+      var d = t.x - lab.x + dy * 3; if (d < bd) { bd = d; best = t; }
+    });
+    return best ? best.s.trim() : "";
+  }
+
+  // ---------- PDF ----------
+  function toPDF(jsPDF, res, opt) {
+    opt = opt || {};
+    var boxes = opt.boxes || [opt.main && res.bbox.main ? res.bbox.main : res.bbox.all], doc = null, f;
+    boxes.forEach(function (bx, i) {
+      f = fit(bx, opt.paper || "A3", opt.boxes ? 5 : 10);
+      var fmt = [f.pw, f.ph].sort(function (a, b) { return b - a; }), ori = f.land ? "landscape" : "portrait";
+      if (!doc) doc = new jsPDF({ orientation: ori, unit: "mm", format: fmt, compress: true });
+      else doc.addPage(fmt, ori);
+      page(doc, res, f, opt, !!opt.boxes);
+    });
+    return { doc: doc, fit: f };
+  }
+  function page(doc, res, f, opt, clip) {
+    var X = function (x) { return f.ox + (x - f.box[0]) * f.s; }, Y = function (y) { return f.oy + (f.box[3] - y) * f.s; };
+    doc.setLineCap(1); doc.setLineJoin(1);
+    var lastC = "", lastW = -1, lastD = "";
+    function setStroke(c, w, d) {
+      var k = c.join(","); if (k !== lastC) { doc.setDrawColor(c[0], c[1], c[2]); doc.setFillColor(c[0], c[1], c[2]); lastC = k; }
+      if (w !== lastW) { doc.setLineWidth(w); lastW = w; }
+      var dk = d ? d.join(",") : ""; if (dk !== lastD) { doc.setLineDashPattern(d || [], 0); lastD = dk; }
+    }
+    var x0 = f.box[0] - 1e-6, x1 = f.box[2] + 1e-6, y0 = f.box[1], y1 = f.box[3];
+    if (clip) { doc.saveGraphicsState(); doc.rect(X(f.box[0]), Y(f.box[3]), (f.box[2] - f.box[0]) * f.s, (f.box[3] - f.box[1]) * f.s, null); doc.clip(); doc.discardPath(); }
+    var cull = clip || (opt.main && res.bbox.outliers);
+    res.prims.forEach(function (p) {
+      var c = inkOf(p.col, opt);
+      if (cull) { var bb = p.bb || (p.bb = primBox(p)); if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) return; }
+      if (p.k === 1) {
+        setStroke(c, lwmm(p, f, opt), dashMM(p, f));
+        doc.moveTo(X(p.p[0]), Y(p.p[1]));
+        for (var i = 2; i < p.p.length; i += 2) doc.lineTo(X(p.p[i]), Y(p.p[i + 1]));
+        if (p.c) doc.close();
+        doc.stroke();
+      } else if (p.k === 2) {
+        setStroke(c, 0.05, null);
+        p.r.forEach(function (r) { doc.moveTo(X(r[0]), Y(r[1])); for (var i = 2; i < r.length; i += 2) doc.lineTo(X(r[i]), Y(r[i + 1])); doc.close(); });
+        doc.fillEvenOdd();
+      } else {
+        var hmm = p.h * f.s; if (hmm < 0.25) return;
+        var pt = hmm / 0.718 * 72 / 25.4;
+        doc.setFontSize(pt); doc.setTextColor(c[0], c[1], c[2]);
+        var s = p.s.replace(/[^\x20-\x7E -ÿ]/g, "?");
+        var w = doc.getTextWidth(s) * p.wf;
+        var cs = Math.cos(p.a), sn = Math.sin(p.a), ox = 0, oy = 0;
+        if (p.ha === "C") ox = -w / 2; else if (p.ha === "R") ox = -w;
+        if (p.va === "M") oy = -hmm / 2; else if (p.va === "T") oy = -hmm; else if (p.va === "B") oy = hmm * 0.2;
+        // world-dir offsets converted to page (y down)
+        var px = X(p.x) + ox * cs - oy * sn, py = Y(p.y) - (ox * sn + oy * cs);
+        var o = { angle: p.a * 180 / Math.PI, baseline: "alphabetic" };
+        if (Math.abs(p.wf - 1) > 0.01) o.horizontalScale = p.wf;
+        doc.text(s, px, py, o);
+      }
+    });
+    if (clip) doc.restoreGraphicsState();
+  }
+
+  // ---------- canvas preview ----------
+  function draw(ctx, res, view, opt) {
+    var W = ctx.canvas.width, H = ctx.canvas.height, dpr = view.dpr || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!opt.noBg) { ctx.fillStyle = opt.bg || "#fff"; ctx.fillRect(0, 0, W, H); }
+    var s = view.s, tx = view.tx, ty = view.ty;
+    var vx0 = (-tx) / s, vx1 = (W - tx) / s, vy1 = (ty) / s, vy0 = (ty - H) / s;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    var f = { s: view.paperS || 1 };
+    res.prims.forEach(function (p) {
+      if (!p.bb) p.bb = primBox(p);
+      var b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) return;
+      var c = inkOf(p.col, opt), css = "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+      if (p.k === 1) {
+        ctx.strokeStyle = css; ctx.lineWidth = Math.max(0.6 * dpr, lwmm(p, f, opt) * (view.pxPerPaperMM || 3));
+        var d = dashMM(p, f); ctx.setLineDash(d ? d.map(function (v) { return v * (view.pxPerPaperMM || 3); }) : []);
+        ctx.beginPath(); ctx.moveTo(p.p[0] * s + tx, ty - p.p[1] * s);
+        for (var i = 2; i < p.p.length; i += 2) ctx.lineTo(p.p[i] * s + tx, ty - p.p[i + 1] * s);
+        if (p.c) ctx.closePath(); ctx.stroke();
+      } else if (p.k === 2) {
+        ctx.fillStyle = css; ctx.beginPath();
+        p.r.forEach(function (r) { ctx.moveTo(r[0] * s + tx, ty - r[1] * s); for (var i = 2; i < r.length; i += 2) ctx.lineTo(r[i] * s + tx, ty - r[i + 1] * s); ctx.closePath(); });
+        ctx.fill("evenodd");
+      } else {
+        var hp = p.h * s; if (hp < 0.5 * dpr) return;
+        ctx.save(); ctx.translate(p.x * s + tx, ty - p.y * s); ctx.rotate(-p.a); ctx.scale(p.wf, 1);
+        ctx.fillStyle = css; ctx.font = (hp / 0.718).toFixed(2) + "px Helvetica, Arial, sans-serif";
+        ctx.textAlign = p.ha === "C" ? "center" : p.ha === "R" ? "right" : "left";
+        ctx.textBaseline = p.va === "M" ? "middle" : p.va === "T" ? "top" : p.va === "B" ? "bottom" : "alphabetic";
+        ctx.fillText(p.s, 0, 0); ctx.restore();
+      }
+    });
+    ctx.setLineDash([]);
+  }
+
+  var API = { build: build, toPDF: toPDF, draw: draw, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
+})(this);
+
+</script>
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const R = window.DwgRender;
+const S = { lib: null, res: null, dxf: null, name: "drawing", isDxf: false, paper: "A3", ink: "mono", lw: "dwg", area: "main", view: null, busy: false, sel: -1, mode: "separate" };
+let dlNS = null;
+const inHost = !!(window.claude && typeof window.claude.use === "function");
+const app = window.AndroidSave || null; // set by the Creator DWG Android app
+async function appSave(name, data) {
+  const buf = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data instanceof Uint8Array ? data : new Uint8Array(data);
+  const id = app.begin(name);
+  if (!id) throw new Error("could not create file");
+  const CH = 393216;
+  for (let i = 0; i < buf.length; i += CH) {
+    let bin = ""; const part = buf.subarray(i, Math.min(i + CH, buf.length));
+    for (let j = 0; j < part.length; j += 8192) bin += String.fromCharCode.apply(null, part.subarray(j, j + 8192));
+    if (!app.append(id, btoa(bin))) throw new Error("write failed");
+  }
+  return app.finish(id);
+}
+if (app) { document.documentElement.classList.add("in-app"); }
+if (inHost) window.claude.use("downloads").then(d => { dlNS = d; }).catch(() => {});
+
+function msg(t, err) { const m = $("msg"); m.textContent = t || ""; m.className = "msg" + (err ? " err" : ""); }
+function step(i, st, text) { const li = $("s" + i); li.className = st || ""; if (text) li.textContent = text; }
+function bar(p) { $("barFill").style.width = Math.round(p * 100) + "%"; }
+const tick = () => new Promise(r => setTimeout(r, 30));
+
+async function fetchProgress(url, total, onp) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const len = +res.headers.get("Content-Length") || total;
+  if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+  const rd = res.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onp(got, len); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+async function engine() {
+  if (S.lib) return S.lib;
+  step(0, "run");
+  const mod = await import("./lib/dist/libredwg-web.js");
+  const bin = await fetchProgress("./lib/wasm/libredwg-web.wasm", 7840316, (g, t) => { bar(g / t * 0.6); step(0, "run", `Load converter ${(g / 1048576).toFixed(1)} of ${(t / 1048576).toFixed(1)} MB`); });
+  const inst = await mod.createModule({ wasmBinary: bin.buffer, print: () => {}, printErr: () => {} });
+  S.lib = mod.LibreDwg.createByWasmInstance(inst); S.mod = mod;
+  step(0, "done", "Converter ready");
+  return S.lib;
+}
+
+async function handle(file) {
+  if (S.busy) return; S.busy = true;
+  S.name = file.name.replace(/\.[^.]+$/, ""); S.isDxf = /\.dxf$/i.test(file.name);
+  $("fname").textContent = file.name + " · " + (file.size / 1048576).toFixed(2) + " MB";
+  $("bPdf").disabled = true; $("bDxf").disabled = true; msg("");
+  [1, 2, 3].forEach(i => step(i, "")); step(1, "", "Read drawing"); step(2, "", S.isDxf ? "Write DXF (not needed, already DXF)" : "Write DXF"); step(3, "", "Prepare drawing");
+  try {
+    const lib = await engine();
+    const buf = await file.arrayBuffer();
+    bar(0.65); step(1, "run"); await tick();
+    const W = lib.wasmInstance;
+    let ptr;
+    if (S.isDxf) ptr = lib.dwg_read_data(new TextDecoder("utf-8").decode(buf), S.mod.Dwg_File_Type.DXF);
+    else ptr = lib.dwg_read_data(buf.slice(0), S.mod.Dwg_File_Type.DWG);
+    if (!ptr) throw new Error("This file could not be read as a drawing.");
+    let ver = "";
+    try { const v = lib.dwg_get_version_type(ptr); ver = v && (v.description || v.hdr) || ""; } catch (e) {}
+    const conv = lib.convertEx ? lib.convertEx(ptr) : { database: lib.convert(ptr), stats: {} };
+    lib.dwg_free(ptr);
+    const db = conv.database;
+    step(1, "done", "Read drawing" + (ver ? " · " + ver : ""));
+    bar(0.75); await tick();
+    S.dxf = null;
+    if (!S.isDxf) {
+      step(2, "run"); await tick();
+      try {
+        W.FS.writeFile("in.dwg", new Uint8Array(buf));
+        const e = W.dwg_write_dxf("in.dwg", "out.dxf");
+        const ok = W.FS.analyzePath("out.dxf", false).exists;
+        if (ok && !(e & 128)) S.dxf = W.FS.readFile("out.dxf");
+        try { W.FS.unlink("in.dwg"); } catch (x) {} try { W.FS.unlink("out.dxf"); } catch (x) {}
+      } catch (e) { S.dxf = null; }
+      step(2, S.dxf ? "done" : "err", S.dxf ? `DXF written · ${(S.dxf.length / 1048576).toFixed(2)} MB` : "DXF could not be written for this file");
+    } else step(2, "done");
+    bar(0.88); step(3, "run"); await tick();
+    S.res = R.build(db, { plotFlag: !S.isDxf });
+    const n = S.res.prims.length;
+    step(3, n ? "done" : "err", n ? `Drawing ready · ${n.toLocaleString("en-IN")} items` : "Nothing to plot in model space");
+    bar(1);
+    $("area").hidden = !S.res.bbox.outliers;
+    S.sel = -1; setupSheets();
+    S.ver = ver; S.lastDb = db; chips(ver, db);
+    $("pvT").textContent = file.name;
+    $("empty").hidden = true;
+    fitView(); render();
+    $("bPdf").disabled = !n; $("bDxf").disabled = !S.dxf; pdfLabel();
+    if (S.res.bbox.outliers) msg("Some objects lie far from the drawing. Showing the main drawing; switch to Everything to include them.");
+  } catch (e) {
+    [0, 1, 2, 3].forEach(i => { const li = $("s" + i); if (li.className === "run") li.className = "err"; });
+    msg((e && e.message) || "Conversion failed.", true);
+  } finally { S.busy = false; }
+}
+
+function chips(ver, db) {
+  const sk = S.res.stats.skipped, skN = Object.values(sk).reduce((a, b) => a + b, 0);
+  const lay = (db.tables.LAYER && db.tables.LAYER.entries.length) || 0;
+  const f = R.fit(box(), S.paper, 10);
+  const parts = [ver, `${lay} layers`, `${(db.entities || []).length.toLocaleString("en-IN")} objects`, `${(S.res.stats.texts || 0).toLocaleString("en-IN")} texts`, `≈ 1:${niceScale(1 / f.s)} on ${S.paper}`];
+  if (skN) parts.push(`${skN} not drawn: ${Object.keys(sk).slice(0, 3).join(", ")}`);
+  $("chips").innerHTML = "";
+  parts.filter(Boolean).forEach(t => { const s = document.createElement("span"); s.textContent = t; $("chips").appendChild(s); });
+}
+function niceScale(v) { return v >= 10 ? Math.round(v) : v.toFixed(1); }
+function box() {
+  if (S.sel >= 0 && S.res.sheets[S.sel]) return S.res.sheets[S.sel].box;
+  return S.area === "main" && S.res.bbox.outliers ? S.res.bbox.main : S.res.bbox.all;
+}
+const sheetName = sh => "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
+function setupSheets() {
+  const sh = S.res.sheets, many = sh.length > 1;
+  $("sheetSec").hidden = !many; $("tabs").hidden = !many;
+  $("tabs").innerHTML = ""; $("ask").hidden = true;
+  if (!many) return;
+  $("sheetLab").textContent = sh.length + " sheets in this drawing";
+  const mk = (label, i) => { const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", i === S.sel ? "true" : "false");
+    b.onclick = () => { S.sel = i; $("tabs").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false")); fitView(); render(); chips(S.ver, S.lastDb); }; $("tabs").appendChild(b); };
+  mk("All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
+  $("askT").textContent = sh.length + " sheets found";
+  $("askP").textContent = "This drawing has " + sh.length + " sheets: " + sh.map(x => x.name || ("Sheet " + x.no)).join(", ") + ". How do you want the PDF?";
+  $("ask").hidden = false;
+}
+$("ask").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { setMode(b.dataset.v); $("ask").hidden = true; }));
+function setMode(v) { S.mode = v; $("mode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === v ? "true" : "false")); pdfLabel(); }
+function pdfLabel() {
+  const n = S.res && S.res.sheets.length > 1 ? S.res.sheets.length : 0;
+  $("bPdf").textContent = !n || S.mode === "one" ? "Download PDF" : S.mode === "pages" ? `Download PDF (${n} pages)` : `Download ${n} PDFs (.zip)`;
+}
+const safe = t => String(t).replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+
+// ---------- preview ----------
+const cv = $("cv"), stage = $("stage");
+function fitView() {
+  if (!S.res) return;
+  const f = R.fit(box(), S.paper, 10), r = stage.getBoundingClientRect();
+  const k = Math.min((r.width - 24) / f.pw, (r.height - 24) / f.ph);
+  S.view = { k, x: (r.width - f.pw * k) / 2, y: (r.height - f.ph * k) / 2, f };
+}
+function render() {
+  if (!S.res || !S.view) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = stage.getBoundingClientRect();
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  cv.style.transform = "";
+  const ctx = cv.getContext("2d"), v = S.view, f = v.f, k = v.k * dpr;
+  const bg = getComputedStyle(stage).backgroundColor;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, cv.width, cv.height);
+  // paper
+  const px = v.x * dpr, py = v.y * dpr;
+  ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(px + 3 * dpr, py + 3 * dpr, f.pw * k, f.ph * k);
+  ctx.fillStyle = "#fff"; ctx.fillRect(px, py, f.pw * k, f.ph * k);
+  const s = f.s * k, tx = px + f.ox * k - f.box[0] * s, ty = py + f.oy * k + f.box[3] * s;
+  ctx.save(); ctx.beginPath();
+  if (S.sel >= 0) ctx.rect(tx + f.box[0] * s, ty - f.box[3] * s, (f.box[2] - f.box[0]) * s, (f.box[3] - f.box[1]) * s); else ctx.rect(px, py, f.pw * k, f.ph * k);
+  ctx.clip();
+  // draw() expects canvas-wide transform; it paints its own background, so pass transparent
+  const view = { s, tx, ty, dpr, pxPerPaperMM: k, paperS: f.s };
+  drawNoBg(ctx, view);
+  ctx.restore();
+}
+function drawNoBg(ctx, view) {
+  R.draw(ctx, S.res, view, { mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", noBg: true });
+}
+function zoomAt(f, cx, cy) {
+  const v = S.view; if (!v) return;
+  const nk = Math.max(0.05, Math.min(v.k * f, 400));
+  const real = nk / v.k;
+  v.x = cx - (cx - v.x) * real; v.y = cy - (cy - v.y) * real; v.k = nk;
+  render();
+}
+$("zIn").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.6, r.width / 2, r.height / 2); };
+$("zOut").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1 / 1.6, r.width / 2, r.height / 2); };
+$("zFit").onclick = () => { fitView(); render(); };
+stage.addEventListener("wheel", e => { if (!S.view) return; e.preventDefault(); const r = stage.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+
+// pointer pan / pinch: CSS transform during gesture, redraw at end
+const pts = new Map(); let g = null, lastTap = 0;
+function gStart() {
+  const a = [...pts.values()], r = stage.getBoundingClientRect();
+  const c = a.length > 1 ? { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } : a[0];
+  const d = a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
+  g = { c0: { x: c.x - r.left, y: c.y - r.top }, d0: d, n: a.length, sc: 1, dx: 0, dy: 0 };
+}
+stage.addEventListener("pointerdown", e => {
+  if (!S.view || e.target.closest(".ask")) return; stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (g) gEnd(); gStart();
+  const now = Date.now(); if (pts.size === 1 && now - lastTap < 300) { fitView(); render(); g = null; } lastTap = now;
+});
+stage.addEventListener("pointermove", e => {
+  if (!g || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const a = [...pts.values()], r = stage.getBoundingClientRect();
+  const c = a.length > 1 ? { x: (a[0].x + a[1].x) / 2 - r.left, y: (a[0].y + a[1].y) / 2 - r.top } : { x: a[0].x - r.left, y: a[0].y - r.top };
+  g.sc = a.length > 1 && g.d0 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / g.d0 : 1;
+  g.dx = c.x - g.c0.x * g.sc; g.dy = c.y - g.c0.y * g.sc;
+  cv.style.transform = `translate(${g.dx}px,${g.dy}px) scale(${g.sc})`;
+});
+function gEnd() {
+  if (!g || !S.view) { g = null; return; }
+  const v = S.view; v.x = v.x * g.sc + g.dx; v.y = v.y * g.sc + g.dy; v.k *= g.sc;
+  g = null; render();
+}
+["pointerup", "pointercancel"].forEach(ev => stage.addEventListener(ev, e => { pts.delete(e.pointerId); gEnd(); if (pts.size) gStart(); }));
+const ro = new ResizeObserver(() => { if (S.res) { fitView(); render(); } }); ro.observe(stage);
+
+// ---------- options ----------
+function seg(id, key, after) {
+  $(id).querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    S[key] = b.dataset.v; if (after) after(); render();
+  }));
+}
+seg("paper", "paper", () => { if (S.res) { fitView(); chips(S.ver, S.lastDb); } });
+seg("ink", "ink"); seg("lw", "lw"); seg("mode", "mode", pdfLabel);
+seg("area", "area", () => { fitView(); chips(S.ver, S.lastDb); });
+
+// ---------- downloads ----------
+function localSave(name, blob) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+async function save(name, data) {
+  if (app) {
+    try { const where = await appSave(name, data); msg("Saved to " + where); } catch (e) { msg("Could not save: " + (e.message || e), true); }
+    return;
+  }
+  if (dlNS) {
+    try { await dlNS.save({ filename: name, data }); msg("Saved " + name); }
+    catch (e) {
+      const c = e && e.code;
+      if (c === "declined") msg("Download cancelled.");
+      else if (c === "host_unavailable") msg("This app can't save files. Open this page in your phone's browser to download.", true);
+      else msg("Download is not available here.", true);
+    }
+  } else if (!inHost) { localSave(name, data instanceof Blob ? data : new Blob([data])); msg("Saved " + name); }
+  else msg("Download is getting ready. Try again in a moment.", true);
+}
+$("bPdf").onclick = async () => {
+  if (!S.res) return; msg("Making PDF…"); await tick();
+  try {
+    const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg" };
+    const sh = S.res.sheets.length > 1 ? S.res.sheets : null;
+    if (sh && S.mode === "separate" && app) {
+      let last = "";
+      for (const x of sh) {
+        msg(`Saving sheet ${x.no} of ${sh.length}…`); await tick();
+        const out = R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base));
+        last = await appSave(safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf", out.doc.output("arraybuffer"));
+      }
+      msg(`${sh.length} PDFs saved to ${last.replace(/\/[^\/]*$/, "")}`);
+    } else if (sh && S.mode === "separate") {
+      const zip = new JSZip(), used = {};
+      for (const x of sh) {
+        msg(`Making sheet ${x.no} of ${sh.length}…`); await tick();
+        const out = R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base));
+        let fn = safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
+        if (used[fn]) fn = fn.replace(/\.pdf$/, ` (${x.no}).pdf`); used[fn] = 1;
+        zip.file(fn, out.doc.output("arraybuffer"));
+      }
+      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+      await save(safe(`${S.name} ${sh.length} sheets PDF`) + ".zip", blob);
+    } else if (sh && S.mode === "pages") {
+      const out = R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base));
+      await save(safe(`${S.name} ${sh.length} sheets ${S.paper}`) + ".pdf", out.doc.output("blob"));
+    } else {
+      const out = R.toPDF(J, S.res, Object.assign({ main: S.area === "main" && S.res.bbox.outliers }, base));
+      await save(safe(`${S.name} ${S.paper}`) + ".pdf", out.doc.output("blob"));
+    }
+  } catch (e) { msg("PDF could not be made: " + (e.message || e), true); }
+};
+$("bDxf").onclick = async () => {
+  if (!S.dxf) return;
+  if (app) { msg("Saving DXF…"); await tick(); await save(safe(S.name) + ".dxf", S.dxf); return; }
+  msg("Packing DXF…");
+  const zip = new JSZip(); zip.file(S.name + ".dxf", S.dxf);
+  const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+  await save(`${S.name} DXF.zip`, blob);
+};
+
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) handle(f); e.target.value = ""; });
+const lbl = $("pickLbl");
+["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
+document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) handle(f); });
+}
+</script>
+</body>
+</html>
