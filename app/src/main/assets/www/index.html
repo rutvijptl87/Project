@@ -826,14 +826,15 @@ button,select,input{font:inherit;color:inherit}
       if (!(w > 0 && h > 0) || Math.min(w, h) < minSide) return;
       var r = Math.max(w, h) / Math.min(w, h);
       if (r < 1.15 || r > 3.2) return;
-      cands.push({ b: bb, area: w * h });
+      cands.push({ b: bb, area: w * h, ins: !!isIns });
     }
+    var isIns = false;
     // (a) whole block inserts such as a title-block/border block
     tops.forEach(function (t) {
       if (t.e.type !== "INSERT" || t.b - t.a < 4) return;
       var bb = [Infinity, Infinity, -Infinity, -Infinity];
       for (var i = t.a; i < t.b; i++) { var q = primBox(prims[i]); bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[2]), Math.max(bb[3], q[3])]; }
-      addBox(bb);
+      isIns = true; addBox(bb); isIns = false;
     });
     // (b) any polyline that is an axis-aligned rectangle, also inside blocks
     var tol = Math.max(AW, AH) * 1e-5;
@@ -884,8 +885,24 @@ button,select,input{font:inherit;color:inherit}
       if (keep.some(function (k) { var ix = Math.min(cd.b[2], k.b[2]) - Math.max(cd.b[0], k.b[0]), iy = Math.min(cd.b[3], k.b[3]) - Math.max(cd.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * cd.area; })) return;
       keep.push(cd);
     });
+    // a frame much smaller than the biggest still counts when it looks like a sheet:
+    // a border block, a double border (inner rectangle close to the edges) or title-block words inside
     var big = keep.length ? keep[0].area : 0;
-    keep = keep.filter(function (k) { return k.area >= big * 0.15; });
+    var TB = /\b(DWG|DRG|DRAWING)\b|TITLE|DRAWN|CHECKED|APPROVED|SCALE|CLIENT|PROJECT|REV(\.|ISION)?\b|SHEET|CONSULTANT/i;
+    var texts = prims.filter(function (p) { return p.k === 3; });
+    keep = keep.filter(function (k) {
+      if (k.area >= big * 0.15 || k.ins) return true;
+      var w = k.b[2] - k.b[0], h = k.b[3] - k.b[1];
+      var dbl = cands.some(function (c) {
+        if (c === k || c.area >= k.area) return false;
+        var l = c.b[0] - k.b[0], r = k.b[2] - c.b[2], bt = c.b[1] - k.b[1], tp = k.b[3] - c.b[3];
+        return l >= 0 && r >= 0 && bt >= 0 && tp >= 0 && l < w * 0.08 && r < w * 0.08 && bt < h * 0.08 && tp < h * 0.08;
+      });
+      if (dbl) return true;
+      var words = 0;
+      for (var i = 0; i < texts.length && words < 2; i++) { var t = texts[i]; if (t.x > k.b[0] && t.x < k.b[2] && t.y > k.b[1] && t.y < k.b[3] && TB.test(t.s)) words++; }
+      return words >= 2;
+    });
     keep = keep.filter(function (k) {
       var n = 0;
       for (var i = 0; i < prims.length && n < 15; i++) { var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
