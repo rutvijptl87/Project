@@ -10,6 +10,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
   const [otherMode, setOtherMode] = useState(startOther);
   const [receivedFrom, setReceivedFrom] = useState('');
   const [payMode, setPayMode] = useState('cash');
+  const [category, setCategory] = useState('misc');
   const [items, setItems] = useState([]);
   const [entityId, setEntityId] = useState(isAudit ? (defaultAuditId || '') : (defaultProjectId || ''));
   const [amount, setAmount] = useState('');
@@ -40,6 +41,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
       setOtherMode(allowOtherIncome && startOther);
       setReceivedFrom('');
       setPayMode('cash');
+      setCategory('misc');
     }
   }, [open, defaultProjectId, defaultAuditId, isAudit]); // eslint-disable-line
 
@@ -112,7 +114,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
       if (!amt || amt <= 0) return setError('Enter a valid amount');
       setSaving(true);
       try {
-        await api.post('/other-income', { amount: amt, received_date: paymentDate, received_from: receivedFrom, mode: payMode, notes });
+        await api.post('/other-income', { amount: amt, received_date: paymentDate, received_from: receivedFrom, mode: payMode, category, notes });
         toast.success('Other income recorded — it now counts in Monthly Revenue.');
         setAmount(''); setNotes(''); setReceivedFrom('');
         onSaved?.(); onClose();
@@ -170,10 +172,16 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
         {otherMode && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
+              <label className="label">Category *</label>
+              <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} data-testid="other-income-category-select">
+                <option value="consultancy_fee">Consultancy fee</option><option value="site_charge">Site charge</option><option value="misc">Misc.</option>
+              </select>
+            </div>
+            <div>
               <label className="label">Received from</label>
               <input className="input" value={receivedFrom} onChange={(e) => setReceivedFrom(e.target.value)} placeholder="e.g. Walk-in client, consultancy fee…" data-testid="other-income-from-input" />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="label">Mode</label>
               <select className="input" value={payMode} onChange={(e) => setPayMode(e.target.value)} data-testid="other-income-mode-select">
                 <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank transfer</option><option value="cheque">Cheque</option><option value="other">Other</option>

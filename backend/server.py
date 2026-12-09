@@ -5503,7 +5503,11 @@ class OtherIncomeIn(BaseModel):
     received_date: str  # YYYY-MM-DD
     received_from: Optional[str] = ""
     mode: Optional[str] = "cash"  # cash | upi | bank | cheque | other
+    category: Optional[str] = "misc"  # consultancy_fee | site_charge | misc
     notes: Optional[str] = ""
+
+
+OTHER_INCOME_CATEGORIES = {"consultancy_fee": "Consultancy fee", "site_charge": "Site charge", "misc": "Misc."}
 
 
 def _clean_other_income(data: OtherIncomeIn) -> dict:
@@ -5516,18 +5520,27 @@ def _clean_other_income(data: OtherIncomeIn) -> dict:
     mode = (data.mode or "cash").lower()
     if mode not in ("cash", "upi", "bank", "cheque", "other"):
         mode = "other"
+    cat = (data.category or "misc").lower()
+    if cat not in OTHER_INCOME_CATEGORIES:
+        cat = "misc"
     return {"amount": round(float(data.amount), 2), "received_date": d, "received_from": (data.received_from or "").strip()[:120],
-            "mode": mode, "notes": (data.notes or "").strip()[:500]}
+            "mode": mode, "category": cat, "notes": (data.notes or "").strip()[:500]}
 
 
 @api_router.get("/other-income")
-async def list_other_income(month: Optional[str] = None, limit: int = 200):
+async def list_other_income(month: Optional[str] = None, category: Optional[str] = None, limit: int = 200):
     _deny_engineer()
     q: dict = {}
     if month and len(month) == 7:
         q["received_date"] = {"$regex": f"^{month}"}
-    rows = await db.other_income.find(q, {"_id": 0}).sort([("received_date", -1), ("created_at", -1)]).to_list(max(1, min(limit, 1000)))
-    return {"items": rows, "total": round(sum(float(r.get("amount") or 0) for r in rows), 2)}
+    all_rows = await db.other_income.find(q, {"_id": 0}).sort([("received_date", -1), ("created_at", -1)]).to_list(max(1, min(limit, 1000)))
+    by_cat = {k: 0.0 for k in OTHER_INCOME_CATEGORIES}
+    for r in all_rows:
+        by_cat[r.get("category") if r.get("category") in by_cat else "misc"] += float(r.get("amount") or 0)
+    rows = [r for r in all_rows if r.get("category", "misc") == category] if category in OTHER_INCOME_CATEGORIES else all_rows
+    return {"items": rows, "total": round(sum(float(r.get("amount") or 0) for r in rows), 2),
+            "grand_total": round(sum(by_cat.values()), 2),
+            "by_category": [{"key": k, "label": v, "total": round(by_cat[k], 2)} for k, v in OTHER_INCOME_CATEGORIES.items()]}
 
 
 @api_router.post("/other-income")

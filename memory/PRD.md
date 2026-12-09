@@ -647,3 +647,9 @@ User asked for two follow-ups on the account role:
 - Frontend: /other-income page (nav "Other Income", non-engineers): month filter, total card, table with edit (pencil) & admin delete, "Add Income". Record Payment modal (Projects toolbar) has toggle "Project payment | Other income (no project)" with Received from / Mode / Amount / Date / Notes. Chart: amber "Other income (cash, no project)" series + tooltip row.
 - Tester fixes: modal resets otherMode/from/mode on open; App.js uses useLocation so the global Record Payment button shows on /projects too.
 - Verified by testing_agent iteration_13 (9/9 backend, full UI, cleanup done).
+
+
+## 2026-12 — Other Income categories
+- `category` field on other_income: consultancy_fee | site_charge | misc (unknown → misc; old rows default misc). GET /api/other-income accepts `category` filter and returns `by_category` [{key,label,total}] + `grand_total` (totals computed over the month, before category filter).
+- UI: Category select in Record Other Income modal + Edit modal; Category column with coloured pill; 4 clickable total cards (All / per category with % share) that filter the table; "Showing X · Clear" note.
+- Self-tested via curl + Playwright (create with category, totals, filter, bogus category → misc); test rows deleted.
