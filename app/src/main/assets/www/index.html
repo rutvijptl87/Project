@@ -86,6 +86,9 @@ button,select,input{font:inherit;color:inherit}
 .btn.sec{background:transparent;color:var(--ink)}
 .btn:disabled{opacity:.35;cursor:default}
 .in-app .z{display:none}
+.share{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.share .btn{display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px}
+.share svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
 .msg{font-size:14px;min-height:1.4em;margin-top:8px}
 .msg.err{color:var(--warn)}
 .foot{font-size:12.5px;color:var(--mute);line-height:1.45;margin-top:auto}
@@ -139,6 +142,10 @@ button,select,input{font:inherit;color:inherit}
     <div class="dl">
       <button class="btn" id="bPdf" disabled>Download PDF</button>
       <button class="btn sec" id="bDxf" disabled>Download DXF<span class="z"> (.zip)</span></button>
+      <div class="share" id="shareRow" hidden>
+        <button class="btn sec" id="sPdf" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/></svg>Share PDF</button>
+        <button class="btn sec" id="sDxf" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/></svg>Share DXF</button>
+      </div>
     </div>
     <div class="msg" id="msg" role="status"></div>
   </section>
@@ -884,6 +891,7 @@ try { const k = JSON.parse(localStorage.getItem("cc-dwg-wm") || "null"); if (k &
 let dlNS = null;
 const inHost = !!(window.claude && typeof window.claude.use === "function");
 const app = window.AndroidSave || null; // set by the Creator DWG Android app
+const desk = location.hostname === "127.0.0.1" && location.port === "47815"; // Creator DWG.exe on a PC
 async function appSave(name, data) {
   const buf = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data instanceof Uint8Array ? data : new Uint8Array(data);
   const id = app.begin(name);
@@ -894,9 +902,21 @@ async function appSave(name, data) {
     for (let j = 0; j < part.length; j += 8192) bin += String.fromCharCode.apply(null, part.subarray(j, j + 8192));
     if (!app.append(id, btoa(bin))) throw new Error("write failed");
   }
-  return app.finish(id);
+  const where = app.finish(id);
+  if (!where) throw new Error("could not finish file");
+  return { where, id };
 }
-if (app) { document.documentElement.classList.add("in-app"); }
+if (app || desk) { document.documentElement.classList.add("in-app"); }
+if (desk) {
+  // keep the PC program running while this tab is open, and open a file passed with "Open with"
+  const ping = () => fetch("/api/ping", { cache: "no-store" }).catch(() => {});
+  ping(); setInterval(ping, 5000);
+  fetch("/api/startfile", { cache: "no-store" }).then(async r => {
+    if (r.status !== 200) return;
+    const name = decodeURIComponent(r.headers.get("X-File-Name") || "drawing.dwg");
+    const b = await r.blob(); handle(new File([b], name));
+  }).catch(() => {});
+}
 if (inHost) window.claude.use("downloads").then(d => { dlNS = d; }).catch(() => {});
 
 function msg(t, err) { const m = $("msg"); m.textContent = t || ""; m.className = "msg" + (err ? " err" : ""); }
@@ -929,7 +949,7 @@ async function handle(file) {
   if (S.busy) return; S.busy = true;
   S.name = file.name.replace(/\.[^.]+$/, ""); S.isDxf = /\.dxf$/i.test(file.name);
   $("fname").textContent = file.name + " · " + (file.size / 1048576).toFixed(2) + " MB";
-  $("bPdf").disabled = true; $("bDxf").disabled = true; msg("");
+  $("bPdf").disabled = true; $("bDxf").disabled = true; $("sPdf").disabled = true; $("sDxf").disabled = true; msg("");
   [1, 2, 3].forEach(i => step(i, "")); step(1, "", "Read drawing"); step(2, "", S.isDxf ? "Write DXF (not needed, already DXF)" : "Write DXF"); step(3, "", "Prepare drawing");
   try {
     const lib = await engine();
@@ -970,7 +990,7 @@ async function handle(file) {
     $("pvT").textContent = file.name;
     $("empty").hidden = true;
     fitView(); render();
-    $("bPdf").disabled = !n; $("bDxf").disabled = !S.dxf; pdfLabel();
+    $("bPdf").disabled = !n; $("bDxf").disabled = !S.dxf; $("sPdf").disabled = !n; $("sDxf").disabled = !S.dxf; pdfLabel();
     if (S.res.bbox.outliers) msg("Some objects lie far from the drawing. Showing the main drawing; switch to Everything to include them.");
   } catch (e) {
     [0, 1, 2, 3].forEach(i => { const li = $("s" + i); if (li.className === "run") li.className = "err"; });
@@ -1012,7 +1032,7 @@ $("ask").querySelectorAll("button").forEach(b => b.addEventListener("click", () 
 function setMode(v) { S.mode = v; $("mode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === v ? "true" : "false")); pdfLabel(); }
 function pdfLabel() {
   const n = S.res && S.res.sheets.length > 1 ? S.res.sheets.length : 0;
-  $("bPdf").textContent = !n || S.mode === "one" ? "Download PDF" : S.mode === "pages" ? `Download PDF (${n} pages)` : `Download ${n} PDFs (.zip)`;
+  $("bPdf").textContent = !n || S.mode === "one" ? "Download PDF" : S.mode === "pages" ? `Download PDF (${n} pages)` : app ? `Download ${n} PDFs` : `Download ${n} PDFs (.zip)`;
 }
 const safe = t => String(t).replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
@@ -1113,7 +1133,7 @@ function localSave(name, blob) {
 }
 async function save(name, data) {
   if (app) {
-    try { const where = await appSave(name, data); msg("Saved to " + where); } catch (e) { msg("Could not save: " + (e.message || e), true); }
+    try { const r = await appSave(name, data); msg("Saved to " + r.where); } catch (e) { msg("Could not save: " + (e.message || e), true); }
     return;
   }
   if (dlNS) {
@@ -1127,47 +1147,90 @@ async function save(name, data) {
   } else if (!inHost) { localSave(name, data instanceof Blob ? data : new Blob([data])); msg("Saved " + name); }
   else msg("Download is getting ready. Try again in a moment.", true);
 }
-$("bPdf").onclick = async () => {
-  if (!S.res) return; msg("Making PDF…"); await tick();
-  try {
-    const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", wm: wmText() };
-    const sh = S.res.sheets.length > 1 ? S.res.sheets : null;
-    if (sh && S.mode === "separate" && app) {
-      let last = "";
-      for (const x of sh) {
-        msg(`Saving sheet ${x.no} of ${sh.length}…`); await tick();
-        const out = R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base));
-        last = await appSave(safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf", out.doc.output("arraybuffer"));
-      }
-      msg(`${sh.length} PDFs saved to ${last.replace(/\/[^\/]*$/, "")}`);
-    } else if (sh && S.mode === "separate") {
-      const zip = new JSZip(), used = {};
-      for (const x of sh) {
-        msg(`Making sheet ${x.no} of ${sh.length}…`); await tick();
-        const out = R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base));
-        let fn = safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
-        if (used[fn]) fn = fn.replace(/\.pdf$/, ` (${x.no}).pdf`); used[fn] = 1;
-        zip.file(fn, out.doc.output("arraybuffer"));
-      }
-      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-      await save(safe(`${S.name} ${sh.length} sheets PDF`) + ".zip", blob);
-    } else if (sh && S.mode === "pages") {
-      const out = R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base));
-      await save(safe(`${S.name} ${sh.length} sheets ${S.paper}`) + ".pdf", out.doc.output("blob"));
-    } else {
-      const out = R.toPDF(J, S.res, Object.assign({ main: S.area === "main" && S.res.bbox.outliers }, base));
-      await save(safe(`${S.name} ${S.paper}`) + ".pdf", out.doc.output("blob"));
+// ---------- outputs: build files once, then download or share them ----------
+const MIME = n => /\.pdf$/i.test(n) ? "application/pdf" : /\.zip$/i.test(n) ? "application/zip" : "application/octet-stream";
+async function pdfFiles() {
+  const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", wm: wmText() };
+  const sh = S.res.sheets.length > 1 ? S.res.sheets : null, out = [], used = {};
+  if (sh && S.mode === "separate") {
+    for (const x of sh) {
+      msg(`Making sheet ${x.no} of ${sh.length}…`); await tick();
+      let fn = safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
+      if (used[fn]) fn = fn.replace(/\.pdf$/, ` (${x.no}).pdf`); used[fn] = 1;
+      out.push({ name: fn, data: R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base)).doc.output("arraybuffer") });
     }
-  } catch (e) { msg("PDF could not be made: " + (e.message || e), true); }
-};
-$("bDxf").onclick = async () => {
-  if (!S.dxf) return;
-  if (app) { msg("Saving DXF…"); await tick(); await save(safe(S.name) + ".dxf", S.dxf); return; }
-  msg("Packing DXF…");
-  const zip = new JSZip(); zip.file(S.name + ".dxf", S.dxf);
-  const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-  await save(`${S.name} DXF.zip`, blob);
-};
+  } else if (sh && S.mode === "pages") {
+    out.push({ name: safe(`${S.name} ${sh.length} sheets ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base)).doc.output("arraybuffer") });
+  } else {
+    out.push({ name: safe(`${S.name} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ main: S.area === "main" && S.res.bbox.outliers }, base)).doc.output("arraybuffer") });
+  }
+  return out;
+}
+const dxfFiles = () => [{ name: safe(S.name) + ".dxf", data: S.dxf }];
+async function zipOf(files, name) {
+  const zip = new JSZip(); files.forEach(f => zip.file(f.name, f.data));
+  return { name, data: await zip.generateAsync({ type: "blob", compression: "DEFLATE" }) };
+}
+async function download(files, zipName) {
+  if (app) {
+    let last = "";
+    for (const f of files) last = (await appSave(f.name, f.data)).where;
+    msg(files.length > 1 ? `${files.length} files saved to ${last.replace(/\/[^\/]*$/, "")}` : "Saved to " + last);
+    return;
+  }
+  // inside Claude a .dxf may only leave as a .zip; several files always go as one .zip
+  const needZip = files.length > 1 || (!desk && /\.dxf$/i.test(files[0].name));
+  const f = needZip ? await zipOf(files, zipName) : files[0];
+  await save(f.name, f.data instanceof Blob ? f.data : new Blob([f.data]));
+}
+const shareAvailable = () => (app && typeof app.share === "function") || desk || (!inHost && typeof navigator.share === "function");
+async function share(files) {
+  if (app && typeof app.share === "function") {
+    const ids = [];
+    for (const f of files) ids.push((await appSave(f.name, f.data)).id);
+    if (app.share(ids.join(","), S.name)) msg("Choose an app to share with. A copy is also in Downloads/Creator DWG.");
+    else msg("Sharing is not available on this phone.", true);
+    return;
+  }
+  const fl = files.map(f => new File([f.data], f.name, { type: MIME(f.name) }));
+  let canWeb = false;
+  try { canWeb = typeof navigator.canShare === "function" && navigator.canShare({ files: fl }); } catch (e) {}
+  if (canWeb) {
+    try { await navigator.share({ files: fl, title: S.name, text: S.name + " - Creator Consultant" }); msg("Shared."); return; }
+    catch (e) { if (e && e.name === "AbortError") { msg("Share cancelled."); return; } }
+  }
+  if (desk) {
+    // Windows' share menu is missing or does not take this file type (DXF): put it in a folder, selected, ready to drag
+    try {
+      let shown = "";
+      for (const f of files) {
+        const r = await fetch("/api/reveal", { method: "POST", headers: { "X-File-Name": encodeURIComponent(f.name) }, body: f.data instanceof Blob ? f.data : new Blob([f.data]) });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        shown = await r.text();
+      }
+      msg(`Saved and selected in ${shown}: drag ${files.length > 1 ? "the files" : "it"} into WhatsApp, e-mail or Teams.`);
+    } catch (e) { msg("Could not prepare the file for sharing: " + (e.message || e), true); }
+    return;
+  }
+  msg("Sharing is not available here. Download the file and share it from your Downloads.", true);
+}
+async function run(kind, how) {
+  if (!S.res || S.busy) return;
+  if (kind === "dxf" && !S.dxf) return;
+  S.busy = true;
+  try {
+    msg(kind === "pdf" ? "Making PDF…" : "Preparing DXF…"); await tick();
+    const files = kind === "pdf" ? await pdfFiles() : dxfFiles();
+    const zipName = kind === "pdf" ? safe(`${S.name} ${files.length} sheets PDF`) + ".zip" : safe(S.name) + " DXF.zip";
+    if (how === "share") await share(files); else await download(files, zipName);
+  } catch (e) { msg((kind === "pdf" ? "PDF" : "DXF") + " could not be made: " + (e.message || e), true); }
+  finally { S.busy = false; }
+}
+$("bPdf").onclick = () => run("pdf", "save");
+$("bDxf").onclick = () => run("dxf", "save");
+$("sPdf").onclick = () => run("pdf", "share");
+$("sDxf").onclick = () => run("dxf", "share");
+$("shareRow").hidden = !shareAvailable();
 
 $("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) handle(f); e.target.value = ""; });
 const lbl = $("pickLbl");

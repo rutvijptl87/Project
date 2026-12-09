@@ -22,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -40,6 +41,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> pendingPick;
     private final Map<String, Out> outs = new HashMap<>();
+    private final Map<String, Out> saved = new HashMap<>();
     private int nextId = 1;
 
     private static class Out {
@@ -158,7 +160,8 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
-    /** Called from the page: begin(name) -> id, append(id, base64) many times, finish(id) -> saved path. */
+    /** Called from the page: begin(name) -> id, append(id, base64) many times, finish(id) -> saved path,
+     *  share("id1,id2", title) -> Android share menu with the saved files. */
     private class Bridge {
         @JavascriptInterface
         public String begin(String name) {
@@ -212,12 +215,51 @@ public class MainActivity extends Activity {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 getContentResolver().update(o.uri, cv, null, null);
+                synchronized (outs) {
+                    saved.put(id, o);
+                }
                 final String where = "Downloads/Creator DWG/" + o.name;
                 runOnUiThread(() -> Toast.makeText(MainActivity.this, "Saved: " + where, Toast.LENGTH_LONG).show());
                 return where;
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public boolean share(String ids, String title) {
+            ArrayList<Uri> uris = new ArrayList<>();
+            String type = null;
+            synchronized (outs) {
+                for (String id : ids.split(",")) {
+                    Out o = saved.get(id.trim());
+                    if (o == null) continue;
+                    uris.add(o.uri);
+                    String t = mime("/" + o.name);
+                    type = (type == null || type.equals(t)) ? t : "*/*";
+                }
+            }
+            if (uris.isEmpty()) return false;
+            final Intent send;
+            if (uris.size() == 1) {
+                send = new Intent(Intent.ACTION_SEND);
+                send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            } else {
+                send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            }
+            send.setType(type == null ? "*/*" : type);
+            send.putExtra(Intent.EXTRA_SUBJECT, title);
+            send.putExtra(Intent.EXTRA_TEXT, title + " - Creator Consultant");
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            runOnUiThread(() -> {
+                try {
+                    startActivity(Intent.createChooser(send, "Share drawing"));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "No app can share this file", Toast.LENGTH_LONG).show();
+                }
+            });
+            return true;
         }
     }
 }

@@ -12,3 +12,9 @@ func openBrowser(u string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Start()
 }
+
+// reveal opens Explorer with the file selected.
+func reveal(path string) {
+	cmd := exec.Command("explorer", "/select,", path)
+	_ = cmd.Start()
+}

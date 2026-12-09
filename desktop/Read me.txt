@@ -15,6 +15,9 @@ USE
   - Check the preview, choose paper size, black/colour, watermark.
   - Download PDF / Download DXF. Files go to your Downloads folder.
     (In Chrome/Edge settings you can turn on "Ask where to save each file".)
+  - Share PDF opens the Windows share menu (Mail, WhatsApp, Nearby sharing).
+    Share DXF (Windows can't share this type) saves the file in
+    Downloads\Creator DWG and selects it, ready to drag into WhatsApp or e-mail.
   - Drawings with several sheets: choose separate PDFs (zip), one PDF with
     one sheet per page, or everything on one page.
 
