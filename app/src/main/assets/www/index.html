@@ -350,13 +350,31 @@ button,select,input{font:inherit;color:inherit}
   }
 
   // ---------- text cleanup ----------
+  var SYM = { "\u2104": "CL", "\u2300": "\u00D8", "\u2205": "\u00D8", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'",
+    "\u201C": '"', "\u201D": '"', "\u2022": "*", "\u2026": "...", "\u2264": "<=", "\u2265": ">=", "\u2248": "~", "\u2260": "<>", "\u221A": "V",
+    "\u0394": "D", "\u03B4": "d", "\u03A6": "\u00D8", "\u03C6": "\u00D8", "\u2032": "'", "\u2033": '"', "\u20AC": "EUR", "\u00A0": " " };
+  // UTF-8 text that was read as Windows-1252 (e.g. "â„„" for "℄"): turn it back into the real characters
+  var CP = { 0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A,
+    0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
+    0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F };
+  var dec = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8", { fatal: true }) : null;
+  function fixEnc(t) {
+    t = String(t || "");
+    if (!dec || !/[\u00C2-\u00F4][\u0080-\u00BF\u0152-\u2122]/.test(t)) return t;
+    return t.replace(/[\u00C2-\u00F4][\u0080-\u00BF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013-\u2122]{1,3}/g, function (m) {
+      var b = [];
+      for (var i = 0; i < m.length; i++) { var c = m.charCodeAt(i); var v = c < 256 ? c : CP[c]; if (v === undefined) return m; b.push(v); }
+      try { return dec.decode(new Uint8Array(b)); } catch (e) { return m; }
+    });
+  }
+  function pdfSafe(t) { return String(t).replace(/[^\x20-\x7E\u00A1-\u00FF]/g, function (c) { return SYM[c] !== undefined ? SYM[c] : "?"; }); }
   function acadChars(s) {
     return String(s || "").replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoOkK]/g, "").replace(/%%%/g, "%")
       .replace(/\\U\+([0-9A-Fa-f]{4})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); });
   }
   // text -> lines of runs {t, u (underline), o (overline)}
   function textRuns(s) { // single-line TEXT: %%u / %%o toggle
-    s = String(s || "");
+    s = fixEnc(s);
     var runs = [], cur = { t: "", u: false, o: false }, i = 0;
     function push() { if (cur.t) runs.push(cur); cur = { t: "", u: cur.u, o: cur.o }; }
     while (i < s.length) {
@@ -379,7 +397,7 @@ button,select,input{font:inherit;color:inherit}
     return runs;
   }
   function mtextParas(s) { // MTEXT: \P paragraphs, {} scopes, \L \l \O \o toggles, other codes dropped
-    s = String(s || "");
+    s = fixEnc(s);
     var paras = [[]], st = { u: false, o: false }, stack = [], cur = "", i = 0;
     function flush() { if (cur) paras[paras.length - 1].push({ t: acadChars(cur), u: st.u, o: st.o }); cur = ""; }
     while (i < s.length) {
@@ -450,6 +468,14 @@ button,select,input{font:inherit;color:inherit}
     (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries || []).forEach(function (b) { blocksByName[b.name] = b; blocksByName[(b.name || "").toUpperCase()] = b; blocksByHandle[b.handle] = b; });
     var styles = {};
     (db.tables.STYLE && db.tables.STYLE.entries || []).forEach(function (st) { styles[(st.name || "").toUpperCase()] = st; });
+    // the PDF draws every font as Helvetica: squeeze or widen so text keeps the length it has in CAD
+    var FONTK = [[/condensed|narrow|cond/i, 0.8], [/calibri/i, 0.87], [/isocp|isoct|iso3098/i, 0.86], [/tahoma/i, 0.95], [/times|serif|roman(?!s|d|c)/i, 0.9],
+      [/verdana/i, 1.1], [/open ?sans/i, 1.04], [/segoe/i, 0.96], [/century|bookman/i, 1.05], [/romans|romand|romanc|simplex|complex/i, 0.96], [/txt\b|txt\.shx/i, 1.0]];
+    function fontK(n) {
+      var st = styles[(n || "STANDARD").toUpperCase()], f = st ? ((st.font || "") + " " + (st.extendedFont || "") + " " + (st.name || "")) : "";
+      for (var i = 0; i < FONTK.length; i++) if (FONTK[i][0].test(f)) return FONTK[i][1];
+      return 1;
+    }
     function styleWF(n) { var st = styles[(n || "STANDARD").toUpperCase()]; return st && st.widthFactor > 0 ? st.widthFactor : 1; }
     function textH(h, styleName) {
       if (h > 0) return h;
@@ -587,7 +613,7 @@ button,select,input{font:inherit;color:inherit}
             var P = useEnd ? tx.endPoint : tx.startPoint;
             if (t === "ATTRIB" && useEnd && e.alignmentPoint && (e.alignmentPoint.x || e.alignmentPoint.y)) P = e.alignmentPoint;
             var HA = ha === 1 || ha === 4 ? "C" : ha === 2 ? "R" : "L", VA = ha === 4 ? "M" : va === 3 ? "T" : va === 2 ? "M" : va === 1 ? "B" : "BL";
-            var runsT = textRuns(tx.text), th = textH(tx.textHeight, tx.styleName), trot = tx.rotation || 0, twf = tx.xScale || styleWF(tx.styleName);
+            var runsT = textRuns(tx.text), th = textH(tx.textHeight, tx.styleName), trot = tx.rotation || 0, twf = (tx.xScale || styleWF(tx.styleName)) * fontK(tx.styleName);
             var E = tx.endPoint, S0 = tx.startPoint;
             if ((ha === 3 || ha === 5) && E && (E.x || E.y) && va === 0) { // aligned / fit between two points
               var dist = Math.hypot(E.x - S0.x, E.y - S0.y), nat = runsWidth(runsT);
@@ -602,7 +628,7 @@ button,select,input{font:inherit;color:inherit}
           }
           case "MTEXT": {
             pr = props(e, ctx); mm = mul(m, ocs(e));
-            var h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1), mwf = styleWF(e.styleName);
+            var h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1), mwf = styleWF(e.styleName) * fontK(e.styleName);
             var wrapW = e.rectWidth > 0 ? e.rectWidth / (h * mwf) : 0, lines = [];
             mtextParas(e.text).forEach(function (para) { wrapRuns(para, wrapW).forEach(function (ln) { lines.push(ln); }); });
             var rot = e.direction && (e.direction.x || e.direction.y) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
@@ -923,15 +949,15 @@ button,select,input{font:inherit;color:inherit}
     var texts = prims.filter(function (p) { return p.k === 3 && p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]; });
     var lab = texts.filter(function (t) { return /^\s*(DWG|DRG|DRAWING)\.?\s*TITLE/i.test(t.s); })[0];
     if (!lab) return "";
-    var own = lab.s.replace(/^\s*(DWG|DRG|DRAWING)\.?\s*TITLE\s*[:\-]*\s*/i, "").trim();
+    var own = lab.s.replace(/^\s*(DWG|DRG|DRAWING)\.?\s*TITLE\s*[:\-.]*\s*/i, "").trim();
     if (own.length > 2) return own;
     var best = null, bd = Infinity;
     texts.forEach(function (t) {
-      if (t === lab || t.x <= lab.x) return;
+      if (t === lab || t.x <= lab.x || !/[A-Za-z0-9]{2}/.test(t.s)) return;
       var dy = Math.abs(t.y - lab.y); if (dy > lab.h * 1.6) return;
       var d = t.x - lab.x + dy * 3; if (d < bd) { bd = d; best = t; }
     });
-    return best ? best.s.trim() : "";
+    return best ? best.s.replace(/^\s*[:\-.]+\s*/, "").trim() : "";
   }
 
   // ---------- PDF ----------
@@ -976,7 +1002,7 @@ button,select,input{font:inherit;color:inherit}
         var hmm = p.h * f.s; if (hmm < 0.25) return;
         var pt = hmm / 0.718 * 72 / 25.4;
         doc.setFontSize(pt); doc.setTextColor(c[0], c[1], c[2]);
-        var s = p.s.replace(/[^\x20-\x7E -ÿ]/g, "?");
+        var s = pdfSafe(p.s);
         var w = doc.getTextWidth(s) * p.wf;
         var cs = Math.cos(p.a), sn = Math.sin(p.a), ox = 0, oy = 0;
         if (p.ha === "C") ox = -w / 2; else if (p.ha === "R") ox = -w;
@@ -990,7 +1016,7 @@ button,select,input{font:inherit;color:inherit}
           var off = 0, lwU = Math.max(0.1, hmm * 0.07);
           doc.setLineDashPattern([], 0); lastD = ""; doc.setLineWidth(lwU); lastW = lwU;
           p.runs.forEach(function (r) {
-            var rw = doc.getTextWidth(r.t.replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?")) * p.wf;
+            var rw = doc.getTextWidth(pdfSafe(r.t)) * p.wf;
             [[r.u, -hmm * 0.22], [r.o, hmm * 1.22]].forEach(function (k) {
               if (!k[0]) return;
               var ax = px + off * cs + k[1] * -sn, ay = py - (off * sn + k[1] * cs);
@@ -1005,7 +1031,7 @@ button,select,input{font:inherit;color:inherit}
     if (opt.wm) watermarkPDF(doc, f.pw, f.ph, opt.wm);
   }
   function watermarkPDF(doc, pw, ph, text) {
-    text = String(text).replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?").trim(); if (!text) return;
+    text = pdfSafe(text).trim(); if (!text) return;
     var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph);
     doc.setFontSize(100);
     var w100 = doc.getTextWidth(text);           // mm at 100 pt
@@ -1085,7 +1111,7 @@ button,select,input{font:inherit;color:inherit}
     ctx.setLineDash([]);
   }
 
-  var API = { setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 
@@ -1148,7 +1174,7 @@ function setMeasureOnce() {
   if (measured || !window.jspdf) return; measured = true;
   const m = new window.jspdf.jsPDF({ unit: "mm" }); m.setFontSize(100);
   const cap = 100 * 0.718 * 25.4 / 72, cache = new Map();
-  R.setMeasure(str => { let v = cache.get(str); if (v === undefined) { v = m.getTextWidth(String(str).replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?")) / cap; if (cache.size < 50000) cache.set(str, v); } return v; });
+  R.setMeasure(str => { let v = cache.get(str); if (v === undefined) { v = m.getTextWidth(R.pdfSafe(str)) / cap; if (cache.size < 50000) cache.set(str, v); } return v; });
 }
 async function engine() {
   if (S.lib) return S.lib;
