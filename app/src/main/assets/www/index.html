@@ -354,6 +354,82 @@ button,select,input{font:inherit;color:inherit}
     return String(s || "").replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoOkK]/g, "").replace(/%%%/g, "%")
       .replace(/\\U\+([0-9A-Fa-f]{4})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); });
   }
+  // text -> lines of runs {t, u (underline), o (overline)}
+  function textRuns(s) { // single-line TEXT: %%u / %%o toggle
+    s = String(s || "");
+    var runs = [], cur = { t: "", u: false, o: false }, i = 0;
+    function push() { if (cur.t) runs.push(cur); cur = { t: "", u: cur.u, o: cur.o }; }
+    while (i < s.length) {
+      if (s[i] === "%" && s[i + 1] === "%") {
+        var c = (s[i + 2] || "").toLowerCase();
+        if (c === "u") { push(); cur.u = !cur.u; i += 3; continue; }
+        if (c === "o") { push(); cur.o = !cur.o; i += 3; continue; }
+        if (c === "k") { i += 3; continue; }
+        if (c === "c") { cur.t += "\u00D8"; i += 3; continue; }
+        if (c === "d") { cur.t += "\u00B0"; i += 3; continue; }
+        if (c === "p") { cur.t += "\u00B1"; i += 3; continue; }
+        if (c === "%") { cur.t += "%"; i += 3; continue; }
+        var m3 = /^%%(\d{3})/.exec(s.slice(i));
+        if (m3) { cur.t += String.fromCharCode(+m3[1]); i += 5; continue; }
+      }
+      if (s[i] === "\\" && /^\\U\+[0-9A-Fa-f]{4}/.test(s.slice(i))) { cur.t += String.fromCharCode(parseInt(s.substr(i + 3, 4), 16)); i += 7; continue; }
+      cur.t += s[i]; i++;
+    }
+    push();
+    return runs;
+  }
+  function mtextParas(s) { // MTEXT: \P paragraphs, {} scopes, \L \l \O \o toggles, other codes dropped
+    s = String(s || "");
+    var paras = [[]], st = { u: false, o: false }, stack = [], cur = "", i = 0;
+    function flush() { if (cur) paras[paras.length - 1].push({ t: acadChars(cur), u: st.u, o: st.o }); cur = ""; }
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === "{") { flush(); stack.push({ u: st.u, o: st.o }); i++; continue; }
+      if (ch === "}") { flush(); if (stack.length) st = stack.pop(); i++; continue; }
+      if (ch === "\\" && i + 1 < s.length) {
+        var c = s[i + 1];
+        if (c === "P" || c === "n" || c === "N") { flush(); paras.push([]); i += 2; continue; }
+        if (c === "L" || c === "l") { flush(); st = { u: c === "L", o: st.o }; i += 2; continue; }
+        if (c === "O" || c === "o") { flush(); st = { u: st.u, o: c === "O" }; i += 2; continue; }
+        if (c === "K" || c === "k" || c === "X") { i += 2; continue; }
+        if (c === "~") { cur += " "; i += 2; continue; }
+        if (c === "\\" || c === "{" || c === "}") { cur += c; i += 2; continue; }
+        if (c === "U" && s[i + 2] === "+") { cur += String.fromCharCode(parseInt(s.substr(i + 3, 4), 16)); i += 7; continue; }
+        if (c === "S") { var e1 = s.indexOf(";", i); var body = s.slice(i + 2, e1 < 0 ? s.length : e1); cur += body.replace(/[\^#\/]/, "/"); i = e1 < 0 ? s.length : e1 + 1; continue; }
+        if ("fFhHcCtTqQwWaApq".indexOf(c) >= 0) { var e2 = s.indexOf(";", i); i = e2 < 0 ? s.length : e2 + 1; continue; }
+        i += 2; continue;
+      }
+      cur += ch; i++;
+    }
+    flush();
+    return paras;
+  }
+  // width of a string as a multiple of text height (Helvetica, same metrics the PDF uses)
+  var measure = function (str) { return String(str).length * 0.62; };
+  function setMeasure(fn) { if (typeof fn === "function") measure = fn; }
+  function runsWidth(runs) { return measure(runs.map(function (r) { return r.t; }).join("")); }
+  // greedy word wrap of a run list to width w (in text-height units); returns lines of runs
+  function wrapRuns(runs, w) {
+    if (!(w > 0)) return [runs];
+    var words = [];
+    runs.forEach(function (r) { r.t.split(/( +)/).forEach(function (p) { if (p) words.push({ t: p, u: r.u, o: r.o }); }); });
+    var lines = [], line = [], lw = "";
+    words.forEach(function (wd) {
+      var test = lw + wd.t;
+      if (line.length && /\S/.test(wd.t) && measure(test.replace(/ +$/, "")) > w) {
+        while (line.length && /^ +$/.test(line[line.length - 1].t)) line.pop();
+        lines.push(line); line = []; lw = "";
+        if (/^ +$/.test(wd.t)) return;
+      }
+      line.push(wd); lw += wd.t;
+    });
+    lines.push(line);
+    return lines.map(function (ln) { // merge neighbours with the same style
+      var out = [];
+      ln.forEach(function (r) { var L = out[out.length - 1]; if (L && L.u === r.u && L.o === r.o) L.t += r.t; else out.push({ t: r.t, u: r.u, o: r.o }); });
+      return out;
+    });
+  }
   function mtextLines(s) {
     s = acadChars(s);
     s = s.replace(/\\\\/g, "\u0001").replace(/\\[{}]/g, function (m) { return m === "\\{" ? "\u0002" : "\u0003"; });
@@ -374,6 +450,7 @@ button,select,input{font:inherit;color:inherit}
     (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries || []).forEach(function (b) { blocksByName[b.name] = b; blocksByName[(b.name || "").toUpperCase()] = b; blocksByHandle[b.handle] = b; });
     var styles = {};
     (db.tables.STYLE && db.tables.STYLE.entries || []).forEach(function (st) { styles[(st.name || "").toUpperCase()] = st; });
+    function styleWF(n) { var st = styles[(n || "STANDARD").toUpperCase()]; return st && st.widthFactor > 0 ? st.widthFactor : 1; }
     function textH(h, styleName) {
       if (h > 0) return h;
       var st = styles[(styleName || "STANDARD").toUpperCase()];
@@ -436,14 +513,34 @@ button,select,input{font:inherit;color:inherit}
       });
       if (rs.length) { prims.push({ k: 2, r: rs, col: pr.col }); stats.drawn++; }
     }
-    function emitText(m, s, x, y, h, rot, ha, va, pr, wf) {
+    function emitText(m, s, x, y, h, rot, ha, va, pr, wf, runs) {
+      if (runs) s = runs.map(function (r) { return r.t; }).join("");
       s = String(s); if (!s.trim() || !(h > 0)) return;
       var p = ap(m, x, y), d = vec(m, Math.cos(rot), Math.sin(rot)), up = vec(m, -Math.sin(rot) * h, Math.cos(rot) * h);
       var hh = Math.hypot(up[0], up[1]);
-      prims.push({ k: 3, s: s, x: p[0], y: p[1], h: hh, a: Math.atan2(d[1], d[0]), ha: ha, va: va, col: pr.col, wf: wf || 1 });
+      // mirrored block (negative scale): keep the text readable in the same place, like AutoCAD with MIRRTEXT 0
+      if (d[0] * up[1] - d[1] * up[0] < 0) {
+        d = [-d[0], -d[1]];
+        ha = ha === "L" ? "R" : ha === "R" ? "L" : ha;
+      }
+      var deco = runs && runs.some(function (r) { return r.u || r.o; }) ? runs : null;
+      prims.push({ k: 3, s: s, x: p[0], y: p[1], h: hh, a: Math.atan2(d[1], d[0]), ha: ha, va: va, col: pr.col, wf: wf || 1, runs: deco });
       stats.drawn++; stats.texts = (stats.texts || 0) + 1;
     }
 
+    var dimstyles = {};
+    (db.tables.DIMSTYLE && db.tables.DIMSTYLE.entries || []).forEach(function (d) { dimstyles[(d.name || "").toUpperCase()] = d; });
+    function dimArrow(name) {
+      var d = dimstyles[(name || "").toUpperCase()] || {};
+      var a = d.DIMASZ > 0 ? d.DIMASZ : hdr.DIMASZ > 0 ? hdr.DIMASZ : 2.5, sc = d.DIMSCALE > 0 ? d.DIMSCALE : hdr.DIMSCALE > 0 ? hdr.DIMSCALE : 1;
+      return a * sc;
+    }
+    function arrow(m, from, tip, size, pr) { // closed filled arrowhead pointing at tip
+      var dx = tip.x - from.x, dy = tip.y - from.y, L = Math.hypot(dx, dy);
+      if (!(L > 0) || !(size > 0)) return;
+      dx /= L; dy /= L; var bx = tip.x - dx * size, by = tip.y - dy * size, w = size / 6;
+      emitFill(m, [[tip.x, tip.y, bx - dy * w, by + dx * w, bx + dy * w, by - dx * w]], pr);
+    }
     function ent(e, m, ctx, depth) {
       if (!visible(e, ctx)) return;
       var t = e.type, pr, mm;
@@ -490,12 +587,24 @@ button,select,input{font:inherit;color:inherit}
             var P = useEnd ? tx.endPoint : tx.startPoint;
             if (t === "ATTRIB" && useEnd && e.alignmentPoint && (e.alignmentPoint.x || e.alignmentPoint.y)) P = e.alignmentPoint;
             var HA = ha === 1 || ha === 4 ? "C" : ha === 2 ? "R" : "L", VA = ha === 4 ? "M" : va === 3 ? "T" : va === 2 ? "M" : va === 1 ? "B" : "BL";
-            emitText(mm, acadChars(tx.text), P.x, P.y, textH(tx.textHeight, tx.styleName), tx.rotation || 0, HA, VA, pr, tx.xScale || 1);
+            var runsT = textRuns(tx.text), th = textH(tx.textHeight, tx.styleName), trot = tx.rotation || 0, twf = tx.xScale || styleWF(tx.styleName);
+            var E = tx.endPoint, S0 = tx.startPoint;
+            if ((ha === 3 || ha === 5) && E && (E.x || E.y) && va === 0) { // aligned / fit between two points
+              var dist = Math.hypot(E.x - S0.x, E.y - S0.y), nat = runsWidth(runsT);
+              if (dist > 0 && nat > 0) {
+                trot = Math.atan2(E.y - S0.y, E.x - S0.x);
+                if (ha === 5) twf = dist / (nat * th); else { th = dist / nat; twf = 1; }
+              }
+              P = S0;
+            }
+            emitText(mm, null, P.x, P.y, th, trot, HA, VA, pr, twf, runsT);
             break;
           }
           case "MTEXT": {
             pr = props(e, ctx); mm = mul(m, ocs(e));
-            var lines = mtextLines(e.text), h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1);
+            var h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1), mwf = styleWF(e.styleName);
+            var wrapW = e.rectWidth > 0 ? e.rectWidth / (h * mwf) : 0, lines = [];
+            mtextParas(e.text).forEach(function (para) { wrapRuns(para, wrapW).forEach(function (ln) { lines.push(ln); }); });
             var rot = e.direction && (e.direction.x || e.direction.y) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
             var ap_ = e.attachmentPoint || 1, col = (ap_ - 1) % 3, row = Math.floor((ap_ - 1) / 3);
             var HA2 = col === 0 ? "L" : col === 1 ? "C" : "R";
@@ -505,7 +614,7 @@ button,select,input{font:inherit;color:inherit}
             var cs = Math.cos(rot), sn = Math.sin(rot);
             lines.forEach(function (ln, i) {
               var oy = y0 - i * ls;
-              emitText(mm, ln, e.insertionPoint.x - sn * oy, e.insertionPoint.y + cs * oy, h, rot, HA2, "BL", pr, 1);
+              emitText(mm, null, e.insertionPoint.x - sn * oy, e.insertionPoint.y + cs * oy, h, rot, HA2, "BL", pr, mwf, ln);
             });
             break;
           }
@@ -537,7 +646,12 @@ button,select,input{font:inherit;color:inherit}
             } else skip(t);
             break;
           }
-          case "LEADER": { pr = props(e, ctx); emitPl(m, [].concat.apply([], (e.vertices || []).map(function (v) { return [v.x, v.y]; })), false, pr); break; }
+          case "LEADER": {
+            pr = props(e, ctx); var lv = e.vertices || [];
+            emitPl(m, [].concat.apply([], lv.map(function (v) { return [v.x, v.y]; })), false, pr);
+            if (e.isArrowheadEnabled !== false && lv.length > 1) arrow(m, lv[1], lv[0], dimArrow(e.styleName), pr);
+            break;
+          }
           case "MULTILEADER": {
             pr = props(e, ctx);
             (e.leaderSections || []).forEach(function (sec) {
@@ -545,6 +659,9 @@ button,select,input{font:inherit;color:inherit}
                 var pts2 = [].concat.apply([], (ll.vertices || []).map(function (v) { return [v.x, v.y]; }));
                 if (sec.lastLeaderLinePoint) pts2.push(sec.lastLeaderLinePoint.x, sec.lastLeaderLinePoint.y);
                 emitPl(m, pts2, false, pr);
+                var vv = ll.vertices || [];
+                var tip = vv[0], from = vv[1] || sec.lastLeaderLinePoint;
+                if (tip && from) arrow(m, from, tip, (e.arrowheadSize || hdr.DIMASZ || 2.5) * (e.contentScale || 1), pr);
               });
               if (sec.lastLeaderLinePoint && sec.doglegVector && sec.doglegLength) {
                 var L0 = sec.lastLeaderLinePoint;
@@ -552,8 +669,9 @@ button,select,input{font:inherit;color:inherit}
               }
             });
             if (e.hasMText && e.textContent && e.textAnchor) {
-              var ml = mtextLines(e.textContent), th = e.textHeight || 2.5;
-              ml.forEach(function (ln, i) { emitText(m, ln, e.textAnchor.x, e.textAnchor.y - th - i * th * 5 / 3, th, e.textRotation || 0, "L", "BL", pr, 1); });
+              var th = e.textHeight || 2.5, mlines = [];
+              mtextParas(e.textContent).forEach(function (para) { wrapRuns(para, e.textWidth > 0 ? e.textWidth / th : 0).forEach(function (ln) { mlines.push(ln); }); });
+              mlines.forEach(function (ln, i) { emitText(m, null, e.textAnchor.x, e.textAnchor.y - th - i * th * 5 / 3, th, e.textRotation || 0, "L", "BL", pr, 1, ln); });
             }
             break;
           }
@@ -849,8 +967,21 @@ button,select,input{font:inherit;color:inherit}
         // world-dir offsets converted to page (y down)
         var px = X(p.x) + ox * cs - oy * sn, py = Y(p.y) - (ox * sn + oy * cs);
         var o = { angle: p.a * 180 / Math.PI, baseline: "alphabetic" };
-        if (Math.abs(p.wf - 1) > 0.01) o.horizontalScale = p.wf;
+        o.horizontalScale = Math.abs(p.wf - 1) > 0.005 ? p.wf : 1; // always set: the PDF keeps the last value
         doc.text(s, px, py, o);
+        if (p.runs) {
+          var off = 0, lwU = Math.max(0.1, hmm * 0.07);
+          doc.setLineDashPattern([], 0); lastD = ""; doc.setLineWidth(lwU); lastW = lwU;
+          p.runs.forEach(function (r) {
+            var rw = doc.getTextWidth(r.t.replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?")) * p.wf;
+            [[r.u, -hmm * 0.22], [r.o, hmm * 1.22]].forEach(function (k) {
+              if (!k[0]) return;
+              var ax = px + off * cs + k[1] * -sn, ay = py - (off * sn + k[1] * cs);
+              doc.line(ax, ay, ax + rw * cs, ay - rw * sn);
+            });
+            off += rw;
+          });
+        }
       }
     });
     if (clip) doc.restoreGraphicsState();
@@ -919,13 +1050,25 @@ button,select,input{font:inherit;color:inherit}
         ctx.fillStyle = css; ctx.font = (hp / 0.718).toFixed(2) + "px Helvetica, Arial, sans-serif";
         ctx.textAlign = p.ha === "C" ? "center" : p.ha === "R" ? "right" : "left";
         ctx.textBaseline = p.va === "M" ? "middle" : p.va === "T" ? "top" : p.va === "B" ? "bottom" : "alphabetic";
-        ctx.fillText(p.s, 0, 0); ctx.restore();
+        ctx.fillText(p.s, 0, 0);
+        if (p.runs) {
+          var tw = ctx.measureText(p.s).width, x0 = p.ha === "C" ? -tw / 2 : p.ha === "R" ? -tw : 0;
+          var yb = p.va === "M" ? hp / 2 : p.va === "T" ? hp : p.va === "B" ? -hp * 0.2 : 0;
+          ctx.strokeStyle = css; ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, hp * 0.07);
+          p.runs.forEach(function (r) {
+            var rw = ctx.measureText(r.t).width;
+            if (r.u) { ctx.beginPath(); ctx.moveTo(x0, yb + hp * 0.22); ctx.lineTo(x0 + rw, yb + hp * 0.22); ctx.stroke(); }
+            if (r.o) { ctx.beginPath(); ctx.moveTo(x0, yb - hp * 1.22); ctx.lineTo(x0 + rw, yb - hp * 1.22); ctx.stroke(); }
+            x0 += rw;
+          });
+        }
+        ctx.restore();
       }
     });
     ctx.setLineDash([]);
   }
 
-  var API = { build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 
@@ -982,6 +1125,14 @@ async function fetchProgress(url, total, onp) {
   const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
+// text widths from the same Helvetica metrics the PDF uses, so wrapping and underlines match the PDF
+let measured = false;
+function setMeasureOnce() {
+  if (measured || !window.jspdf) return; measured = true;
+  const m = new window.jspdf.jsPDF({ unit: "mm" }); m.setFontSize(100);
+  const cap = 100 * 0.718 * 25.4 / 72, cache = new Map();
+  R.setMeasure(str => { let v = cache.get(str); if (v === undefined) { v = m.getTextWidth(String(str).replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?")) / cap; if (cache.size < 50000) cache.set(str, v); } return v; });
+}
 async function engine() {
   if (S.lib) return S.lib;
   step(0, "run");
@@ -1028,6 +1179,7 @@ async function handle(file) {
       step(2, S.dxf ? "done" : "err", S.dxf ? `DXF written · ${(S.dxf.length / 1048576).toFixed(2)} MB` : "DXF could not be written for this file");
     } else step(2, "done");
     bar(0.88); step(3, "run"); await tick();
+    setMeasureOnce();
     S.res = R.build(db, { plotFlag: !S.isDxf });
     const n = S.res.prims.length;
     step(3, n ? "done" : "err", n ? `Drawing ready · ${n.toLocaleString("en-IN")} items` : "Nothing to plot in model space");
