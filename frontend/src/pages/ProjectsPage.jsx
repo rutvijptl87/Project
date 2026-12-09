@@ -434,6 +434,7 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
         open={showPayModal}
         onClose={() => { setShowPayModal(false); setPayTargetId(null); }}
         defaultProjectId={payTargetId}
+        allowOtherIncome={!payTargetId}
         onSaved={() => { showToast('Payment recorded'); load(); }}
       />
 

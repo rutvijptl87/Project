@@ -5373,7 +5373,7 @@ async def dashboard_monthly_revenue(months: int = 12):
             month = 12
             year -= 1
     for k in reversed(keys):
-        buckets[k] = {"month": k, "project_amount": 0.0, "audit_amount": 0.0, "total": 0.0, "count": 0}
+        buckets[k] = {"month": k, "project_amount": 0.0, "audit_amount": 0.0, "other_amount": 0.0, "total": 0.0, "count": 0}
 
     def add(date_str: Optional[str], amount: float, kind: str):
         if not date_str:
@@ -5388,7 +5388,7 @@ async def dashboard_monthly_revenue(months: int = 12):
             return
         b = buckets[k]
         b[kind] += float(amount or 0)
-        b["total"] = round(b["project_amount"] + b["audit_amount"], 2)
+        b["total"] = round(b["project_amount"] + b["audit_amount"] + b["other_amount"], 2)
         b["count"] += 1
 
     project_pays = await db.payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
@@ -5398,6 +5398,10 @@ async def dashboard_monthly_revenue(months: int = 12):
     audit_pays = await db.audit_payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
     for p in audit_pays:
         add(p.get("payment_date"), p.get("amount", 0), "audit_amount")
+
+    other = await db.other_income.find({}, {"_id": 0, "amount": 1, "received_date": 1}).to_list(100000)
+    for o in other:
+        add(o.get("received_date"), o.get("amount", 0), "other_amount")
 
     rows = list(buckets.values())
     return {"months": rows, "total_received": round(sum(r["total"] for r in rows), 2)}
@@ -5492,6 +5496,68 @@ async def dashboard_my_sv_weekly(month: Optional[str] = None, engineer_id: Optio
         "by_project": sorted(by_project.values(), key=lambda x: -x["count"])[:8],
         "total": sum(b["total"] for b in buckets),
     }
+
+
+class OtherIncomeIn(BaseModel):
+    amount: float
+    received_date: str  # YYYY-MM-DD
+    received_from: Optional[str] = ""
+    mode: Optional[str] = "cash"  # cash | upi | bank | cheque | other
+    notes: Optional[str] = ""
+
+
+def _clean_other_income(data: OtherIncomeIn) -> dict:
+    if not data.amount or data.amount <= 0:
+        raise HTTPException(400, "Enter a valid amount")
+    try:
+        d = datetime.strptime((data.received_date or "")[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(400, "Pick a valid received date")
+    mode = (data.mode or "cash").lower()
+    if mode not in ("cash", "upi", "bank", "cheque", "other"):
+        mode = "other"
+    return {"amount": round(float(data.amount), 2), "received_date": d, "received_from": (data.received_from or "").strip()[:120],
+            "mode": mode, "notes": (data.notes or "").strip()[:500]}
+
+
+@api_router.get("/other-income")
+async def list_other_income(month: Optional[str] = None, limit: int = 200):
+    _deny_engineer()
+    q: dict = {}
+    if month and len(month) == 7:
+        q["received_date"] = {"$regex": f"^{month}"}
+    rows = await db.other_income.find(q, {"_id": 0}).sort([("received_date", -1), ("created_at", -1)]).to_list(max(1, min(limit, 1000)))
+    return {"items": rows, "total": round(sum(float(r.get("amount") or 0) for r in rows), 2)}
+
+
+@api_router.post("/other-income")
+async def create_other_income(data: OtherIncomeIn):
+    _deny_engineer()
+    user = get_current_user_safe() or {}
+    doc = {"id": _new_id(), **_clean_other_income(data), "created_by_user_id": user.get("id"),
+           "created_by_username": user.get("username"), "created_at": _now()}
+    await db.other_income.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.put("/other-income/{income_id}")
+async def update_other_income(income_id: str, data: OtherIncomeIn):
+    _deny_engineer()
+    fields = {**_clean_other_income(data), "updated_at": _now()}
+    r = await db.other_income.update_one({"id": income_id}, {"$set": fields})
+    if r.matched_count == 0:
+        raise HTTPException(404, "Entry not found")
+    return await db.other_income.find_one({"id": income_id}, {"_id": 0})
+
+
+@api_router.delete("/other-income/{income_id}")
+async def delete_other_income(income_id: str):
+    _require_admin()
+    r = await db.other_income.delete_one({"id": income_id})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Entry not found")
+    return {"ok": True}
 
 
 @api_router.get("/dashboard/sv-team-monthly")

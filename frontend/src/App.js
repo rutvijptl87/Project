@@ -19,6 +19,7 @@ import ProjectDetailPage from './pages/ProjectDetailPage';
 import SettingsPage from './pages/SettingsPage';
 import InvoicesPage from './pages/InvoicesPage';
 import MonthlyStatementPage from './pages/MonthlyStatementPage';
+import OtherIncomePage from './pages/OtherIncomePage';
 import GstSummaryPage from './pages/GstSummaryPage';
 import QuotationsPage from './pages/QuotationsPage';
 import QuotationCreatePage from './pages/QuotationCreatePage';
@@ -182,6 +183,7 @@ const ProtectedApp = () => {
                   {!isEngineer && <Route path="/settings" element={<SettingsPage />} />}
                   {!isEngineer && <Route path="/invoices" element={<InvoicesPage />} />}
                   {!isEngineer && <Route path="/monthly-statement" element={<MonthlyStatementPage />} />}
+                  {!isEngineer && <Route path="/other-income" element={<OtherIncomePage />} />}
                   {!isEngineer && <Route path="/gst-summary" element={<GstSummaryPage />} />}
                   {!isEngineer && <Route path="/quotations" element={<QuotationsPage />} />}
                   {!isEngineer && <Route path="/quotations/new" element={<QuotationCreatePage />} />}

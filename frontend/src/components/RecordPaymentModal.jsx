@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from './Modal';
 import { api } from '../lib/api';
+import { toast } from 'react-toastify';
 import { formatINR } from '../lib/format';
 import { IndianRupee, Search, ChevronDown, X } from 'lucide-react';
 
-const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, entityType = 'project', onSaved }) => {
+const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, entityType = 'project', onSaved, allowOtherIncome = false, startOther = false }) => {
   const isAudit = entityType === 'audit';
+  const [otherMode, setOtherMode] = useState(startOther);
+  const [receivedFrom, setReceivedFrom] = useState('');
+  const [payMode, setPayMode] = useState('cash');
   const [items, setItems] = useState([]);
   const [entityId, setEntityId] = useState(isAudit ? (defaultAuditId || '') : (defaultProjectId || ''));
   const [amount, setAmount] = useState('');
@@ -100,8 +104,21 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
   const handleSave = async (e) => {
     e.preventDefault();
     setError('');
-    if (!entityId) return setError(isAudit ? 'Please select an audit' : 'Please select a project');
     const amt = parseFloat(amount);
+    if (otherMode) {
+      if (!amt || amt <= 0) return setError('Enter a valid amount');
+      setSaving(true);
+      try {
+        await api.post('/other-income', { amount: amt, received_date: paymentDate, received_from: receivedFrom, mode: payMode, notes });
+        toast.success('Other income recorded — it now counts in Monthly Revenue.');
+        setAmount(''); setNotes(''); setReceivedFrom('');
+        onSaved?.(); onClose();
+      } catch (err) {
+        setError(err?.response?.data?.detail || 'Failed to save');
+      } finally { setSaving(false); }
+      return;
+    }
+    if (!entityId) return setError(isAudit ? 'Please select an audit' : 'Please select a project');
     if (!amt || amt <= 0) return setError('Enter a valid amount');
     setSaving(true);
     try {
@@ -134,9 +151,34 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
     : 'Search project by code, name, client, architect or location…';
 
   return (
-    <Modal open={open} onClose={onClose} title={isAudit ? 'Record Audit Payment' : 'Record Payment'} testId="record-payment-modal" closeOnOverlay={false}>
+    <Modal open={open} onClose={onClose} title={otherMode ? 'Record Other Income' : isAudit ? 'Record Audit Payment' : 'Record Payment'} testId="record-payment-modal" closeOnOverlay={false}>
       <form onSubmit={handleSave} className="space-y-4">
-        <div ref={wrapRef} className="relative">
+        {allowOtherIncome && !isAudit && (
+          <div className="flex rounded-lg overflow-hidden border text-sm" style={{ borderColor: 'var(--cc-border)' }} data-testid="payment-kind-toggle">
+            {[['project', 'Project payment'], ['other', 'Other income (no project)']].map(([k, lbl]) => {
+              const on = (k === 'other') === otherMode;
+              return (
+                <button key={k} type="button" onClick={() => { setOtherMode(k === 'other'); setError(''); }} className="flex-1 py-2 font-semibold"
+                  style={{ background: on ? 'var(--cc-dark-green)' : 'white', color: on ? 'white' : 'var(--cc-text-muted)' }} data-testid={`payment-kind-${k}`}>{lbl}</button>
+              );
+            })}
+          </div>
+        )}
+        {otherMode && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">Received from</label>
+              <input className="input" value={receivedFrom} onChange={(e) => setReceivedFrom(e.target.value)} placeholder="e.g. Walk-in client, consultancy fee…" data-testid="other-income-from-input" />
+            </div>
+            <div>
+              <label className="label">Mode</label>
+              <select className="input" value={payMode} onChange={(e) => setPayMode(e.target.value)} data-testid="other-income-mode-select">
+                <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank transfer</option><option value="cheque">Cheque</option><option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+        )}
+        <div ref={wrapRef} className="relative" style={otherMode ? { display: 'none' } : undefined}>
           <label className="label">{isAudit ? 'Audit *' : 'Project *'}</label>
 
           {selected && !openList ? (
@@ -243,7 +285,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
             </div>
           </div>
           <div>
-            <label className="label">Payment Date</label>
+            <label className="label">{otherMode ? 'Received Date' : 'Payment Date'}</label>
             <input
               type="date"
               className="input"
@@ -271,7 +313,7 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="btn btn-outline" data-testid="payment-cancel-btn">Cancel</button>
           <button type="submit" disabled={saving} className="btn btn-primary" data-testid="payment-save-btn">
-            {saving ? 'Saving...' : 'Save Payment'}
+            {saving ? 'Saving...' : otherMode ? 'Save Income' : 'Save Payment'}
           </button>
         </div>
       </form>
