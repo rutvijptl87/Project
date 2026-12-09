@@ -37,8 +37,11 @@ const RecordPaymentModal = ({ open, onClose, defaultProjectId, defaultAuditId, e
       setOpenList(false);
       setHighlight(0);
       setPaymentDate(new Date().toISOString().slice(0, 10));
+      setOtherMode(allowOtherIncome && startOther);
+      setReceivedFrom('');
+      setPayMode('cash');
     }
-  }, [open, defaultProjectId, defaultAuditId, isAudit]);
+  }, [open, defaultProjectId, defaultAuditId, isAudit]); // eslint-disable-line
 
   // Close dropdown on outside click
   useEffect(() => {

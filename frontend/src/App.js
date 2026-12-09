@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import './App.css';
 import Navbar from './components/Navbar';
 import RecordPaymentModal from './components/RecordPaymentModal';
@@ -234,7 +234,8 @@ function App() {
 
 // Wrapper: only renders when triggered from navbar (projects page handles its own too)
 const RecordPaymentModalWrapper = ({ show, onClose, onSaved }) => {
-  const isProjectsPage = window.location.pathname === '/';
+  const { pathname } = useLocation();
+  const isProjectsPage = pathname === '/' || pathname === '/projects';
   if (isProjectsPage) return null; // ProjectsPage handles the modal itself
   return (
     <RecordPaymentModal

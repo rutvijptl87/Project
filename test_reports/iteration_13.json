@@ -1,0 +1,43 @@
+{
+  "summary": "Tested the Other Income feature end to end (backend + frontend). Backend: 9/9 pytest pass (CRUD, month filter, 400 validation, 404 on update/delete of a missing entry, engineer 403 on GET/POST/PUT/DELETE, unauthenticated request denied, monthly-revenue other_amount for 2026-06 and total = project+audit+other). Frontend (admin): the /other-income page works fully: add, edit, month filter, empty state, delete via Swal, toasts. The chart legend shows 'Other income (cash, no project)'. Engineer: nav link is hidden and /other-income redirects to /site-visits. Found and fixed 2 frontend bugs in the Record Payment flow (details below). All test-created other-income rows are deleted; 0 remain.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/other-income", "issue": "The 'account' role (test_account) can create (200) and edit (200) other-income entries; only DELETE returns 403. /app/memory/test_credentials.md says account users are read-only (all writes 403), but the backend has no account read-only guard anywhere, so this matches other modules. Either the doc is out of date, or a _deny_account guard is needed. Product decision."},
+      {"endpoint": "GET /api/other-income", "issue": "`total` is summed from the limited row list (default limit 200), so the all-time total is understated once there are more than 200 entries. Compute total with an aggregate over the full query."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "App.js RecordPaymentModalWrapper", "issue": "FIXED. The wrapper only skipped rendering when window.location.pathname === '/', so on /projects the navbar 'Record Payment' opened TWO stacked modals. The top one had no payment-kind toggle and intercepted all clicks, so payment-kind-other could not be clicked. Fixed by using useLocation() and skipping both '/' and '/projects'.", "selector": "[data-testid=btn-nav-record-payment]", "priority": "HIGH"},
+      {"component": "RecordPaymentModal", "issue": "FIXED. otherMode was not reset when the modal reopened. Repro: on /projects, Record Payment → Other income → Cancel → click a row's Pay (btn-pay-*). The modal opened as 'Record Other Income' with no toggle, so a project payment would be saved to /other-income. Fixed by resetting otherMode (allowOtherIncome && startOther), receivedFrom and payMode in the open effect.", "selector": "[data-testid=payment-kind-toggle]", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Navbar Record Payment on non-Projects pages", "issue": "On pages other than /projects (e.g. /other-income, /audits), the navbar Record Payment opens the App-level modal without allowOtherIncome, so there is no 'Other income' toggle there. Consider passing allowOtherIncome to the wrapper.", "affected_selectors": ["[data-testid=payment-kind-toggle]"]},
+      {"flow": "Projects page record payment", "issue": "Toast shows twice: the react-toastify 'Other income recorded…' plus the ProjectsPage custom 'Payment recorded' toast (onSaved).", "affected_selectors": ["[data-testid=toast]"]}
+    ],
+    "design_issues": [
+      {"screen": "Navbar at 1920px (admin)", "issues": ["With 'Other Income' added, the last nav item ('Quotation') is cut off as 'Q…' next to the New Project button. The nav needs a 'More' dropdown or less spacing."]},
+      {"screen": "Record Payment modal", "issues": ["Payment date default uses toISOString() (UTC), so in IST between 00:00 and 05:30 it pre-fills yesterday. Applies to both other income and project payments."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration13_other_income.py", "/app/test_reports/pytest/pytest_other_income.xml"],
+  "action_items": [
+    "Review the 2 frontend fixes made by the testing agent (App.js wrapper path check; RecordPaymentModal otherMode reset)",
+    "Decide whether the account role may POST/PUT /api/other-income; update the backend guard or test_credentials.md",
+    "Compute GET /api/other-income total with an aggregate instead of summing the limited rows",
+    "Fix navbar overflow at 1920px (Quotation link truncated)",
+    "Optional: show the Other income toggle in the navbar Record Payment on all pages; remove the duplicate toast on ProjectsPage"
+  ],
+  "critical_code_review_comments": [
+    "RecordPaymentModalWrapper read window.location at render time, which is not reactive. Now uses useLocation.",
+    "In other mode, the project summary box (Quoted/Received/Outstanding) can still show if a project was picked before toggling to Other. Hide it when otherMode is on.",
+    "server.py is over 14k lines; split the other-income routes into a router module."
+  ],
+  "updated_files": ["/app/frontend/src/App.js", "/app/frontend/src/components/RecordPaymentModal.jsx", "/app/backend/tests/test_iteration13_other_income.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% after 2 fixes (toggle flow was blocked before the fix)"},
+  "seed_data_creation": "None kept. Created and deleted 1 API row (TEST_QA walk-in), 1 UI row (TEST_QA UI) and 1 account-role row (TEST_acc), all by id. other_income collection is back to 0 items.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login response key is 'token'. Navbar Record Payment testid: btn-nav-record-payment; row pay: btn-pay-<project_code>. Wait for the login inputs to hydrate (~1s) before filling. The revenue chart was visible by default for admin."
+}
