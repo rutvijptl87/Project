@@ -77,6 +77,9 @@ button,select,input{font:inherit;color:inherit}
 .seg button+button{border-left:1.5px solid var(--rule)}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .dl{display:grid;gap:8px}
+.txt{width:100%;height:46px;border:1.5px solid var(--rule);background:var(--paper);padding:0 12px;font-size:16px;font-weight:600;border-radius:0;text-transform:uppercase}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.presets button{min-height:36px;border:1px solid color-mix(in srgb,var(--rule) 45%,transparent);background:transparent;padding:0 10px;font-size:13px;cursor:pointer}
 .seg.col{flex-direction:column}.seg.col button+button{border-left:0;border-top:1.5px solid var(--rule)}
 .seg.col button{text-align:left;padding:0 14px}
 .btn{width:100%;min-height:50px;border:2px solid var(--rule);background:var(--acc);color:#fff;font-weight:800;font-size:16px;cursor:pointer;border-radius:0}
@@ -110,6 +113,25 @@ button,select,input{font:inherit;color:inherit}
       </div>
       <div class="seg" id="area" role="group" aria-label="Area" hidden>
         <button data-v="main" aria-pressed="true">Main drawing</button><button data-v="all">Everything</button>
+      </div>
+    </div>
+  </section>
+  <section>
+    <p class="lab">Watermark</p>
+    <div class="opts">
+      <div class="seg" id="wmOn" role="group" aria-label="Watermark">
+        <button data-v="on" aria-pressed="true">On</button><button data-v="off">Off</button>
+      </div>
+      <div id="wmBox">
+        <label class="lab nar" for="wmText">Watermark text</label>
+        <input class="txt" id="wmText" list="wmList" value="NOT FOR CONSTRUCTION" maxlength="40" autocomplete="off" spellcheck="false">
+        <datalist id="wmList">
+          <option value="NOT FOR CONSTRUCTION"></option><option value="FOR APPROVAL"></option><option value="PRELIMINARY"></option>
+          <option value="TENDER DRAWING"></option><option value="FOR DISCUSSION ONLY"></option><option value="GOOD FOR CONSTRUCTION"></option>
+        </datalist>
+        <div class="presets" id="wmPre">
+          <button data-v="NOT FOR CONSTRUCTION">Not for construction</button><button data-v="FOR APPROVAL">For approval</button><button data-v="PRELIMINARY">Preliminary</button><button data-v="GOOD FOR CONSTRUCTION">Good for construction</button>
+        </div>
       </div>
     </div>
   </section>
@@ -777,6 +799,40 @@ button,select,input{font:inherit;color:inherit}
       }
     });
     if (clip) doc.restoreGraphicsState();
+    if (opt.wm) watermarkPDF(doc, f.pw, f.ph, opt.wm);
+  }
+  function watermarkPDF(doc, pw, ph, text) {
+    text = String(text).replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "?").trim(); if (!text) return;
+    var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph);
+    doc.setFontSize(100);
+    var w100 = doc.getTextWidth(text);           // mm at 100 pt
+    var pt = Math.min(100 * diag * 0.72 / w100, ph * 0.22 / 25.4 * 72 / 0.72);
+    doc.setFontSize(pt);
+    var w = doc.getTextWidth(text), capH = pt * 0.718 * 25.4 / 72;
+    var cs = Math.cos(ang), sn = Math.sin(ang), cx = pw / 2, cy = ph / 2;
+    // start so the text is centred on the page, reading bottom-left to top-right
+    var x = cx - (w / 2) * cs + (capH / 2) * sn, y = cy + (w / 2) * sn + (capH / 2) * cs;
+    var hasG = typeof doc.GState === "function" && typeof doc.setGState === "function";
+    doc.saveGraphicsState();
+    if (hasG) doc.setGState(new doc.GState({ opacity: 0.2, "stroke-opacity": 0.2 }));
+    doc.setTextColor(hasG ? 90 : 205, hasG ? 90 : 205, hasG ? 90 : 205);
+    doc.setFont("helvetica", "bold");
+    doc.text(text, x, y, { angle: ang * 180 / Math.PI, baseline: "alphabetic" });
+    doc.setFont("helvetica", "normal");
+    doc.restoreGraphicsState();
+  }
+  function watermarkCanvas(ctx, px, py, pw, ph, k, text) {
+    text = String(text || "").trim(); if (!text) return;
+    var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph) * k;
+    ctx.save();
+    ctx.font = "bold 100px Helvetica, Arial, sans-serif";
+    var w100 = ctx.measureText(text).width;
+    var size = Math.min(100 * diag * 0.72 / w100, ph * k * 0.22 / 0.72);
+    ctx.font = "bold " + size.toFixed(1) + "px Helvetica, Arial, sans-serif";
+    ctx.translate(px + pw * k / 2, py + ph * k / 2); ctx.rotate(-ang);
+    ctx.fillStyle = "rgba(90,90,90,0.2)"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
   }
 
   // ---------- canvas preview ----------
@@ -814,7 +870,7 @@ button,select,input{font:inherit;color:inherit}
     ctx.setLineDash([]);
   }
 
-  var API = { build: build, toPDF: toPDF, draw: draw, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 
@@ -823,7 +879,8 @@ button,select,input{font:inherit;color:inherit}
 {
 const $ = id => document.getElementById(id);
 const R = window.DwgRender;
-const S = { lib: null, res: null, dxf: null, name: "drawing", isDxf: false, paper: "A3", ink: "mono", lw: "dwg", area: "main", view: null, busy: false, sel: -1, mode: "separate" };
+const S = { lib: null, res: null, dxf: null, name: "drawing", isDxf: false, paper: "A3", ink: "mono", lw: "dwg", area: "main", view: null, busy: false, sel: -1, mode: "separate", wm: "NOT FOR CONSTRUCTION", wmOn: true };
+try { const k = JSON.parse(localStorage.getItem("cc-dwg-wm") || "null"); if (k && typeof k.t === "string") { S.wm = k.t; S.wmOn = k.on !== false; } } catch (e) {}
 let dlNS = null;
 const inHost = !!(window.claude && typeof window.claude.use === "function");
 const app = window.AndroidSave || null; // set by the Creator DWG Android app
@@ -935,6 +992,8 @@ function box() {
   if (S.sel >= 0 && S.res.sheets[S.sel]) return S.res.sheets[S.sel].box;
   return S.area === "main" && S.res.bbox.outliers ? S.res.bbox.main : S.res.bbox.all;
 }
+const wmText = () => S.wmOn ? S.wm.trim().toUpperCase() : "";
+function wmStore() { try { localStorage.setItem("cc-dwg-wm", JSON.stringify({ t: S.wm, on: S.wmOn })); } catch (e) {} }
 const sheetName = sh => "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
 function setupSheets() {
   const sh = S.res.sheets, many = sh.length > 1;
@@ -985,6 +1044,7 @@ function render() {
   const view = { s, tx, ty, dpr, pxPerPaperMM: k, paperS: f.s };
   drawNoBg(ctx, view);
   ctx.restore();
+  if (wmText()) R.watermarkCanvas(ctx, px, py, f.pw, f.ph, k, wmText());
 }
 function drawNoBg(ctx, view) {
   R.draw(ctx, S.res, view, { mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", noBg: true });
@@ -1038,7 +1098,12 @@ function seg(id, key, after) {
   }));
 }
 seg("paper", "paper", () => { if (S.res) { fitView(); chips(S.ver, S.lastDb); } });
-seg("ink", "ink"); seg("lw", "lw"); seg("mode", "mode", pdfLabel);
+seg("ink", "ink"); seg("lw", "lw");
+seg("wmOn", "wmOnV", () => { S.wmOn = S.wmOnV === "on"; $("wmBox").hidden = !S.wmOn; wmStore(); });
+$("wmText").addEventListener("input", e => { S.wm = e.target.value; wmStore(); render(); });
+$("wmPre").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { S.wm = b.dataset.v; $("wmText").value = S.wm; wmStore(); render(); }));
+$("wmText").value = S.wm; $("wmBox").hidden = !S.wmOn;
+$("wmOn").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", (x.dataset.v === "on") === S.wmOn ? "true" : "false")); seg("mode", "mode", pdfLabel);
 seg("area", "area", () => { fitView(); chips(S.ver, S.lastDb); });
 
 // ---------- downloads ----------
@@ -1065,7 +1130,7 @@ async function save(name, data) {
 $("bPdf").onclick = async () => {
   if (!S.res) return; msg("Making PDF…"); await tick();
   try {
-    const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg" };
+    const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", wm: wmText() };
     const sh = S.res.sheets.length > 1 ? S.res.sheets : null;
     if (sh && S.mode === "separate" && app) {
       let last = "";
