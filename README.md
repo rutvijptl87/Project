@@ -27,3 +27,8 @@ GitHub Actions builds the APK on every push to the `android-dwg-app` branch
   anyone could sign an app with this key. It is fine for an office tool installed by hand; do not use this key for a Play Store app.
 - Converter engine: LibreDWG (GPL-3.0) via libredwg-web 0.9.3. PDF: jsPDF 2.5.1. ZIP: JSZip 3.10.1.
 - Model space is plotted; layouts, SHX fonts (shown as Helvetica), 3D solids and xrefs are not.
+
+## Windows version
+
+`desktop/` builds `Creator DWG.exe` (Go). Copy `app/src/main/assets/www` to `desktop/www` (use the PC page variant), then:
+`GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o "Creator DWG.exe" .`

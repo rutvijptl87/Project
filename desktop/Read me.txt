@@ -1,0 +1,30 @@
+CREATOR DWG for Windows  -  DWG to DXF + PDF
+Creator Consultant, Airoli, Navi Mumbai
+
+START
+  Double-click "Creator DWG.exe". It opens in your browser (Chrome or Edge).
+  Nothing is installed and nothing is uploaded: the drawing is converted on this PC.
+  The program closes by itself about a minute after you close the browser tab.
+
+FIRST RUN
+  Windows may show "Windows protected your PC" because the program is not
+  signed with a paid certificate. Click "More info" -> "Run anyway". Only once.
+
+USE
+  - Click "Choose DWG file", or drag a DWG onto the page.
+  - Check the preview, choose paper size, black/colour, watermark.
+  - Download PDF / Download DXF. Files go to your Downloads folder.
+    (In Chrome/Edge settings you can turn on "Ask where to save each file".)
+  - Drawings with several sheets: choose separate PDFs (zip), one PDF with
+    one sheet per page, or everything on one page.
+
+OPEN DWG FILES DIRECTLY
+  Right-click any .dwg -> Open with -> Choose another app ->
+  "More apps" -> "Look for another app on this PC" -> pick Creator DWG.exe.
+  The drawing then opens straight in the tool.
+
+NOTES
+  Works offline. Needs Windows 10 or 11 (64-bit) and Chrome or Edge.
+  Model space is plotted; layouts, SHX fonts (shown as Helvetica),
+  3D solids and xrefs are not.
+  Converter engine: LibreDWG (GPL-3.0) via libredwg-web.
