@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import InitialsBadge from '../components/InitialsBadge';
 import DashboardKPI from '../components/DashboardKPI';
 import MonthlyRevenueChart from '../components/MonthlyRevenueChart';
+import RevenueStatementButton from '../components/RevenueStatementButton';
 import RecordPaymentModal from '../components/RecordPaymentModal';
 import { useUndo } from '../lib/undo';
 import { logger } from '../lib/logger';
@@ -250,6 +251,7 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
           <button type="button" onClick={() => toggleWidget('chart')} className="btn btn-outline btn-sm text-xs" data-testid="toggle-chart-btn">
             {hiddenWidgets.chart ? <Eye size={14} /> : <EyeOff size={14} />} {hiddenWidgets.chart ? 'Show' : 'Hide'} Revenue Chart
           </button>
+          <RevenueStatementButton />
         </div>
       )}
       {!showArchived && isAdmin && !hiddenWidgets.kpi && <DashboardKPI stats={stats} svStats={svStats} hideSiteVisits={isAccount} />}

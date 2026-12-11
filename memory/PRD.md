@@ -662,3 +662,6 @@ User asked for two follow-ups on the account role:
 - Verified: curl (400s, 6480/9720 split, re-sync on edit, cleanup on delete) + testing_agent iteration_14 (13/14; the 3 reported issues fixed afterwards and self-checked).
 
 - 2026-12: Tax & Proforma lists have a "Projects" column (hidden <md) with chips of job no./project code from per-line links (or invoice-level project as fallback); testid invoice-projects-<id>.
+
+## 2026-12 — Revenue Statement Excel
+- GET /api/reports/revenue-statement/excel?from_month=YYYY-MM&to_month=YYYY-MM (admin/account only via _deny_engineer; max 36 months; same sources/bucketing as /dashboard/monthly-revenue). Summary sheet + one sheet per month, "-" for empty cells, TOTAL rows. Button (RevenueStatementButton.jsx) beside Hide/Show Summary + Revenue Chart on /projects (admin only), default range = April of current FY → current month, uses downloadFile(). Verified: Summary totals == chart per month and grand total; browser download OK; engineer 403.

@@ -5415,6 +5415,139 @@ async def dashboard_monthly_revenue(months: int = 12):
     return {"months": rows, "total_received": round(sum(r["total"] for r in rows), 2)}
 
 
+@api_router.get("/reports/revenue-statement/excel")
+async def revenue_statement_excel(from_month: str, to_month: str):
+    """Month-wise revenue statement (projects + audits + other income) as Excel. Same sources/bucketing as /dashboard/monthly-revenue."""
+    _deny_engineer()
+    import re as _re
+    if not (_re.fullmatch(r"\d{4}-\d{2}", from_month or "") and _re.fullmatch(r"\d{4}-\d{2}", to_month or "")):
+        raise HTTPException(400, "from_month and to_month must be YYYY-MM")
+    fy, fm = int(from_month[:4]), int(from_month[5:])
+    ty, tm = int(to_month[:4]), int(to_month[5:])
+    if not (1 <= fm <= 12 and 1 <= tm <= 12):
+        raise HTTPException(400, "Invalid month")
+    if (fy, fm) > (ty, tm):
+        raise HTTPException(400, "from_month must not be after to_month")
+    span = (ty - fy) * 12 + (tm - fm) + 1
+    if span > 36:
+        raise HTTPException(400, "Maximum 36 months allowed")
+
+    keys = []
+    y, m = fy, fm
+    for _ in range(span):
+        keys.append(f"{y:04d}-{m:02d}")
+        m += 1
+        if m == 13:
+            m, y = 1, y + 1
+    months = {k: {"project": 0.0, "audit": 0.0, "other": 0.0, "count": 0, "rows": []} for k in keys}
+
+    def bucket_of(date_str: Optional[str]):
+        if not date_str:
+            return None, None
+        try:
+            d = datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
+        except Exception:
+            return None, None
+        return f"{d.year:04d}-{d.month:02d}", d
+
+    def dash(v):
+        v = "" if v is None else str(v).strip()
+        return v if v else "-"
+
+    projects = {p["id"]: p for p in await db.projects.find({}, {"_id": 0, "id": 1, "project_code": 1, "job_no": 1, "name": 1, "client_name": 1}).to_list(100000)}
+    audits = {a["id"]: a for a in await db.audits.find({}, {"_id": 0, "id": 1, "audit_code": 1, "name": 1, "client_name": 1, "title": 1}).to_list(100000)}
+
+    for p in await db.payments.find({}, {"_id": 0}).to_list(100000):
+        k, d = bucket_of(p.get("payment_date"))
+        if k not in months:
+            continue
+        pr = projects.get(p.get("project_id"), {})
+        months[k]["project"] += float(p.get("amount") or 0)
+        months[k]["count"] += 1
+        months[k]["rows"].append((d, "Project", dash(pr.get("job_no") or pr.get("project_code") or p.get("project_code")), dash(pr.get("name")),
+                                  dash(pr.get("client_name")), dash(p.get("invoice_no")), dash(p.get("notes")), float(p.get("amount") or 0)))
+    for p in await db.audit_payments.find({}, {"_id": 0}).to_list(100000):
+        k, d = bucket_of(p.get("payment_date"))
+        if k not in months:
+            continue
+        au = audits.get(p.get("audit_id"), {})
+        months[k]["audit"] += float(p.get("amount") or 0)
+        months[k]["count"] += 1
+        months[k]["rows"].append((d, "Audit", dash(au.get("audit_code") or p.get("audit_code")), dash(au.get("name") or au.get("title")),
+                                  dash(au.get("client_name")), dash(p.get("invoice_no") or p.get("reference")), dash(p.get("notes")), float(p.get("amount") or 0)))
+    for o in await db.other_income.find({}, {"_id": 0}).to_list(100000):
+        k, d = bucket_of(o.get("received_date"))
+        if k not in months:
+            continue
+        months[k]["other"] += float(o.get("amount") or 0)
+        months[k]["count"] += 1
+        months[k]["rows"].append((d, "Other Income", "-", OTHER_INCOME_CATEGORIES.get(o.get("category"), "Misc."),
+                                  dash(o.get("received_from")), dash((o.get("mode") or "").upper()), dash(o.get("notes")), float(o.get("amount") or 0)))
+
+    wb = openpyxl.Workbook()
+    head_font = Font(bold=True, color="FFFFFF")
+    head_fill = PatternFill("solid", fgColor="065F46")
+    total_font = Font(bold=True)
+    total_fill = PatternFill("solid", fgColor="D1FAE5")
+    money = '#,##0.00'
+
+    def style_header(ws, ncols):
+        for c in range(1, ncols + 1):
+            cell = ws.cell(row=1, column=c)
+            cell.font = head_font
+            cell.fill = head_fill
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.freeze_panes = "A2"
+
+    def month_label(k):
+        return datetime(int(k[:4]), int(k[5:]), 1).strftime("%b %Y")
+
+    ws = wb.active
+    ws.title = "Summary"
+    ws.append(["Month", "Projects", "Audits", "Other Income", "Total", "No. of Receipts", "Remarks"])
+    style_header(ws, 7)
+    g = {"project": 0.0, "audit": 0.0, "other": 0.0, "count": 0}
+    for k in keys:
+        mo = months[k]
+        total = mo["project"] + mo["audit"] + mo["other"]
+        ws.append([month_label(k), round(mo["project"], 2), round(mo["audit"], 2), round(mo["other"], 2), round(total, 2), mo["count"], "-"])
+        for key in ("project", "audit", "other", "count"):
+            g[key] += mo[key]
+    ws.append(["TOTAL", round(g["project"], 2), round(g["audit"], 2), round(g["other"], 2), round(g["project"] + g["audit"] + g["other"], 2), g["count"], "-"])
+    for c in range(1, 8):
+        ws.cell(row=ws.max_row, column=c).font = total_font
+        ws.cell(row=ws.max_row, column=c).fill = total_fill
+    for r in range(2, ws.max_row + 1):
+        for c in range(2, 6):
+            ws.cell(row=r, column=c).number_format = money
+    for col, w in zip("ABCDEFG", (14, 16, 16, 16, 16, 16, 20)):
+        ws.column_dimensions[col].width = w
+
+    for k in keys:
+        mo = months[k]
+        sh = wb.create_sheet(title=month_label(k))
+        sh.append(["Sr. No.", "Date", "Source", "Code", "Project/Category", "Client/Received From", "Invoice/Ref/Mode", "Notes", "Amount"])
+        style_header(sh, 9)
+        rows = sorted(mo["rows"], key=lambda r: (r[0] or datetime.min.replace(tzinfo=timezone.utc)))
+        for i, r in enumerate(rows, start=1):
+            sh.append([i, r[0].strftime("%d-%m-%Y") if r[0] else "-", r[1], r[2], r[3], r[4], r[5], r[6], round(r[7], 2)])
+            sh.cell(row=sh.max_row, column=9).number_format = money
+        sh.append(["TOTAL", "-", "-", "-", "-", "-", "-", "-", round(sum(r[7] for r in rows), 2)])
+        for c in range(1, 10):
+            sh.cell(row=sh.max_row, column=c).font = total_font
+            sh.cell(row=sh.max_row, column=c).fill = total_fill
+        sh.cell(row=sh.max_row, column=9).number_format = money
+        for col, w in zip("ABCDEFGHI", (8, 12, 14, 12, 28, 28, 22, 30, 16)):
+            sh.column_dimensions[col].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"Revenue_Statement_{from_month}_to_{to_month}.xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @api_router.get("/dashboard/site-visit-stats")
 async def dashboard_site_visit_stats(days: int = 7):
     """Counts of site visits in the trailing `days` window, split by status, plus per-engineer breakdown.
