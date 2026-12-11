@@ -908,6 +908,7 @@ const InvoicesPage = () => {
                   <tr>
                     <th>Invoice No.</th>
                     <th>Client</th>
+                    <th className="hidden md:table-cell">Projects</th>
                     <th className="hidden sm:table-cell">Date</th>
                     {formType === 'proforma' && <th className="hidden sm:table-cell">Expiry</th>}
                     <th className="num hidden lg:table-cell" style={{ textAlign: 'right' }}>Base Amount</th>
@@ -921,7 +922,7 @@ const InvoicesPage = () => {
                 <tbody>
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={formType === 'proforma' ? 8 : 7} className="text-center py-12" style={{ color: 'var(--cc-text-muted)' }}>
+                      <td colSpan={formType === 'proforma' ? 11 : 10} className="text-center py-12" style={{ color: 'var(--cc-text-muted)' }}>
                         No {formType} invoices generated yet. Click the button above to create one.
                       </td>
                     </tr>
@@ -975,6 +976,25 @@ const InvoicesPage = () => {
                           <td className="font-medium">
                             <div data-testid={`invoice-client-${inv.id}`}>{inv.client_name}</div>
                             {inv.client_company && <div className="text-xs font-normal text-gray-500" data-testid={`invoice-company-${inv.id}`}>{inv.client_company}</div>}
+                          </td>
+                          <td className="hidden md:table-cell" data-testid={`invoice-projects-${inv.id}`}>
+                            {(() => {
+                              const lineIds = (inv.items || []).flatMap((it) => (it.project_links || []).map((l) => l.project_id)).filter(Boolean);
+                              const shown = [...new Set(lineIds.length ? lineIds : (inv.project_id ? [inv.project_id] : []))];
+                              if (!shown.length) return <span className="text-xs" style={{ color: 'var(--cc-text-muted)' }}>—</span>;
+                              return (
+                                <div className="flex flex-wrap gap-1 max-w-[220px]">
+                                  {shown.map((id) => {
+                                    const p = projects.find((x) => x.id === id);
+                                    return (
+                                      <span key={id} className="text-[10px] font-mono-data font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap" title={p?.name || ''} data-testid={`invoice-project-chip-${inv.id}-${p?.project_code || id}`}>
+                                        {p?.job_no || p?.project_code || '—'}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="text-xs font-mono-data hidden sm:table-cell">{inv.invoice_date}</td>
                           {formType === 'proforma' && (
