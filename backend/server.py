@@ -14426,3 +14426,37 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=422,
         content={"detail": exc.errors(), "body": exc.body},
     )
+
+
+# ---------------------------------------------------------------------------
+# Self-hosting (Railway etc.): serve the built React app from this same server
+# when FRONTEND_BUILD_DIR points at it. One service, one address, no CORS.
+# Unknown non-API paths fall back to index.html so React routes work on refresh.
+# Has no effect on Emergent, where FRONTEND_BUILD_DIR is not set.
+# ---------------------------------------------------------------------------
+@app.get("/api/health", include_in_schema=False)
+async def _health():
+    """Public liveness check for the host (no login, no data)."""
+    try:
+        await db.command("ping")
+        return {"ok": True, "db": True}
+    except Exception:
+        return JSONResponse(status_code=503, content={"ok": False, "db": False})
+
+
+_FRONTEND_BUILD_DIR = os.environ.get("FRONTEND_BUILD_DIR", "")
+if _FRONTEND_BUILD_DIR and Path(_FRONTEND_BUILD_DIR, "index.html").is_file():
+    from fastapi.responses import FileResponse as _SpaFileResponse
+
+    _spa_root = Path(_FRONTEND_BUILD_DIR).resolve()
+
+    @app.get("/{spa_path:path}", include_in_schema=False)
+    async def _serve_spa(spa_path: str):
+        if spa_path == "api" or spa_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        candidate = (_spa_root / spa_path).resolve()
+        if spa_path and candidate.is_file() and _spa_root in candidate.parents:
+            return _SpaFileResponse(str(candidate))
+        if "." in spa_path.rsplit("/", 1)[-1]:
+            raise HTTPException(status_code=404, detail="Not Found")
+        return _SpaFileResponse(str(_spa_root / "index.html"), headers={"Cache-Control": "no-cache"})

@@ -1,4 +1,10 @@
-"""Emergent managed email (Resend proxy). Server-side templates only."""
+"""Outgoing email. Server-side templates only.
+
+Two ways to send, picked by environment variables:
+- RESEND_API_KEY (+ EMAIL_FROM, an address on a domain verified in Resend):
+  sends straight through Resend. Used when the app runs outside Emergent.
+- EMERGENT_EMAIL_KEY: Emergent's managed proxy (uses Emergent credits).
+If neither is set the app still starts; sending an email returns 503."""
 import os
 import re
 import ipaddress
@@ -13,8 +19,10 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
-EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
+EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Creator Consultant")
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
 
 _SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
@@ -91,6 +99,11 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
     _assert_safe_email(subject, html)
+    if RESEND_API_KEY:
+        return await _send_via_resend(to=to, subject=subject, html=html, reply_to=reply_to or EMAIL_REPLY_TO)
+    if not EMAIL_KEY:
+        logger.warning("Email not configured: set RESEND_API_KEY and EMAIL_FROM")
+        raise HTTPException(status_code=503, detail="Email is not set up yet")
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
     if reply_to or EMAIL_REPLY_TO:
         payload["contact_email"] = reply_to or EMAIL_REPLY_TO
@@ -117,4 +130,28 @@ async def send_email(*, to: str, subject: str, html: str, reply_to: str | None =
         raise
     except Exception as e:
         logger.error(f"Email send error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to send email")
+
+
+async def _send_via_resend(*, to: str, subject: str, html: str, reply_to: str | None) -> str | None:
+    if not EMAIL_FROM:
+        logger.warning("RESEND_API_KEY is set but EMAIL_FROM is empty")
+        raise HTTPException(status_code=503, detail="Email is not set up yet")
+    payload = {"from": f"{EMAIL_FROM_NAME} <{EMAIL_FROM}>", "to": [to], "subject": subject, "html": html}
+    if reply_to:
+        payload["reply_to"] = reply_to
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}"},
+                json=payload,
+            )
+        resp.raise_for_status()
+        return resp.json().get("id")
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Resend send failed: {e.response.status_code} {e.response.text}")
+        raise HTTPException(status_code=502, detail="Failed to send email")
+    except Exception as e:
+        logger.error(f"Resend send error: {str(e)}")
         raise HTTPException(status_code=500, detail="Failed to send email")
