@@ -1,0 +1,39 @@
+{
+  "summary": "Frontend-only test of Invoices: global menu search (Tax + Proforma together), up to 30 descriptions per invoice, and linking projects to each description with payments split per project. Tested with Playwright as admin (rutvij0213) at 1920x1080. Almost everything works. Search, Open and Edit work, and the 30-description limit holds. Project links work: amounts prefill, the balance line goes green or red, Split equally and remove work. The 'must add up' check blocks saving. A Tax invoice linked to CC-0011 6000 and CC-0009 4000 saved and auto-recorded a payment on each project. Edit kept the links, and changing them to 7000/3000 re-synced the payments (API: 7560/7000 taxable and 3240/3000). Delete removed both payments. A plain Proforma and the list search still work. Found 1 functional bug (amount in menu search results is always ₹0.00), 1 logic bug (project links stay after the client is changed), and 1 UX issue (validation error appears off-screen).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/invoices/paginated", "issue": "The response has no _payable or payable field per invoice. _payable is only used to build summary.payable_total and is stripped from each row, so the menu search dropdown (which reads inv._payable) always shows ₹0.00. Seen for CC-TAX-NOV26/27-064-General: Net Payable ₹43,200 in the form, ₹0.00 in the search result."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Invoice menu search results (InvoicesPage.jsx ~line 612)", "issue": "Amount is always ₹0.00 because inv._payable is missing from the API rows. Fix: return a payable value per row from the backend, or compute it on the client the same way the list table does (around line 924).", "selector": "[data-testid^='invoice-menu-result-']", "priority": "MEDIUM"},
+      {"component": "Invoice form: client change", "issue": "handleSelectClient resets project_id but does not clear items[].project_links. Repro: choose Multipurpose Hall, link CC-0011, then switch the client to 'rutvij'. The link row stays and shows '— Project' because the old client's project is filtered out, and it would still be saved with the invoice. Fix: clear project_links on every item when client_id changes.", "selector": "[data-testid='item-link-row-0-0']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoice form: validation", "issues": ["The error 'Description 1: project amounts must add up to the line total.' appears in form-notification at the top of the form. The user is usually scrolled down at the items or submit button, so they see nothing happen. Scroll to the message, or also show a toast or an inline error near the submit button."]},
+      {"screen": "Project detail: payment records", "issues": ["Note, not a bug: the Payment Records table and Total Received show taxable_amount (₹6,000 / ₹4,000), not the gross the briefing expected (₹6,480 / ₹4,320). The API stores amount=6480 and taxable_amount=6000, so this matches how the page already worked. Confirm this is what you want."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Return a payable amount per invoice from /api/invoices/paginated (or compute it on the client) so the menu search shows real amounts instead of ₹0.00.",
+    "Clear items[].project_links in handleSelectClient (and wherever the client is cleared) so links to the old client's projects are not kept.",
+    "Make the project-amount validation error visible where the user is: scroll it into view or add a toast."
+  ],
+  "critical_code_review_comments": [
+    "InvoicesPage.jsx is about 1800 lines and should be split, e.g. into MenuSearch, InvoiceItemsCard and InvoiceListTable.",
+    "Items are rendered with key={idx} while ItemProjectLinks keeps local 'open' state. After removing an item in the middle, that open/closed state can shift to the wrong item. Use a stable item id as the key.",
+    "Item onChange handlers change newItems[idx].field in place on a shallow copy of the array (description, qty, rate). This existed before, but it changes the existing state object directly.",
+    "Changing an item's rate after linking projects does not adjust the link amounts. The balance turns red and the submit check catches it, which is fine, but auto-adjusting a single link would be friendlier.",
+    "Seen once: the dev server showed 'Unexpected token (925:25)' for InvoicesPage.jsx at the start of testing. The file parsed fine, and re-saving it (touch) fixed it, so it was likely a hot-reload build taken mid-edit, not a code bug."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "93% (13 of 14 checks passed; failed: amount in menu search results)"},
+  "seed_data_creation": "Created and deleted: Tax invoice CC-TAX-DEC26/27-067-General (id 9fc81fe7-5805-4e7f-9924-38623e946d5c), deleted through the UI; its auto-payments on CC-0011 and CC-0009 were removed. Proforma CC-PIC-DEC26/27-052-General (id b4c51f4d-16e6-4265-846f-2f5959a3c89c), deleted through the API. The DB is back to 4 invoices; CC-0011 has 1 payment (30000) and CC-0009 has 1 payment (20000). These invoice numbers are now used up, leaving gaps in the sequence.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: wait about 2s after the /login page loads before filling the fields, otherwise the input is not ready. Pick a client by typing in client-autocomplete-input and clicking [data-testid='autocomplete-item-Multipurpose Hall']. For the project picker, click 'input[id^=react-select]' inside item-project-links-<idx>, then click '[id*=-option-]' with text CC-0011. GST and TDS inputs are item-gst-input and item-tds-input. To confirm a delete, click .swal2-confirm. Existing invoices that menu search can find: 'AutoTask' (2 proformas), '064' (tax, client rutvij)."
+}

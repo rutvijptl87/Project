@@ -9997,6 +9997,7 @@ async def list_invoices_paginated(
     cleaned = []
     for it in items:
         clean = {k: v for k, v in it.items() if not k.startswith("_")}
+        clean["payable_amount"] = it.get("_payable", 0)
         cleaned.append(clean)
     return {"data": cleaned, "total": total, "summary": summary}
 

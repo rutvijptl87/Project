@@ -390,7 +390,8 @@ const InvoicesPage = () => {
       client_mobile: client.phone || '',
       client_pan: client.pan || client.gstin?.substring(2, 12) || '',
       place_of_supply: client.place_of_supply || 'Maharashtra',
-      project_id: ''
+      project_id: '',
+      items: prev.client_id && prev.client_id !== client.id ? prev.items.map((it) => ({ ...it, project_links: [] })) : prev.items,
     }));
     setClientSearch(client.name);
     setShowClientDropdown(false);
@@ -467,7 +468,10 @@ const InvoicesPage = () => {
       return Math.abs(alloc - lineTotal) > 0.5;
     });
     if (badLine >= 0) {
-      setMsg({ type: 'error', text: `Description ${badLine + 1}: project amounts must add up to the line total.` });
+      const text = `Description ${badLine + 1}: project amounts must add up to the line total.`;
+      setMsg({ type: 'error', text });
+      toast.error(text);
+      document.querySelector(`[data-testid="item-link-balance-${badLine}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     setSaving(true);
@@ -480,7 +484,7 @@ const InvoicesPage = () => {
           qty: it.qty === '' ? 1 : parseFloat(it.qty) || 0,
           rate: it.rate === '' ? 0 : parseFloat(it.rate) || 0,
           project_links: (it.project_links || []).filter((l) => l.project_id).map((l) => ({ project_id: l.project_id, amount: parseFloat(l.amount) || 0 })),
-        })),
+        })).map(({ _key, ...it }) => it),
         tds_percent: draft.tds_percent === '' ? 0 : parseInt(draft.tds_percent, 10) || 0,
         discount_type: draft.discount_type || 'amount',
         discount_value: parseFloat(draft.discount_value) || 0,
@@ -506,7 +510,9 @@ const InvoicesPage = () => {
       setProjects(projectRes.data || []);
       setView(formType === 'proforma' ? 'proforma_list' : 'tax_list');
     } catch (err) {
-      setMsg({ type: 'error', text: err?.response?.data?.detail || 'Failed to submit invoice.' });
+      const text = err?.response?.data?.detail || 'Failed to submit invoice.';
+      setMsg({ type: 'error', text });
+      toast.error(typeof text === 'string' ? text : 'Failed to submit invoice.');
     } finally {
       setSaving(false);
     }
@@ -609,7 +615,7 @@ const InvoicesPage = () => {
                         <span className="font-mono-data text-sm font-semibold truncate">{inv.invoice_no}</span>
                         <span className="text-xs" style={{ color: 'var(--cc-text-muted)' }}>{inv.invoice_date}</span>
                       </div>
-                      <div className="text-xs truncate" style={{ color: 'var(--cc-text-muted)' }}>{inv.client_name}{inv.client_company ? ` · ${inv.client_company}` : ''} · {formatINR(inv._payable || 0)}</div>
+                      <div className="text-xs truncate" style={{ color: 'var(--cc-text-muted)' }}>{inv.client_name}{inv.client_company ? ` · ${inv.client_company}` : ''} · {formatINR(inv.payable_amount || 0)}</div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button type="button" className="btn btn-outline btn-sm" onClick={() => { setFormType(inv.type); setSearch(inv.invoice_no); setDebouncedSearch(inv.invoice_no); setPage(1); setView(inv.type === 'tax' ? 'tax_list' : 'proforma_list'); setMsg(null); }} data-testid={`invoice-menu-open-${inv.id}`}>Open</button>
@@ -1183,7 +1189,8 @@ const InvoicesPage = () => {
                             client_mobile: '',
                             client_pan: '',
                             place_of_supply: 'Maharashtra',
-                            project_id: ''
+                            project_id: '',
+                            items: prev.items.map((it) => ({ ...it, project_links: [] })),
                           }));
                         }
                       }}
@@ -1224,7 +1231,8 @@ const InvoicesPage = () => {
                               client_mobile: '',
                               client_pan: '',
                               place_of_supply: 'Maharashtra',
-                              project_id: ''
+                              project_id: '',
+                              items: prev.items.map((it) => ({ ...it, project_links: [] })),
                             }));
                           }
                         }, 250);
@@ -1389,7 +1397,7 @@ const InvoicesPage = () => {
                     onClick={() => {
                       setDraft(prev => prev.items.length >= MAX_ITEMS ? prev : ({
                         ...prev,
-                        items: [...prev.items, { service_description: '', qty: 1, rate: '', project_links: [] }]
+                        items: [...prev.items, { _key: Date.now() + Math.random(), service_description: '', qty: 1, rate: '', project_links: [] }]
                       }));
                     }}
                     title={draft.items.length >= MAX_ITEMS ? `Maximum ${MAX_ITEMS} descriptions` : 'Add another description'}
@@ -1401,7 +1409,7 @@ const InvoicesPage = () => {
 
                 <div className="space-y-4">
                   {draft.items.map((item, idx) => (
-                    <div key={idx} className="p-4 border rounded relative" data-testid={`invoice-item-${idx}`}>
+                    <div key={item._key || idx} className="p-4 border rounded relative" data-testid={`invoice-item-${idx}`}>
                       <span className="absolute -top-2.5 left-3 text-[10px] font-bold px-1.5 rounded bg-white border text-gray-500" style={{ borderColor: 'var(--cc-border)' }}>#{idx + 1}</span>
                       {draft.items.length > 1 && (
                         <button
@@ -1492,7 +1500,7 @@ const InvoicesPage = () => {
                       type="button"
                       className="btn btn-outline btn-sm"
                       disabled={draft.items.length >= MAX_ITEMS}
-                      onClick={() => setDraft(prev => prev.items.length >= MAX_ITEMS ? prev : ({ ...prev, items: [...prev.items, { service_description: '', qty: 1, rate: '', project_links: [] }] }))}
+                      onClick={() => setDraft(prev => prev.items.length >= MAX_ITEMS ? prev : ({ ...prev, items: [...prev.items, { _key: Date.now() + Math.random(), service_description: '', qty: 1, rate: '', project_links: [] }] }))}
                       data-testid="invoice-add-item-btn-bottom"
                     >
                       <Plus size={14} /> Add Description ({draft.items.length}/{MAX_ITEMS})
