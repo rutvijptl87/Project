@@ -60,6 +60,39 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
   const [hiddenWidgets, setHiddenWidgets] = useState(() => {
     try { return JSON.parse(localStorage.getItem('cc_hidden_widgets')) || {}; } catch { return {}; }
   });
+  // Revenue Statement download (month-wise Excel). Default range: current
+  // financial year (April) up to the current month.
+  const [showRevStmt, setShowRevStmt] = useState(false);
+  const [revDownloading, setRevDownloading] = useState(false);
+  const [revFrom, setRevFrom] = useState(() => {
+    const d = new Date();
+    const fyStart = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+    return `${fyStart}-04`;
+  });
+  const [revTo, setRevTo] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const handleRevenueStatement = async () => {
+    if (!revFrom || !revTo) return;
+    const [a, b] = revFrom <= revTo ? [revFrom, revTo] : [revTo, revFrom];
+    const [ay, am] = a.split('-').map(Number);
+    const [by, bm] = b.split('-').map(Number);
+    if ((by - ay) * 12 + (bm - am) + 1 > 36) {
+      showToast('Please choose 36 months or less.', 'error');
+      return;
+    }
+    setRevDownloading(true);
+    try {
+      const name = a === b ? `Revenue_Statement_${a}.xlsx` : `Revenue_Statement_${a}_to_${b}.xlsx`;
+      await downloadFile(`/reports/revenue-statement/excel?from_month=${a}&to_month=${b}`, name);
+    } catch (err) {
+      showToast('Could not download the revenue statement.', 'error');
+    } finally {
+      setRevDownloading(false);
+    }
+  };
+
   const toggleWidget = (key) => {
     const next = { ...hiddenWidgets, [key]: !hiddenWidgets[key] };
     setHiddenWidgets(next);
@@ -250,6 +283,27 @@ const ProjectsPage = ({ showPayModal, setShowPayModal }) => {
           <button type="button" onClick={() => toggleWidget('chart')} className="btn btn-outline btn-sm text-xs" data-testid="toggle-chart-btn">
             {hiddenWidgets.chart ? <Eye size={14} /> : <EyeOff size={14} />} {hiddenWidgets.chart ? 'Show' : 'Hide'} Revenue Chart
           </button>
+          <button type="button" onClick={() => setShowRevStmt((v) => !v)} className={`btn btn-sm text-xs ${showRevStmt ? 'btn-primary' : 'btn-outline'}`} data-testid="btn-revenue-statement">
+            <FileText size={14} /> Revenue Statement
+          </button>
+        </div>
+      )}
+      {!showArchived && isAdmin && showRevStmt && (
+        <div className="card p-3 mb-3 flex flex-wrap items-end justify-end gap-2" data-testid="revenue-statement-panel">
+          <label className="text-xs" style={{ color: 'var(--cc-text-muted)' }}>
+            From
+            <input type="month" className="input block mt-1" value={revFrom} max={revTo || undefined} onChange={(e) => setRevFrom(e.target.value)} data-testid="revenue-statement-from" />
+          </label>
+          <label className="text-xs" style={{ color: 'var(--cc-text-muted)' }}>
+            To
+            <input type="month" className="input block mt-1" value={revTo} min={revFrom || undefined} onChange={(e) => setRevTo(e.target.value)} data-testid="revenue-statement-to" />
+          </label>
+          <button type="button" onClick={handleRevenueStatement} disabled={revDownloading || !revFrom || !revTo} className="btn btn-primary btn-sm text-xs" data-testid="btn-download-revenue-statement">
+            <Download size={14} /> {revDownloading ? 'Preparing…' : 'Download Excel'}
+          </button>
+          <div className="w-full text-right text-xs" style={{ color: 'var(--cc-text-muted)' }}>
+            Summary sheet with month-wise totals, plus one sheet per month listing every receipt (projects, audits, other income). Up to 36 months.
+          </div>
         </div>
       )}
       {!showArchived && isAdmin && !hiddenWidgets.kpi && <DashboardKPI stats={stats} svStats={svStats} hideSiteVisits={isAccount} />}
