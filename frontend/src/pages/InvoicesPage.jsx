@@ -4,6 +4,7 @@ import { api, API } from '../lib/api';
 import { downloadFile } from '../lib/download';
 import Modal from '../components/Modal';
 import SearchableSelect from '../components/SearchableSelect';
+import ItemProjectLinks from '../components/ItemProjectLinks';
 import {
   FileText,
   Receipt,
@@ -28,6 +29,7 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../lib/auth';
 
 const BACKEND = process.env.REACT_APP_BACKEND_URL || '';
+const MAX_ITEMS = 30;
 
 // Flat Read-Only Field component (no input border focus/active states, normal cursor, no hover)
 const COMPANY_STATE_CODE = '27'; // Maharashtra
@@ -148,6 +150,24 @@ const InvoicesPage = () => {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Global search on the Invoices menu (tax + proforma together)
+  const [menuSearch, setMenuSearch] = useState('');
+  const [menuResults, setMenuResults] = useState(null);
+  const [menuSearching, setMenuSearching] = useState(false);
+  useEffect(() => {
+    const q = menuSearch.trim();
+    if (view !== 'dashboard' || q.length < 2) { setMenuResults(null); return; }
+    const h = setTimeout(async () => {
+      setMenuSearching(true);
+      try {
+        const r = await api.get('/invoices/paginated', { params: { page: 1, limit: 15, q } });
+        setMenuResults(r.data.data || []);
+      } catch { setMenuResults([]); }
+      finally { setMenuSearching(false); }
+    }, 350);
+    return () => clearTimeout(h);
+  }, [menuSearch, view]);
 
   // Advanced Filters (Tax Invoices)
   const [filterPaymentStatus, setFilterPaymentStatus] = useState('');
@@ -435,6 +455,21 @@ const InvoicesPage = () => {
       setMsg({ type: 'error', text: 'Please select or enter a valid client.' });
       return;
     }
+    if (draft.items.length > MAX_ITEMS) {
+      setMsg({ type: 'error', text: `Maximum ${MAX_ITEMS} descriptions allowed.` });
+      return;
+    }
+    const badLine = draft.items.findIndex((it) => {
+      const links = (it.project_links || []).filter((l) => l.project_id);
+      if (!links.length) return false;
+      const lineTotal = (it.qty === '' ? 1 : parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0);
+      const alloc = links.reduce((a, l) => a + (parseFloat(l.amount) || 0), 0);
+      return Math.abs(alloc - lineTotal) > 0.5;
+    });
+    if (badLine >= 0) {
+      setMsg({ type: 'error', text: `Description ${badLine + 1}: project amounts must add up to the line total.` });
+      return;
+    }
     setSaving(true);
     setMsg(null);
     try {
@@ -444,6 +479,7 @@ const InvoicesPage = () => {
           ...it,
           qty: it.qty === '' ? 1 : parseFloat(it.qty) || 0,
           rate: it.rate === '' ? 0 : parseFloat(it.rate) || 0,
+          project_links: (it.project_links || []).filter((l) => l.project_id).map((l) => ({ project_id: l.project_id, amount: parseFloat(l.amount) || 0 })),
         })),
         tds_percent: draft.tds_percent === '' ? 0 : parseInt(draft.tds_percent, 10) || 0,
         discount_type: draft.discount_type || 'amount',
@@ -545,6 +581,44 @@ const InvoicesPage = () => {
             <p className="text-sm" style={{ color: 'var(--cc-text-muted)' }}>
               Generate, edit, and manage proforma and official tax invoices.
             </p>
+          </div>
+
+          <div className="w-full max-w-2xl mb-8 relative" data-testid="invoice-menu-search-wrap">
+            <Search size={16} className="absolute left-3 top-3.5 text-gray-400" />
+            <input
+              className="input pl-10 py-3 w-full text-sm"
+              value={menuSearch}
+              onChange={(e) => setMenuSearch(e.target.value)}
+              placeholder="Search all invoices — invoice no., client, company, PO or description…"
+              data-testid="invoice-menu-search-input"
+            />
+            {menuSearch && (
+              <button type="button" onClick={() => setMenuSearch('')} className="absolute right-3 top-3.5 text-gray-400 hover:text-gray-600" data-testid="invoice-menu-search-clear"><X size={16} /></button>
+            )}
+            {menuSearch.trim().length >= 2 && (
+              <div className="absolute z-20 left-0 right-0 mt-1 card border shadow-lg max-h-96 overflow-auto text-left" style={{ borderColor: 'var(--cc-border)' }} data-testid="invoice-menu-search-results">
+                {menuSearching && <div className="px-4 py-3 text-xs" style={{ color: 'var(--cc-text-muted)' }}>Searching…</div>}
+                {!menuSearching && menuResults && menuResults.length === 0 && (
+                  <div className="px-4 py-3 text-xs italic" style={{ color: 'var(--cc-text-muted)' }} data-testid="invoice-menu-search-empty">No tax or proforma invoice matches "{menuSearch.trim()}".</div>
+                )}
+                {!menuSearching && (menuResults || []).map((inv) => (
+                  <div key={inv.id} className="flex items-center justify-between gap-3 px-4 py-2.5 border-b last:border-b-0 hover:bg-gray-50" style={{ borderColor: 'var(--cc-border)' }} data-testid={`invoice-menu-result-${inv.id}`}>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${inv.type === 'tax' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{inv.type === 'tax' ? 'Tax' : 'Proforma'}</span>
+                        <span className="font-mono-data text-sm font-semibold truncate">{inv.invoice_no}</span>
+                        <span className="text-xs" style={{ color: 'var(--cc-text-muted)' }}>{inv.invoice_date}</span>
+                      </div>
+                      <div className="text-xs truncate" style={{ color: 'var(--cc-text-muted)' }}>{inv.client_name}{inv.client_company ? ` · ${inv.client_company}` : ''} · {formatINR(inv._payable || 0)}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => { setFormType(inv.type); setSearch(inv.invoice_no); setDebouncedSearch(inv.invoice_no); setPage(1); setView(inv.type === 'tax' ? 'tax_list' : 'proforma_list'); setMsg(null); }} data-testid={`invoice-menu-open-${inv.id}`}>Open</button>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => handleEditClick(inv)} data-testid={`invoice-menu-edit-${inv.id}`}><Pencil size={12} /> Edit</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl w-full">
@@ -1261,6 +1335,11 @@ const InvoicesPage = () => {
                   <h3 className="font-head font-bold text-sm border-b pb-2 flex items-center gap-1.5" style={{ color: 'var(--cc-dark-green)', borderColor: 'var(--cc-border)' }}>
                     <Briefcase size={14} /> Link to Project (Optional)
                   </h3>
+                  {draft.items.some(it => (it.project_links || []).some(l => l.project_id)) && (
+                    <p className="text-[11px] -mt-2 text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="invoice-project-links-note">
+                      Projects linked per description below take priority — payments are split by the amounts you enter there.
+                    </p>
+                  )}
                   <div className="space-y-4">
                     <SearchableSelect
                       options={projects
@@ -1299,24 +1378,31 @@ const InvoicesPage = () => {
               {/* Box 4: Invoice Items */}
               <div className="card p-6 space-y-4">
                 <div className="flex justify-between items-center border-b pb-2" style={{ borderColor: 'var(--cc-border)' }}>
-                  <h3
-                    className="font-head font-bold text-sm flex items-center gap-1.5 cursor-pointer hover:opacity-80"
-                    style={{ color: 'var(--cc-dark-green)' }}
+                  <h3 className="font-head font-bold text-sm flex items-center gap-1.5" style={{ color: 'var(--cc-dark-green)' }}>
+                    Description & Pricing
+                    <span className="text-[11px] font-mono-data font-normal px-1.5 py-0.5 rounded bg-gray-100 text-gray-600" data-testid="invoice-items-count">{draft.items.length}/{MAX_ITEMS}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={draft.items.length >= MAX_ITEMS}
                     onClick={() => {
-                      setDraft(prev => ({
+                      setDraft(prev => prev.items.length >= MAX_ITEMS ? prev : ({
                         ...prev,
-                        items: [...prev.items, { service_description: '', qty: 1, rate: '' }]
+                        items: [...prev.items, { service_description: '', qty: 1, rate: '', project_links: [] }]
                       }));
                     }}
-                    title="Add another service"
+                    title={draft.items.length >= MAX_ITEMS ? `Maximum ${MAX_ITEMS} descriptions` : 'Add another description'}
+                    data-testid="invoice-add-item-btn"
                   >
-                    <Plus size={14} /> Description & Pricing
-                  </h3>
+                    <Plus size={14} /> Add Description
+                  </button>
                 </div>
 
                 <div className="space-y-4">
                   {draft.items.map((item, idx) => (
-                    <div key={idx} className="p-4 border rounded relative">
+                    <div key={idx} className="p-4 border rounded relative" data-testid={`invoice-item-${idx}`}>
+                      <span className="absolute -top-2.5 left-3 text-[10px] font-bold px-1.5 rounded bg-white border text-gray-500" style={{ borderColor: 'var(--cc-border)' }}>#{idx + 1}</span>
                       {draft.items.length > 1 && (
                         <button
                           type="button"
@@ -1326,6 +1412,7 @@ const InvoicesPage = () => {
                             newItems.splice(idx, 1);
                             setDraft(prev => ({ ...prev, items: newItems }));
                           }}
+                          data-testid={`invoice-item-remove-${idx}`}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -1385,8 +1472,32 @@ const InvoicesPage = () => {
                           />
                         </div>
                       </div>
+
+                      <ItemProjectLinks
+                        item={item}
+                        idx={idx}
+                        projects={projects.filter(p => !draft.client_id || p.client_id === draft.client_id || p.architect_id === draft.client_id)}
+                        formatINR={formatINR}
+                        onChange={(links) => {
+                          const newItems = [...draft.items];
+                          newItems[idx] = { ...newItems[idx], project_links: links };
+                          setDraft(prev => ({ ...prev, items: newItems }));
+                        }}
+                      />
                     </div>
                   ))}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={draft.items.length >= MAX_ITEMS}
+                      onClick={() => setDraft(prev => prev.items.length >= MAX_ITEMS ? prev : ({ ...prev, items: [...prev.items, { service_description: '', qty: 1, rate: '', project_links: [] }] }))}
+                      data-testid="invoice-add-item-btn-bottom"
+                    >
+                      <Plus size={14} /> Add Description ({draft.items.length}/{MAX_ITEMS})
+                    </button>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 

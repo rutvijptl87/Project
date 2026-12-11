@@ -971,10 +971,18 @@ class CompanyDetailsIn(BaseModel):
     company_logo_url: Optional[str] = ""
 
 
+class InvoiceProjectLink(BaseModel):
+    project_id: str
+    amount: float = 0.0  # taxable share of this line allotted to the project
+
+
 class InvoiceItem(BaseModel):
     service_description: str
     qty: float = 1.0
     rate: float
+    project_links: Optional[List[InvoiceProjectLink]] = []
+
+MAX_INVOICE_ITEMS = 30
 
 class InvoiceIn(BaseModel):
     type: str # "proforma" or "tax"
@@ -2053,7 +2061,7 @@ async def export_client_ledger(client_id: str):
     audits = await db.audits.find({"client_id": client_id, "archived": {"$ne": True}}, {"_id": 0}).sort("created_at", -1).to_list(None)
     project_ids = [p["id"] for p in projects]
     audit_ids = [a["id"] for a in audits]
-    invoices = await db.invoices.find({"$or": [{"client_id": client_id}, {"project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
+    invoices = await db.invoices.find({"$or": [{"client_id": client_id}, {"project_id": {"$in": project_ids}}, {"items.project_links.project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
     payments = await db.payments.find({"project_id": {"$in": project_ids}}, {"_id": 0}).to_list(None)
     audit_payments = await db.audit_payments.find({"audit_id": {"$in": audit_ids}}, {"_id": 0}).to_list(None) if audit_ids else []
     return await _build_contact_ledger_xlsx(client, "client", projects, audits, invoices, payments, audit_payments)
@@ -2075,7 +2083,7 @@ async def export_architect_ledger(architect_id: str):
             a["client_name"] = c.get("name") if c else ""
     project_ids = [p["id"] for p in projects]
     audit_ids = [a["id"] for a in audits]
-    invoices = await db.invoices.find({"$or": [{"client_id": architect_id}, {"project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
+    invoices = await db.invoices.find({"$or": [{"client_id": architect_id}, {"project_id": {"$in": project_ids}}, {"items.project_links.project_id": {"$in": project_ids}}]}, {"_id": 0}).to_list(None)
     payments = await db.payments.find({"project_id": {"$in": project_ids}}, {"_id": 0}).to_list(None)
     audit_payments = await db.audit_payments.find({"audit_id": {"$in": audit_ids}}, {"_id": 0}).to_list(None) if audit_ids else []
     return await _build_contact_ledger_xlsx(architect, "architect", projects, audits, invoices, payments, audit_payments)
@@ -9779,6 +9787,83 @@ def _invoice_base(inv: dict) -> tuple:
     return gross, disc, round(gross - disc, 2)
 
 
+def _validate_invoice_items(invoice_data: dict) -> None:
+    items = invoice_data.get("items") or []
+    if len(items) > MAX_INVOICE_ITEMS:
+        raise HTTPException(400, f"Maximum {MAX_INVOICE_ITEMS} descriptions allowed per invoice")
+    for idx, it in enumerate(items, start=1):
+        links = [l for l in (it.get("project_links") or []) if l.get("project_id")]
+        it["project_links"] = links
+        if not links:
+            continue
+        seen = set()
+        for l in links:
+            if l["project_id"] in seen:
+                raise HTTPException(400, f"Description {idx}: same project linked twice")
+            seen.add(l["project_id"])
+            if float(l.get("amount") or 0) < 0:
+                raise HTTPException(400, f"Description {idx}: project amount cannot be negative")
+        line_total = round(float(it.get("qty", 1) or 0) * float(it.get("rate", 0) or 0), 2)
+        alloc = round(sum(float(l.get("amount") or 0) for l in links), 2)
+        if abs(alloc - line_total) > 0.5:
+            raise HTTPException(400, f"Description {idx}: project amounts (₹{alloc:,.2f}) must add up to the line total (₹{line_total:,.2f})")
+
+
+def _invoice_project_shares(invoice_data: dict) -> dict:
+    """Return {project_id: payable_amount} for a tax invoice. Per-line links win over the invoice-level project."""
+    items = invoice_data.get("items") or []
+    if not items:
+        items = [{"qty": float(invoice_data.get("qty", 1.0) or 0), "rate": float(invoice_data.get("rate", 0.0) or 0)}]
+    gross, _, base_value = _invoice_base({**invoice_data, "items": items})
+    gst_percent = float(invoice_data.get("gst_percent", 18) or 0)
+    tds_percent = float(invoice_data.get("tds_percent", 0) or 0)
+    payable = round(base_value + base_value * gst_percent / 100 - (base_value * tds_percent / 100 if tds_percent > 0 else 0), 2)
+    taxable_shares: dict = {}
+    for it in items:
+        for l in (it.get("project_links") or []):
+            if l.get("project_id"):
+                taxable_shares[l["project_id"]] = taxable_shares.get(l["project_id"], 0.0) + float(l.get("amount") or 0)
+    if not taxable_shares:
+        if invoice_data.get("project_id"):
+            return {invoice_data["project_id"]: (payable, base_value)}
+        return {}
+    ratio = (payable / gross) if gross else 0.0
+    disc_ratio = (base_value / gross) if gross else 0.0
+    return {pid: (round(amt * ratio, 2), round(amt * disc_ratio, 2)) for pid, amt in taxable_shares.items() if amt > 0}
+
+
+async def _sync_invoice_payments(doc: dict, current_user: dict, old_doc: Optional[dict] = None) -> None:
+    """Make project payments match a (tax) invoice: one payment per linked project, keyed by invoice_no."""
+    inv_no = doc.get("invoice_no") or ""
+    if not inv_no:
+        return
+    existing = await db.payments.find({"invoice_no": inv_no}, {"_id": 0}).to_list(None)
+    affected = {p.get("project_id") for p in existing if p.get("project_id")}
+    shares = _invoice_project_shares(doc) if doc.get("type") == "tax" else {}
+    by_project = {p["project_id"]: p for p in existing if p.get("project_id")}
+    for pid, (amount, taxable) in shares.items():
+        project = await db.projects.find_one({"id": pid}, {"_id": 0, "project_code": 1})
+        if not project:
+            continue
+        affected.add(pid)
+        fields = {"project_id": pid, "project_code": project.get("project_code", ""), "amount": float(amount), "taxable_amount": float(taxable),
+                  "payment_date": doc.get("invoice_date", _now()[:10])}
+        if pid in by_project:
+            await db.payments.update_one({"id": by_project[pid]["id"]}, {"$set": {**fields, "last_edited_by_user_id": current_user.get("id"),
+                                                                                   "last_edited_by_username": current_user.get("username"), "last_edited_at": _now()}})
+            by_project.pop(pid)
+        else:
+            payment_doc = {"id": _new_id(), **fields, "notes": "Auto-recorded from Tax Invoice", "invoice_no": inv_no, "created_at": _now()}
+            _stamp_edit(payment_doc)
+            await db.payments.insert_one(payment_doc)
+            await _log_activity(pid, project.get("project_code", ""), "PAYMENT ADDED",
+                                f"Amount: ₹ {float(taxable):,.2f} | Note: Auto-recorded from Tax Invoice {inv_no}")
+    for stale in by_project.values():
+        await db.payments.delete_one({"id": stale["id"]})
+    for pid in affected:
+        await _recalculate_project_received(pid)
+
+
 def _compute_invoice_amounts(inv: dict) -> dict:
     """Compute base, payable, received, balance and derived payment_status for an invoice."""
     _, _, base = _invoice_base(inv)
@@ -9859,6 +9944,7 @@ def _build_invoice_filter_query(
             {"client_pan": {"$regex": s, "$options": "i"}},
             {"place_of_supply": {"$regex": s, "$options": "i"}},
             {"po_no": {"$regex": s, "$options": "i"}},
+            {"items.service_description": {"$regex": s, "$options": "i"}},
         ]
     return query
 
@@ -10323,6 +10409,7 @@ async def bulk_import_invoices_b2b(type: str = "tax", file: UploadFile = File(..
 async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_module.get_current_user)):
     invoice_data = data.model_dump()
     invoice_data.pop("invoice_no", None)
+    _validate_invoice_items(invoice_data)
     invoice_data["place_of_supply"] = format_place_of_supply(invoice_data.get("place_of_supply"), invoice_data.get("client_gstin"))
     
     project_name = "General"
@@ -10370,50 +10457,11 @@ async def create_invoice(data: InvoiceIn, current_user: dict = Depends(auth_modu
                 {"$set": update_fields}
             )
             
-    # Auto-record payment if this is a tax invoice linked to a project
-    if invoice_data["type"] == "tax" and invoice_data.get("project_id"):
-        project_id = invoice_data["project_id"]
-        project = await db.projects.find_one({"id": project_id}, {"_id": 0})
-        if project:
-            items = invoice_data.get("items", [])
-            if not items:
-                items = [{
-                    "qty": float(invoice_data.get("qty", 1.0)),
-                    "rate": float(invoice_data.get("rate", 0.0))
-                }]
-            base_value = _invoice_base({**invoice_data, "items": items})[2]
-            gst_percent = float(invoice_data.get("gst_percent", 18))
-            gst_amount = base_value * (gst_percent / 100)
-            total_amount_with_gst = base_value + gst_amount
-            
-            tds_percent = float(invoice_data.get("tds_percent", 0))
-            tds_amount = base_value * (tds_percent / 100) if tds_percent > 0 else 0
-            
-            payable_amount = round(total_amount_with_gst - tds_amount, 2)
-            
-            # Create payment
-            payment_doc = {
-                "id": _new_id(),
-                "project_id": project_id,
-                "project_code": project.get("project_code", ""),
-                "amount": float(payable_amount),
-                "taxable_amount": float(base_value),
-                "payment_date": invoice_data.get("invoice_date", _now()[:10]),
-                "notes": f"Auto-recorded from Tax Invoice",
-                "invoice_no": invoice_no,
-                "created_at": _now(),
-            }
-            _stamp_edit(payment_doc)
-            await db.payments.insert_one(payment_doc.copy())
-            
-            # Recalculate project totals
-            await _recalculate_project_received(project_id)
-            
-            await _log_activity(
-                project_id, project.get("project_code", ""),
-                "PAYMENT ADDED",
-                f"Amount: ₹ {float(base_value):,.2f} | Note: Auto-recorded from Tax Invoice {invoice_no}",
-            )
+    # Auto-record payment(s) if this is a tax invoice linked to project(s)
+    try:
+        await _sync_invoice_payments(doc, current_user)
+    except Exception as e:
+        logger.error(f"Payment sync failed for invoice {invoice_no}: {e}")
 
     doc.pop("_id", None)
     return doc
@@ -10525,6 +10573,7 @@ async def export_invoices_excel(
 @api_router.put("/invoices/{invoice_id}", response_model=Invoice)
 async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = Depends(auth_module.get_current_user)):
     invoice_data = data.model_dump()
+    _validate_invoice_items(invoice_data)
     
     existing = await db.invoices.find_one({"id": invoice_id})
     if not existing:
@@ -10586,73 +10635,11 @@ async def update_invoice(invoice_id: str, data: InvoiceIn, current_user: dict = 
                 {"$set": update_fields}
             )
             
-    # Sync payment record if needed
-    old_project_id = existing.get("project_id")
-    new_project_id = invoice_data.get("project_id")
-    
-    # Calculate payable amount
-    items = invoice_data.get("items", [])
-    if not items:
-        items = [{
-            "qty": float(invoice_data.get("qty", 1.0)),
-            "rate": float(invoice_data.get("rate", 0.0))
-        }]
-    base_value = _invoice_base({**invoice_data, "items": items})[2]
-    gst_percent = float(invoice_data.get("gst_percent", 18))
-    gst_amount = base_value * (gst_percent / 100)
-    total_amount_with_gst = base_value + gst_amount
-    tds_percent = float(invoice_data.get("tds_percent", 0))
-    tds_amount = base_value * (tds_percent / 100) if tds_percent > 0 else 0
-    payable_amount = round(total_amount_with_gst - tds_amount, 2)
-
-    existing_payment = await db.payments.find_one({"invoice_no": inv_no}) if inv_no else None
-    
-    if t == "tax" and new_project_id:
-        project = await db.projects.find_one({"id": new_project_id}, {"_id": 0})
-        if project:
-            if existing_payment:
-                # Update existing payment
-                await db.payments.update_one(
-                    {"id": existing_payment["id"]},
-                    {"$set": {
-                        "project_id": new_project_id,
-                        "project_code": project.get("project_code", ""),
-                        "amount": float(payable_amount),
-                        "taxable_amount": float(base_value),
-                        "payment_date": invoice_data.get("invoice_date", _now()[:10]),
-                        "last_edited_by_user_id": current_user.get("id"),
-                        "last_edited_by_username": current_user.get("username"),
-                        "last_edited_at": _now()
-                    }}
-                )
-            else:
-                # Create new payment
-                payment_doc = {
-                    "id": _new_id(),
-                    "project_id": new_project_id,
-                    "project_code": project.get("project_code", ""),
-                    "amount": float(payable_amount),
-                    "taxable_amount": float(base_value),
-                    "payment_date": invoice_data.get("invoice_date", _now()[:10]),
-                    "notes": "Auto-recorded from Tax Invoice",
-                    "invoice_no": inv_no,
-                    "created_at": _now(),
-                }
-                _stamp_edit(payment_doc)
-                await db.payments.insert_one(payment_doc)
-            
-            # Recalculate new project totals
-            await _recalculate_project_received(new_project_id)
-            
-            # If project changed, recalculate old project too
-            if old_project_id and old_project_id != new_project_id:
-                await _recalculate_project_received(old_project_id)
-    else:
-        # If not tax, or no project, remove payment if it exists
-        if existing_payment:
-            await db.payments.delete_one({"id": existing_payment["id"]})
-            if existing_payment.get("project_id"):
-                await _recalculate_project_received(existing_payment["project_id"])            
+    # Sync payment record(s) with the (possibly multi-project) invoice
+    try:
+        await _sync_invoice_payments(doc, current_user, existing)
+    except Exception as e:
+        logger.error(f"Payment sync failed for invoice {inv_no}: {e}")
     doc.pop("_id", None)
     return doc
 
@@ -10680,10 +10667,10 @@ async def delete_invoice(invoice_id: str):
         counter = await db.counters.find_one({"_id": counter_id})
         if counter and counter.get("seq") == seq:
             await db.counters.update_one({"_id": counter_id}, {"$inc": {"seq": -1}})
-    # Also delete the corresponding payment record if it exists
+    # Also delete the corresponding auto payment record(s) if they exist
     if invoice_no:
-        payment = await db.payments.find_one({"invoice_no": invoice_no})
-        if payment:
+        payments = await db.payments.find({"invoice_no": invoice_no}, {"_id": 0}).to_list(None)
+        for payment in payments:
             await db.payments.delete_one({"id": payment["id"]})
             if payment.get("project_id"):
                 await _recalculate_project_received(payment["project_id"])
