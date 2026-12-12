@@ -28,10 +28,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Creator DWG: the DWG to DXF + PDF tool in a WebView.
+ * Creator Drawing Tools: Schedule to DXF, DWG to DXF + PDF and Drawing Checker in a WebView.
  * The page and the converter engine are served from the app's assets at
  * https://appassets.androidplatform.net/ so ES modules and WebAssembly work.
- * Files are saved to Downloads/Creator DWG through the AndroidSave bridge.
+ * Files are saved to Downloads/Creator Drawing Tools through the AndroidSave bridge.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, mime("/" + name));
-                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Creator DWG");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Creator Drawing Tools");
                 cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (uri == null) return "";
@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
                 synchronized (outs) {
                     saved.put(id, o);
                 }
-                final String where = "Downloads/Creator DWG/" + o.name;
+                final String where = "Downloads/Creator Drawing Tools/" + o.name;
                 runOnUiThread(() -> Toast.makeText(MainActivity.this, "Saved: " + where, Toast.LENGTH_LONG).show());
                 return where;
             } catch (Exception e) {

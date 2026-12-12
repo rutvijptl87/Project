@@ -1,0 +1,2515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{if(!window.claude&&window.parent!==window&&window.parent.claude)window.claude=window.parent.claude}catch(e){}</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawing Checker</title>
+<meta name="claude:search" content="A drawing checker for structural drawings: open a DWG or DXF and it lists drafting errors such as spelling mistakes, beam, column, footing and slab marks and sizes that do not match their schedules, section titles without cut marks, level values that disagree between views, dimensions whose typed value does not match the drawn length, objects at a Z height that make the drawing look blurry, and empty title-block fields. Each error has a marked snapshot, a severity and a suggested correction; accepted corrections are written into a corrected DXF, and a PDF check list can be downloaded. Claude can review the findings and the sheets. Also called a drawing check list, CAD QA or drafting error checker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Narrow:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a senior checker's red pen - precise, calm, every mark numbered
+   IDEA: a drawing check list - the sheet on the left with red numbered clouds, the list of errors on the right
+   PICTURE: the drawing with numbered red markers, and a snapshot on every error card
+   COLOUR and TYPE: drawing-paper white, ink black, checker red for errors, CAD-cyan for fixes; Archivo + Archivo Narrow
+   LAYOUT: top strip (file, progress, verdict), then drawing | error list; on phone: title, file, verdict, drawing, list */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe6,#0f1416);--paper:light-dark(#ffffff,#161d20);--ink:light-dark(#121416,#e6ebec);--mute:light-dark(#5b6166,#9aa4a8);--rule:light-dark(#121416,#cfd7da);--red:light-dark(#c8102e,#ff6b7d);--redbg:light-dark(#fde8eb,#3a1218);--acc:light-dark(#00708f,#3cc3e6);--accbg:light-dark(#e2f2f6,#12313a);--amb:light-dark(#a15c00,#ffb547);--ok:light-dark(#11703a,#6fdc9a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;font-weight:800;line-height:1.08;text-wrap:balance}
+.nar{font-family:"Archivo Narrow",Archivo,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>(function () {
+  var A = window.AndroidSave; try { if (!A && window.parent !== window) A = window.parent.AndroidSave; } catch (e) {}
+  if (!A) return; window.AndroidSave = A;
+  function toast(t) { var d = document.createElement("div"); d.textContent = t; d.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#121416;color:#fff;padding:12px 18px;font:15px Archivo,sans-serif;z-index:99999;max-width:90vw"; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 3500); }
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { // downloads go to Downloads/Creator Drawing Tools
+    if (!this.download || !/^blob:/.test(this.href)) return click.call(this);
+    var name = this.download;
+    fetch(this.href).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+      var u = new Uint8Array(b), id = A.begin(name); if (!id) throw 0;
+      for (var i = 0; i < u.length; i += 393216) { var p = u.subarray(i, i + 393216), s = ""; for (var j = 0; j < p.length; j += 8192) s += String.fromCharCode.apply(null, p.subarray(j, j + 8192)); if (!A.append(id, btoa(s))) throw 0; }
+      A.finish(id); toast("Saved " + name + " in Downloads/Creator Drawing Tools");
+    }).catch(function () { toast("Could not save " + name); });
+  };
+})();</script>
+</head>
+<body>
+
+<style>
+.sheet{max-width:1400px;margin:clamp(0px,1.6vw,20px) auto;border:2px solid var(--rule);background:var(--paper)}
+.top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr);border-bottom:2px solid var(--rule)}
+.top>div{padding:16px 18px;border-right:1px solid var(--rule)}.top>div:last-child{border-right:0}
+.top h1{font-size:32px}.top p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.pick{display:block;position:relative;border:2px solid var(--rule);background:var(--ink);color:var(--paper);text-align:center;padding:14px;cursor:pointer}
+.pick strong{display:block;font-size:17px}.pick span{font-size:13px;opacity:.75}
+.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.fname{margin-top:8px;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.frow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.frow .fname{flex:1 1 160px}.clr{min-height:40px;margin-top:8px;padding:0 14px;border:1.5px solid var(--rule);background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer;border-radius:0}.clr:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+
+.steps{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}
+.steps li{display:flex;gap:8px;align-items:center;min-height:24px;color:var(--mute)}
+.steps li::before{content:"";width:9px;height:9px;border:1.5px solid currentColor;flex:none}
+.steps li.run{color:var(--acc)}.steps li.run::before{background:var(--accbg)}
+.steps li.done{color:var(--ink)}.steps li.done::before{background:var(--ok);border-color:var(--ok)}
+.steps li.err{color:var(--red)}.steps li.err::before{background:var(--red);border-color:var(--red)}
+.bar{height:4px;background:color-mix(in srgb,var(--rule) 12%,transparent);margin-top:6px}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.verdict{font-size:22px;font-weight:800;line-height:1.15}
+.verdict.bad{color:var(--red)}.verdict.mid{color:var(--amb)}.verdict.good{color:var(--ok)}
+.counts{display:flex;gap:8px;margin:10px 0 12px;flex-wrap:wrap}
+.counts span{border:1.5px solid var(--rule);padding:4px 10px;font-size:14px;font-weight:600;white-space:nowrap}
+.counts .c{border-color:var(--red);color:var(--red)}.counts .m{border-color:var(--amb);color:var(--amb)}.counts .f{border-color:var(--ok);color:var(--ok)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{min-height:46px;border:2px solid var(--rule);background:var(--ink);color:var(--paper);font-weight:700;font-size:15px;cursor:pointer;border-radius:0;padding:0 12px}
+.btn.sec{background:transparent;color:var(--ink)}.btn.ai{background:var(--acc);border-color:var(--acc);color:#fff;grid-column:1/-1}
+.btn:disabled{opacity:.35;cursor:default}
+.msg{font-size:14px;min-height:1.3em;margin-top:8px}.msg.err{color:var(--red)}
+@media(max-width:980px){.top{grid-template-columns:minmax(0,1fr)}.top>div{border-right:0;border-bottom:1px solid var(--rule)}}
+</style>
+<div class="sheet">
+<section class="top">
+  <div>
+    <h1>Drawing Checker <span class="nar" style="font-size:15px;font-weight:600;color:var(--mute);white-space:nowrap">Version 1.010</span></h1>
+    <p>Spelling, schedule vs plan, sizes, section references, levels, dimensions against scale and Z heights, with a marked snapshot and a fix for every error.</p>
+  </div>
+  <div>
+    <label class="pick"><input type="file" id="file" accept=".dwg,.dxf"><strong>Choose DWG or DXF</strong><span>The drawing stays on this device</span></label>
+    <div class="frow"><div class="fname" id="fname"></div><button class="clr" id="bClr" hidden>Clear</button></div>
+    <ul class="steps nar" id="steps"><li id="s0">Load reader (8 MB, first time)</li><li id="s1">Read drawing</li><li id="s2">Run checks</li></ul>
+    <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+  </div>
+  <div>
+    <div class="verdict" id="verdict">No drawing checked yet</div>
+    <div class="counts nar" id="counts"></div>
+    <div class="acts">
+      <button class="btn ai" id="bAI" disabled>Review with Claude</button>
+      <button class="btn" id="bPdf" disabled>Check list PDF</button>
+      <button class="btn sec" id="bDxf" disabled>Corrected DXF</button>
+      <button class="btn sec" id="bDict" style="grid-column:1/-1">My dictionary</button>
+    </div>
+    <div class="msg" id="msg" role="status"></div>
+  </div>
+</section>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);min-height:72vh}
+.view{border-right:2px solid var(--rule);display:flex;flex-direction:column;min-height:0}
+.vbar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.vbar h2{font-size:17px;flex:1 1 160px;overflow-wrap:anywhere}
+.zoom{display:flex;border:1.5px solid var(--rule)}.zoom button{min-width:44px;height:40px;border:0;background:transparent;cursor:pointer;font-weight:700;font-size:17px}.zoom button+button{border-left:1.5px solid var(--rule)}
+.stage{position:relative;flex:1;min-height:440px;background:color-mix(in srgb,var(--rule) 9%,var(--paper));overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mute);padding:24px}
+.empty svg{width:min(280px,70%);height:auto;display:block;margin:0 auto 12px}
+.list{display:flex;flex-direction:column;min-height:0}
+.filters{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--rule);overflow-x:auto}
+.filters button{flex:none;min-height:38px;border:1.5px solid var(--rule);background:transparent;padding:0 12px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.items{overflow:auto;flex:1;max-height:calc(100vh - 120px);padding:10px 14px 30px}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}.view{border-right:0;border-bottom:2px solid var(--rule)}.stage{min-height:0;height:56vh;flex:none}.items{max-height:none}}
+</style>
+<section class="main">
+  <div class="view">
+    <div class="vbar"><h2 id="vT">Drawing</h2>
+      <div class="zoom" role="group" aria-label="Zoom"><button id="zFit" aria-label="Fit">⤢</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="empty" id="empty"><div>
+        <svg viewBox="0 0 280 170" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <rect x="6" y="6" width="268" height="158"/><rect x="190" y="120" width="78" height="38" stroke-width=".8"/>
+          <g stroke-width=".8"><line x1="30" y1="30" x2="170" y2="30"/><line x1="30" y1="70" x2="170" y2="70"/><line x1="30" y1="110" x2="170" y2="110"/><line x1="30" y1="30" x2="30" y2="110"/><line x1="100" y1="30" x2="100" y2="110"/><line x1="170" y1="30" x2="170" y2="110"/></g>
+          <g stroke="#c8102e" stroke-width="2"><circle cx="100" cy="70" r="16"/><circle cx="214" cy="38" r="14"/></g>
+          <g fill="#c8102e" stroke="none" font-family="Archivo, sans-serif" font-size="12" font-weight="700"><rect x="112" y="48" width="16" height="16"/><text x="116" y="60" fill="#fff">1</text><rect x="224" y="18" width="16" height="16"/><text x="228" y="30" fill="#fff">2</text></g>
+        </svg>
+        Choose a DWG or DXF. Errors appear here as red numbered marks.
+      </div></div>
+    </div>
+  </div>
+  <div class="list">
+    <div class="filters" id="filters" role="group" aria-label="Show">
+      <button data-f="all" aria-pressed="true">All</button><button data-f="Critical">Critical</button><button data-f="Major">Major</button><button data-f="Minor">Minor</button>
+      <button data-f="Schedule">Schedule</button><button data-f="Section">Section</button><button data-f="Level">Levels</button><button data-f="Dimension">Dimensions</button><button data-f="Geometry">Geometry</button><button data-f="Spelling">Spelling</button><button data-f="Title block">Title block</button><button data-f="Drafting">Claude</button><button data-f="open">Open only</button>
+    </div>
+    <div class="items" id="items"><p class="nar" style="color:var(--mute)">Errors will be listed here, most serious first.</p></div>
+  </div>
+</section>
+
+<style>
+.card{border:1.5px solid color-mix(in srgb,var(--rule) 40%,transparent);margin-bottom:12px;background:var(--paper)}
+.card.sel{border-color:var(--red);box-shadow:0 0 0 2px var(--redbg)}
+.card.done{opacity:.62}
+.ch{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer}
+.no{flex:none;min-width:30px;height:30px;display:grid;place-items:center;background:var(--red);color:#fff;font-weight:800;font-size:14px}
+.card[data-sev=Major] .no{background:var(--amb)}.card[data-sev=Minor] .no{background:#6b7177}
+.ct{flex:1}.ct b{display:block;font-size:15px;line-height:1.35}
+.meta{font-size:12.5px;color:var(--mute);margin-top:3px}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 6px;margin-right:6px;border:1px solid currentColor}
+.tag.Critical{color:var(--red)}.tag.Major{color:var(--amb)}.tag.Minor{color:var(--mute)}
+.state{font-size:12px;font-weight:700;padding:2px 7px;white-space:nowrap}.state.fixed{background:var(--ok);color:#fff}.state.ignored{background:#6b7177;color:#fff}
+.snap{display:block;width:100%;height:auto;border-top:1px solid color-mix(in srgb,var(--rule) 25%,transparent);border-bottom:1px solid color-mix(in srgb,var(--rule) 25%,transparent);background:#fff;cursor:zoom-in}
+.fix{padding:10px 12px;display:grid;gap:8px}
+.fix .note{font-size:13.5px;color:var(--mute)}
+.fix .ai{font-size:13.5px;color:var(--acc)}
+.fix input{width:100%;height:42px;border:1.5px solid var(--rule);padding:0 10px;font-size:15px;background:var(--paper);border-radius:0}
+.fix .row{display:flex;gap:8px}.fix .row .btn{flex:1;min-height:40px;font-size:14px}
+.fix .btn.ok{background:var(--acc);border-color:var(--acc);color:#fff}
+.foot{border-top:2px solid var(--rule);padding:12px 18px;font-size:12.5px;color:var(--mute)}
+</style>
+<div class="foot nar"><b style="color:var(--ink)">Creator Consultant</b> · Drawing Checker Version 1.010 · Checks follow the office drawing-check list (Critical: wrong construction; Major: site will query; Minor: presentation). Claude review is optional and uses your Claude usage. Corrections change text only, plus setting stray Z heights to 0; the DXF keeps every layer and block. Reader: LibreDWG (GPL-3.0).</div>
+</div>
+
+<style>
+dialog.dict{border:2px solid var(--rule);background:var(--paper);color:var(--ink);padding:0;width:min(560px,94vw);border-radius:0}
+dialog.dict::backdrop{background:rgba(0,0,0,.45)}
+.dict h3{font-size:21px;padding:16px 16px 0}
+.dict p{margin:6px 16px;color:var(--mute);font-size:14px}
+.dict textarea{display:block;width:calc(100% - 32px);margin:8px 16px;height:min(260px,40vh);border:1.5px solid var(--rule);padding:10px;font:15px/1.5 "Archivo Narrow",Archivo,sans-serif;background:var(--paper);border-radius:0;resize:vertical}
+.dict .acts2{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 16px 16px}
+.dict .acts2 .btn{min-height:44px;display:grid;place-items:center;position:relative}
+.dict .acts2 input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+</style>
+<dialog class="dict" id="dict" aria-labelledby="dictT">
+  <h3 id="dictT">My dictionary</h3>
+  <p>Words the spelling check should accept: Indian names, places, materials and office terms. One per line, or separated by commas.</p>
+  <p class="nar">Already accepted: Shahabad, Kota, Cuddapah, Tandur, Murum, Jambha, Pardi, Chajja, Otta, Nahani, CIDCO, MIDC, NMMC, Airoli, Vashi, Panvel and other common terms.</p>
+  <textarea id="dictTx" spellcheck="false" aria-label="My words" placeholder="e.g.&#10;Ghansoli&#10;Rabale&#10;Patel"></textarea>
+  <p class="nar" id="dictN"></p>
+  <div class="acts2">
+    <button class="btn" id="dSave">Save</button><button class="btn sec" id="dClose">Close</button>
+    <button class="btn sec" id="dExp">Export list</button><label class="btn sec">Import list<input type="file" id="dImp" accept=".txt,.csv"></label>
+  </div>
+</dialog>
+
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script>
+/* DWG database -> flat 2D primitives -> canvas preview / jsPDF vector PDF.
+   Creator Consultant. Model space only. */
+(function (root) {
+  "use strict";
+  var TAU = Math.PI * 2;
+
+  // ---------- ACI colour table ----------
+  var ACI = (function () {
+    var t = [];
+    t[0] = [0, 0, 0];
+    var base = [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255], [128, 128, 128], [192, 192, 192]];
+    for (var i = 1; i <= 9; i++) t[i] = base[i - 1];
+    var vals = [1, 1, 0.8, 0.8, 0.6, 0.6, 0.5, 0.5, 0.3, 0.3];
+    for (i = 10; i <= 249; i++) {
+      var h = Math.floor((i - 10) / 10) * 15, k = (i - 10) % 10, v = vals[k], s = k % 2 ? 0.5 : 1;
+      t[i] = hsv(h, s, v);
+    }
+    var g = [51, 91, 132, 173, 214, 255];
+    for (i = 250; i <= 255; i++) t[i] = [g[i - 250], g[i - 250], g[i - 250]];
+    return t;
+  })();
+  function hsv(h, s, v) {
+    var c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c, r, g, b;
+    if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; } else if (h < 180) { r = 0; g = c; b = x; }
+    else if (h < 240) { r = 0; g = x; b = c; } else if (h < 300) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  // ---------- affine 2D: [a,b,c,d,e,f] x' = a*x + c*y + e ; y' = b*x + d*y + f ----------
+  var I = [1, 0, 0, 1, 0, 0];
+  function mul(m, n) { return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; }
+  function T(x, y) { return [1, 0, 0, 1, x, y]; }
+  function R(a) { var c = Math.cos(a), s = Math.sin(a); return [c, s, -s, c, 0, 0]; }
+  function S(x, y) { return [x, 0, 0, y, 0, 0]; }
+  function ap(m, x, y) { return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+  function vec(m, x, y) { return [m[0] * x + m[2] * y, m[1] * x + m[3] * y]; }
+  function ocs(e) { var z = e && e.extrusionDirection; return z && z.z < -0.5 ? S(-1, 1) : I; }
+
+  // ---------- geometry helpers ----------
+  function arcPts(cx, cy, r, a0, a1, ccw) {
+    if (ccw === false) { var t = a0; a0 = a1; a1 = t; }
+    var sw = a1 - a0; while (sw <= 1e-9) sw += TAU; if (sw > TAU + 1e-9) sw = TAU;
+    var n = Math.max(6, Math.ceil(sw / TAU * 72)), out = [];
+    for (var i = 0; i <= n; i++) { var a = a0 + sw * i / n; out.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+    if (ccw === false) { var rev = []; for (i = out.length - 2; i >= 0; i -= 2) rev.push(out[i], out[i + 1]); out = rev; }
+    return out;
+  }
+  function ellPts(c, maj, ratio, t0, t1, ccw) {
+    var mx = maj.x, my = maj.y, nx = -my * ratio, ny = mx * ratio;
+    if (ccw === false) { var t = t0; t0 = t1; t1 = t; }
+    var sw = t1 - t0; while (sw <= 1e-9) sw += TAU; if (sw > TAU + 1e-9) sw = TAU;
+    var n = Math.max(8, Math.ceil(sw / TAU * 96)), out = [];
+    for (var i = 0; i <= n; i++) { var a = t0 + sw * i / n; out.push(c.x + mx * Math.cos(a) + nx * Math.sin(a), c.y + my * Math.cos(a) + ny * Math.sin(a)); }
+    return out;
+  }
+  function bulgePts2(vs, closed) {
+    var out = [], n = vs.length;
+    if (!n) return out;
+    var segs = closed ? n : n - 1;
+    out.push(vs[0].x, vs[0].y);
+    for (var i = 0; i < segs; i++) {
+      var p = vs[i], q = vs[(i + 1) % n], b = p.bulge || 0;
+      if (Math.abs(b) < 1e-9) { out.push(q.x, q.y); continue; }
+      var th = 4 * Math.atan(b), dx = q.x - p.x, dy = q.y - p.y, ch = Math.hypot(dx, dy);
+      if (ch < 1e-12) continue;
+      var rad = ch / (2 * Math.abs(Math.sin(th / 2)));
+      var mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      var d = Math.sqrt(Math.max(0, rad * rad - ch * ch / 4));
+      // centre lies to the left of p->q for positive bulge (ccw) when |th|<pi
+      var sgn = (b > 0 ? 1 : -1) * (Math.abs(th) < Math.PI ? 1 : -1);
+      var cx = mx - sgn * d * dy / ch, cy = my + sgn * d * dx / ch;
+      var a0 = Math.atan2(p.y - cy, p.x - cx), steps = Math.max(4, Math.ceil(Math.abs(th) / TAU * 72));
+      for (var k = 1; k < steps; k++) { var a = a0 + th * k / steps; out.push(cx + rad * Math.cos(a), cy + rad * Math.sin(a)); }
+      out.push(q.x, q.y);
+    }
+    return out;
+  }
+  function bspline(deg, cps, knots, weights) {
+    var n = cps.length;
+    if (n < 2) return [];
+    if (!knots || knots.length !== n + deg + 1) { knots = []; for (var i = 0; i < n + deg + 1; i++) knots.push(i <= deg ? 0 : i >= n ? n - deg : i - deg); }
+    var lo = knots[deg], hi = knots[n], steps = Math.max(16, n * 10), out = [];
+    for (var s = 0; s <= steps; s++) {
+      var u = lo + (hi - lo) * s / steps; if (s === steps) u = hi - 1e-10;
+      var k = deg; while (k < n - 1 && u >= knots[k + 1]) k++;
+      var d = [];
+      for (var j = 0; j <= deg; j++) { var P = cps[k - deg + j], w = weights ? (weights[k - deg + j] || 1) : 1; d.push([P.x * w, P.y * w, w]); }
+      for (var r = 1; r <= deg; r++) for (j = deg; j >= r; j--) {
+        var idx = k - deg + j, den = knots[idx + deg - r + 1] - knots[idx], al = den ? (u - knots[idx]) / den : 0;
+        d[j] = [(1 - al) * d[j - 1][0] + al * d[j][0], (1 - al) * d[j - 1][1] + al * d[j][1], (1 - al) * d[j - 1][2] + al * d[j][2]];
+      }
+      out.push(d[deg][0] / d[deg][2], d[deg][1] / d[deg][2]);
+    }
+    return out;
+  }
+  function catmull(pts) {
+    var out = [], n = pts.length;
+    if (n < 2) return out;
+    for (var i = 0; i < n - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+      for (var s = 0; s < 10; s++) {
+        var t = s / 10, t2 = t * t, t3 = t2 * t;
+        out.push(0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3));
+      }
+    }
+    out.push(pts[n - 1].x, pts[n - 1].y);
+    return out;
+  }
+
+  // ---------- text cleanup ----------
+  var SYM = { "\u2104": "CL", "\u2300": "\u00D8", "\u2205": "\u00D8", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'",
+    "\u201C": '"', "\u201D": '"', "\u2022": "*", "\u2026": "...", "\u2264": "<=", "\u2265": ">=", "\u2248": "~", "\u2260": "<>", "\u221A": "V",
+    "\u0394": "D", "\u03B4": "d", "\u03A6": "\u00D8", "\u03C6": "\u00D8", "\u2032": "'", "\u2033": '"', "\u20AC": "EUR", "\u00A0": " " };
+  // UTF-8 text that was read as Windows-1252 (e.g. "â„„" for "℄"): turn it back into the real characters
+  var CP = { 0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A,
+    0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
+    0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F };
+  var dec = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8", { fatal: true }) : null;
+  function fixEnc(t) {
+    t = String(t || "");
+    if (!dec || !/[\u00C2-\u00F4][\u0080-\u00BF\u0152-\u2122]/.test(t)) return t;
+    return t.replace(/[\u00C2-\u00F4][\u0080-\u00BF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013-\u2122]{1,3}/g, function (m) {
+      var b = [];
+      for (var i = 0; i < m.length; i++) { var c = m.charCodeAt(i); var v = c < 256 ? c : CP[c]; if (v === undefined) return m; b.push(v); }
+      try { return dec.decode(new Uint8Array(b)); } catch (e) { return m; }
+    });
+  }
+  function pdfSafe(t) { return String(t).replace(/[^\x20-\x7E\u00A1-\u00FF]/g, function (c) { return SYM[c] !== undefined ? SYM[c] : "?"; }); }
+  function acadChars(s) {
+    return String(s || "").replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoOkK]/g, "").replace(/%%%/g, "%")
+      .replace(/\\U\+([0-9A-Fa-f]{4})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); });
+  }
+  // text -> lines of runs {t, u (underline), o (overline)}
+  function textRuns(s) { // single-line TEXT: %%u / %%o toggle
+    s = fixEnc(s);
+    var runs = [], cur = { t: "", u: false, o: false }, i = 0;
+    function push() { if (cur.t) runs.push(cur); cur = { t: "", u: cur.u, o: cur.o }; }
+    while (i < s.length) {
+      if (s[i] === "%" && s[i + 1] === "%") {
+        var c = (s[i + 2] || "").toLowerCase();
+        if (c === "u") { push(); cur.u = !cur.u; i += 3; continue; }
+        if (c === "o") { push(); cur.o = !cur.o; i += 3; continue; }
+        if (c === "k") { i += 3; continue; }
+        if (c === "c") { cur.t += "\u00D8"; i += 3; continue; }
+        if (c === "d") { cur.t += "\u00B0"; i += 3; continue; }
+        if (c === "p") { cur.t += "\u00B1"; i += 3; continue; }
+        if (c === "%") { cur.t += "%"; i += 3; continue; }
+        var m3 = /^%%(\d{3})/.exec(s.slice(i));
+        if (m3) { cur.t += String.fromCharCode(+m3[1]); i += 5; continue; }
+      }
+      if (s[i] === "\\" && /^\\U\+[0-9A-Fa-f]{4}/.test(s.slice(i))) { cur.t += String.fromCharCode(parseInt(s.substr(i + 3, 4), 16)); i += 7; continue; }
+      cur.t += s[i]; i++;
+    }
+    push();
+    return runs;
+  }
+  function mtextParas(s) { // MTEXT: \P paragraphs, {} scopes, \L \l \O \o toggles, other codes dropped
+    s = fixEnc(s);
+    var paras = [[]], st = { u: false, o: false }, stack = [], cur = "", i = 0;
+    function flush() { if (cur) paras[paras.length - 1].push({ t: acadChars(cur), u: st.u, o: st.o }); cur = ""; }
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === "{") { flush(); stack.push({ u: st.u, o: st.o }); i++; continue; }
+      if (ch === "}") { flush(); if (stack.length) st = stack.pop(); i++; continue; }
+      if (ch === "\\" && i + 1 < s.length) {
+        var c = s[i + 1];
+        if (c === "P" || c === "n" || c === "N") { flush(); paras.push([]); i += 2; continue; }
+        if (c === "L" || c === "l") { flush(); st = { u: c === "L", o: st.o }; i += 2; continue; }
+        if (c === "O" || c === "o") { flush(); st = { u: st.u, o: c === "O" }; i += 2; continue; }
+        if (c === "K" || c === "k" || c === "X") { i += 2; continue; }
+        if (c === "~") { cur += " "; i += 2; continue; }
+        if (c === "\\" || c === "{" || c === "}") { cur += c; i += 2; continue; }
+        if (c === "U" && s[i + 2] === "+") { cur += String.fromCharCode(parseInt(s.substr(i + 3, 4), 16)); i += 7; continue; }
+        if (c === "S") { var e1 = s.indexOf(";", i); var body = s.slice(i + 2, e1 < 0 ? s.length : e1); cur += body.replace(/[\^#\/]/, "/"); i = e1 < 0 ? s.length : e1 + 1; continue; }
+        if ("fFhHcCtTqQwWaApq".indexOf(c) >= 0) { var e2 = s.indexOf(";", i); i = e2 < 0 ? s.length : e2 + 1; continue; }
+        i += 2; continue;
+      }
+      cur += ch; i++;
+    }
+    flush();
+    return paras;
+  }
+  // width of a string as a multiple of text height (Helvetica, same metrics the PDF uses)
+  var measure = function (str) { return String(str).length * 0.62; };
+  function setMeasure(fn) { if (typeof fn === "function") measure = fn; }
+  function runsWidth(runs) { return measure(runs.map(function (r) { return r.t; }).join("")); }
+  // greedy word wrap of a run list to width w (in text-height units); returns lines of runs
+  function wrapRuns(runs, w) {
+    if (!(w > 0)) return [runs];
+    var words = [];
+    runs.forEach(function (r) { r.t.split(/( +)/).forEach(function (p) { if (p) words.push({ t: p, u: r.u, o: r.o }); }); });
+    var lines = [], line = [], lw = "";
+    words.forEach(function (wd) {
+      var test = lw + wd.t;
+      if (line.length && /\S/.test(wd.t) && measure(test.replace(/ +$/, "")) > w) {
+        while (line.length && /^ +$/.test(line[line.length - 1].t)) line.pop();
+        lines.push(line); line = []; lw = "";
+        if (/^ +$/.test(wd.t)) return;
+      }
+      line.push(wd); lw += wd.t;
+    });
+    lines.push(line);
+    return lines.map(function (ln) { // merge neighbours with the same style
+      var out = [];
+      ln.forEach(function (r) { var L = out[out.length - 1]; if (L && L.u === r.u && L.o === r.o) L.t += r.t; else out.push({ t: r.t, u: r.u, o: r.o }); });
+      return out;
+    });
+  }
+  function mtextLines(s) {
+    s = acadChars(s);
+    s = s.replace(/\\\\/g, "\u0001").replace(/\\[{}]/g, function (m) { return m === "\\{" ? "\u0002" : "\u0003"; });
+    s = s.replace(/\\S([^;]*?)[\^#\/]([^;]*?);/g, "$1/$2");
+    s = s.replace(/\\P/g, "\n");
+    s = s.replace(/\\[fFhHcCtTqQwWaAp][^;\\\n]*;/g, "");
+    s = s.replace(/\\[nN]/g, "\n").replace(/\\~/g, " ").replace(/\\[LlOoKkX]/g, "").replace(/[{}]/g, "");
+    s = s.replace(/\u0001/g, "\\").replace(/\u0002/g, "{").replace(/\u0003/g, "}");
+    return s.split("\n");
+  }
+
+  // ---------- build primitives ----------
+  function build(db, opt) {
+    opt = opt || {};
+    var layers = {}, ltypes = {}, blocksByName = {}, blocksByHandle = {};
+    (db.tables.LAYER && db.tables.LAYER.entries || []).forEach(function (l) { layers[l.name] = l; });
+    (db.tables.LTYPE && db.tables.LTYPE.entries || []).forEach(function (l) { ltypes[(l.name || "").toUpperCase()] = l; });
+    (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries || []).forEach(function (b) { blocksByName[b.name] = b; blocksByName[(b.name || "").toUpperCase()] = b; blocksByHandle[b.handle] = b; });
+    var styles = {};
+    (db.tables.STYLE && db.tables.STYLE.entries || []).forEach(function (st) { styles[(st.name || "").toUpperCase()] = st; });
+    // the PDF draws every font as Helvetica: squeeze or widen so text keeps the length it has in CAD
+    var FONTK = [[/condensed|narrow|cond/i, 0.8], [/calibri/i, 0.87], [/isocp|isoct|iso3098/i, 0.86], [/tahoma/i, 0.95], [/times|serif|roman(?!s|d|c)/i, 0.9],
+      [/verdana/i, 1.1], [/open ?sans/i, 1.04], [/segoe/i, 0.96], [/century|bookman/i, 1.05], [/romans|romand|romanc|simplex|complex/i, 0.96], [/txt\b|txt\.shx/i, 1.0]];
+    function fontK(n) {
+      var st = styles[(n || "STANDARD").toUpperCase()], f = st ? ((st.font || "") + " " + (st.extendedFont || "") + " " + (st.name || "")) : "";
+      for (var i = 0; i < FONTK.length; i++) if (FONTK[i][0].test(f)) return FONTK[i][1];
+      return 1;
+    }
+    function styleWF(n) { var st = styles[(n || "STANDARD").toUpperCase()]; return st && st.widthFactor > 0 ? st.widthFactor : 1; }
+    function textH(h, styleName) {
+      if (h > 0) return h;
+      var st = styles[(styleName || "STANDARD").toUpperCase()];
+      return (st && (st.fixedTextHeight > 0 ? st.fixedTextHeight : st.lastHeight > 0 ? st.lastHeight : 0)) || hdr.TEXTSIZE || 2.5;
+    }
+    var hdr = db.header || {}, LTS = (hdr.LTSCALE || 1) * (hdr.CELTSCALE || 1);
+    var prims = [], stats = { drawn: 0, skipped: {} }, dims = [];
+    function skip(t) { stats.skipped[t] = (stats.skipped[t] || 0) + 1; }
+
+    function layerOf(e, ctx) { var n = e.layer === "0" && ctx.layer ? ctx.layer : e.layer; return layers[n]; }
+    function colorOf(e, ctx) {
+      var ci = e.colorIndex;
+      if (e.color !== undefined && e.color !== null && e.colorIndex !== 256 && e.colorIndex !== 0 && e.color >= 0 && e.color <= 0xffffff && e.colorName === "TRUECOLOR") return [(e.color >> 16) & 255, (e.color >> 8) & 255, e.color & 255];
+      if (ci === 0) return ctx.color || [0, 0, 0];
+      if (ci === 256 || ci === undefined || ci === null) { var L = layerOf(e, ctx); ci = L ? Math.abs(L.colorIndex) : 7; }
+      return ACI[ci] || [0, 0, 0];
+    }
+    var LWT = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+    function lwVal(w) { // DWG stores an index 0-23, 29 bylayer, 30 byblock, 31 default
+      if (w === undefined || w === null) return "L";
+      if (w === 29 || w === -1) return "L"; if (w === 30 || w === -2) return "B"; if (w === 31 || w === -3) return -1;
+      if (w >= 0 && w < LWT.length) return LWT[w] / 100;
+      return w > 23 ? w / 100 : -1;
+    }
+    function lwOf(e, ctx) {
+      var w = lwVal(e.lineweight);
+      if (w === "B") return ctx.lw;
+      if (w === "L") { var L = layerOf(e, ctx); w = L ? lwVal(L.lineweight) : -1; if (typeof w !== "number") w = -1; }
+      return w; // mm, -1 = default
+    }
+    function ltOf(e, ctx) {
+      var n = (e.lineType || "").toUpperCase();
+      if (n === "BYBLOCK") return ctx.lt;
+      if (!n || n === "BYLAYER") { var L = layerOf(e, ctx); n = L ? (L.lineType || "").toUpperCase() : ""; }
+      var lt = ltypes[n];
+      if (!lt || !lt.pattern || !lt.pattern.length) return null;
+      var pat = lt.pattern.map(function (p) { return p.elementLength; });
+      if (!pat.some(function (v) { return v < 0; })) return null;
+      return { pat: pat, scale: LTS * (e.lineTypeScale || 1) };
+    }
+    function visible(e, ctx) {
+      if (e.isVisible === false) return false;
+      var L = layerOf(e, ctx);
+      if (L && (L.off || L.frozen || L.colorIndex < 0)) return false;
+      if (L && /^defpoints$/i.test(L.name)) return false;
+      return true;
+    }
+    function props(e, ctx) { return { col: colorOf(e, ctx), lw: lwOf(e, ctx), lt: ltOf(e, ctx), ltm: ctx.ltm }; }
+    function emitPl(m, pts, closed, pr, widthUnits) {
+      if (pts.length < 4) return;
+      var o = new Array(pts.length);
+      for (var i = 0; i < pts.length; i += 2) { var p = ap(m, pts[i], pts[i + 1]); o[i] = p[0]; o[i + 1] = p[1]; }
+      var sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      prims.push({ k: 1, p: o, c: !!closed, col: pr.col, lw: pr.lw, lt: pr.lt ? { pat: pr.lt.pat, s: pr.lt.scale * sc } : null, wu: widthUnits ? widthUnits * sc : 0 });
+      stats.drawn++;
+    }
+    function emitFill(m, rings, pr) {
+      var rs = rings.filter(function (r) { return r.length >= 6; }).map(function (r) {
+        var o = new Array(r.length); for (var i = 0; i < r.length; i += 2) { var p = ap(m, r[i], r[i + 1]); o[i] = p[0]; o[i + 1] = p[1]; } return o;
+      });
+      if (rs.length) { prims.push({ k: 2, r: rs, col: pr.col }); stats.drawn++; }
+    }
+    function emitText(m, s, x, y, h, rot, ha, va, pr, wf, runs) {
+      if (runs) s = runs.map(function (r) { return r.t; }).join("");
+      s = String(s); if (!s.trim() || !(h > 0)) return;
+      var p = ap(m, x, y), d = vec(m, Math.cos(rot), Math.sin(rot)), up = vec(m, -Math.sin(rot) * h, Math.cos(rot) * h);
+      var hh = Math.hypot(up[0], up[1]);
+      // mirrored block (negative scale): keep the text readable in the same place, like AutoCAD with MIRRTEXT 0
+      if (d[0] * up[1] - d[1] * up[0] < 0) {
+        d = [-d[0], -d[1]];
+        ha = ha === "L" ? "R" : ha === "R" ? "L" : ha;
+      }
+      var deco = runs && runs.some(function (r) { return r.u || r.o; }) ? runs : null;
+      prims.push({ k: 3, s: s, x: p[0], y: p[1], h: hh, a: Math.atan2(d[1], d[0]), ha: ha, va: va, col: pr.col, wf: wf || 1, runs: deco, src: curSrc });
+      stats.drawn++; stats.texts = (stats.texts || 0) + 1;
+    }
+
+    var dimstyles = {};
+    (db.tables.DIMSTYLE && db.tables.DIMSTYLE.entries || []).forEach(function (d) { dimstyles[(d.name || "").toUpperCase()] = d; });
+    function dimArrow(name) {
+      var d = dimstyles[(name || "").toUpperCase()] || {};
+      var a = d.DIMASZ > 0 ? d.DIMASZ : hdr.DIMASZ > 0 ? hdr.DIMASZ : 2.5, sc = d.DIMSCALE > 0 ? d.DIMSCALE : hdr.DIMSCALE > 0 ? hdr.DIMSCALE : 1;
+      return a * sc;
+    }
+    function arrow(m, from, tip, size, pr) { // closed filled arrowhead pointing at tip
+      var dx = tip.x - from.x, dy = tip.y - from.y, L = Math.hypot(dx, dy);
+      if (!(L > 0) || !(size > 0)) return;
+      dx /= L; dy /= L; var bx = tip.x - dx * size, by = tip.y - dy * size, w = size / 6;
+      emitFill(m, [[tip.x, tip.y, bx - dy * w, by + dx * w, bx + dy * w, by - dx * w]], pr);
+    }
+    var curSrc = null; // the TEXT / MTEXT / ATTRIB entity a text prim came from (for checks and corrections)
+    function ent(e, m, ctx, depth) {
+      if (!visible(e, ctx)) return;
+      var t = e.type, pr, mm, savedSrc = curSrc;
+      curSrc = (t === "TEXT" || t === "MTEXT" || t === "ATTRIB") ? { h: e.handle, type: t, raw: t === "ATTRIB" ? (e.text && e.text.text) : e.text, blk: depth > 0, layer: e.layer } : null;
+      try { entBody(e, m, ctx, depth, t); } finally { curSrc = savedSrc; }
+    }
+    function entBody(e, m, ctx, depth, t) {
+      var pr, mm;
+      try {
+        switch (t) {
+          case "LINE": pr = props(e, ctx); emitPl(m, [e.startPoint.x, e.startPoint.y, e.endPoint.x, e.endPoint.y], false, pr); break;
+          case "CIRCLE": pr = props(e, ctx); mm = mul(m, ocs(e)); emitPl(mm, arcPts(e.center.x, e.center.y, e.radius, 0, TAU), true, pr); break;
+          case "ARC": pr = props(e, ctx); mm = mul(m, ocs(e)); emitPl(mm, arcPts(e.center.x, e.center.y, e.radius, e.startAngle, e.endAngle), false, pr); break;
+          case "ELLIPSE": pr = props(e, ctx); emitPl(m, ellPts(e.center, e.majorAxisEndPoint, e.axisRatio, e.startAngle, e.endAngle), false, pr); break;
+          case "LWPOLYLINE": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var cl = (e.flag & 1) || (e.flag & 512);
+            emitPl(mm, bulgePts2(e.vertices || [], cl), cl, pr, e.constantWidth || 0);
+            break;
+          }
+          case "POLYLINE2D": case "POLYLINE3D": {
+            pr = props(e, ctx); mm = t === "POLYLINE2D" ? mul(m, ocs(e)) : m;
+            var vs = (e.vertices || []).filter(function (v) { return !((v.flag || 0) & 16); }); // skip spline frame ctrl
+            var cl2 = !!(e.flag & 1);
+            emitPl(mm, t === "POLYLINE2D" ? bulgePts2(vs, cl2) : [].concat.apply([], vs.map(function (v) { return [v.x, v.y]; })).concat(cl2 && vs.length ? [vs[0].x, vs[0].y] : []), cl2, pr, e.startWidth || 0);
+            break;
+          }
+          case "SPLINE": {
+            pr = props(e, ctx);
+            var pts = (e.controlPoints && e.controlPoints.length >= 2) ? bspline(e.degree || 3, e.controlPoints, e.knots, e.weights) : catmull(e.fitPoints || []);
+            emitPl(m, pts, false, pr); break;
+          }
+          case "SOLID": case "TRACE": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var c1 = e.corner1, c2 = e.corner2, c3 = e.corner3, c4 = e.corner4 || e.corner3;
+            emitFill(mm, [[c1.x, c1.y, c2.x, c2.y, c4.x, c4.y, c3.x, c3.y]], pr); break;
+          }
+          case "3DFACE": {
+            pr = props(e, ctx); var f = [e.corner1, e.corner2, e.corner3, e.corner4 || e.corner3];
+            emitPl(m, [].concat.apply([], f.map(function (q) { return [q.x, q.y]; })), true, pr); break;
+          }
+          case "POINT": break;
+          case "TEXT": case "ATTRIB": {
+            if (t === "ATTRIB" && (e.flags & 1)) break;
+            var tx = t === "ATTRIB" ? e.text : e;
+            if (!tx) break;
+            pr = props(e, ctx); mm = mul(m, ocs(tx));
+            var ha = tx.halign || 0, va = tx.valign || 0, useEnd = (ha || va) && !(ha === 3 || ha === 5) && tx.endPoint && (tx.endPoint.x || tx.endPoint.y);
+            var P = useEnd ? tx.endPoint : tx.startPoint;
+            if (t === "ATTRIB" && useEnd && e.alignmentPoint && (e.alignmentPoint.x || e.alignmentPoint.y)) P = e.alignmentPoint;
+            var HA = ha === 1 || ha === 4 ? "C" : ha === 2 ? "R" : "L", VA = ha === 4 ? "M" : va === 3 ? "T" : va === 2 ? "M" : va === 1 ? "B" : "BL";
+            var runsT = textRuns(tx.text), th = textH(tx.textHeight, tx.styleName), trot = tx.rotation || 0, twf = (tx.xScale || styleWF(tx.styleName)) * fontK(tx.styleName);
+            var E = tx.endPoint, S0 = tx.startPoint;
+            if ((ha === 3 || ha === 5) && E && (E.x || E.y) && va === 0) { // aligned / fit between two points
+              var dist = Math.hypot(E.x - S0.x, E.y - S0.y), nat = runsWidth(runsT);
+              if (dist > 0 && nat > 0) {
+                trot = Math.atan2(E.y - S0.y, E.x - S0.x);
+                if (ha === 5) twf = dist / (nat * th); else { th = dist / nat; twf = 1; }
+              }
+              P = S0;
+            }
+            emitText(mm, null, P.x, P.y, th, trot, HA, VA, pr, twf, runsT);
+            break;
+          }
+          case "MTEXT": {
+            pr = props(e, ctx); mm = mul(m, ocs(e));
+            var h = textH(e.textHeight, e.styleName), ls = h * 5 / 3 * (e.lineSpacing || 1), mwf = styleWF(e.styleName) * fontK(e.styleName);
+            var wrapW = e.rectWidth > 0 ? e.rectWidth / (h * mwf) : 0, lines = [];
+            mtextParas(e.text).forEach(function (para) { wrapRuns(para, wrapW).forEach(function (ln) { lines.push(ln); }); });
+            var rot = e.direction && (e.direction.x || e.direction.y) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
+            var ap_ = e.attachmentPoint || 1, col = (ap_ - 1) % 3, row = Math.floor((ap_ - 1) / 3);
+            var HA2 = col === 0 ? "L" : col === 1 ? "C" : "R";
+            var total = (lines.length - 1) * ls + h;
+            var y0;
+            if (row === 0) y0 = -h; else if (row === 1) y0 = (total / 2) - h; else y0 = (lines.length - 1) * ls;
+            var cs = Math.cos(rot), sn = Math.sin(rot);
+            lines.forEach(function (ln, i) {
+              var oy = y0 - i * ls;
+              emitText(mm, null, e.insertionPoint.x - sn * oy, e.insertionPoint.y + cs * oy, h, rot, HA2, "BL", pr, mwf, ln);
+            });
+            break;
+          }
+          case "INSERT": {
+            var b = blocksByName[e.name] || blocksByName[(e.name || "").toUpperCase()];
+            if (!b || depth > 12) { skip("INSERT (missing block)"); break; }
+            pr = props(e, ctx);
+            var bp = b.basePoint || { x: 0, y: 0 };
+            var nc = Math.max(1, e.columnCount || 1), nr = Math.max(1, e.rowCount || 1);
+            var nctx = { layer: e.layer === "0" ? ctx.layer : e.layer, color: pr.col, lw: pr.lw, lt: pr.lt, ltm: ctx.ltm };
+            var base = mul(mul(m, ocs(e)), mul(T(e.insertionPoint.x, e.insertionPoint.y), R(e.rotation || 0)));
+            for (var ci_ = 0; ci_ < nc; ci_++) for (var ri = 0; ri < nr; ri++) {
+              var M2 = mul(base, mul(T(ci_ * (e.columnSpacing || 0), ri * (e.rowSpacing || 0)), mul(S(e.xScale || 1, e.yScale || 1), T(-bp.x, -bp.y))));
+              (b.entities || []).forEach(function (s) { ent(s, M2, nctx, depth + 1); });
+            }
+            (e.attribs || []).forEach(function (a) { ent(a, m, ctx, depth + 1); });
+            break;
+          }
+          case "DIMENSION": case "ACAD_TABLE": {
+            var b2 = t === "DIMENSION" ? (blocksByName[e.name] || blocksByName[(e.name || "").toUpperCase()]) : blocksByHandle[e.blockRecordHandle];
+            pr = props(e, ctx);
+            var a0 = prims.length, drawnB = false;
+            if (b2 && b2.entities && b2.entities.length) {
+              drawnB = true;
+              var nctx2 = { layer: e.layer, color: pr.col, lw: pr.lw, lt: pr.lt };
+              var M3 = t === "DIMENSION" && e.insertionPoint && (e.insertionPoint.x || e.insertionPoint.y) ? mul(m, T(e.insertionPoint.x, e.insertionPoint.y)) : m;
+              b2.entities.forEach(function (s) { ent(s, M3, nctx2, depth + 1); });
+            } else if (t === "DIMENSION" && e.textPoint) {
+              var txt = e.text && e.text !== "<>" ? e.text.replace("<>", String(Math.round(e.measurement))) : String(Math.round(e.measurement || 0));
+              emitText(m, txt, e.textPoint.x, e.textPoint.y, hdr.DIMTXT || 2.5, e.textRotation || 0, "C", "M", pr, 1);
+            } else skip(t);
+            if (t === "DIMENSION") { // keep what the dimension shows and how long it really is, for the dimension check
+              var dsh = [], dth = 0, q, tp0 = e.textPoint && (e.textPoint.x || e.textPoint.y) ? ap(m, e.textPoint.x, e.textPoint.y) : null;
+              for (q = a0; q < prims.length; q++) if (prims[q].k === 3) { dsh.push(prims[q].s); if (!dth) dth = prims[q].h; if (!tp0) tp0 = [prims[q].x, prims[q].y]; }
+              if (tp0) dims.push({ h: e.handle, x: tp0[0], y: tp0[1], meas: e.measurement || e.actualMeasurement || 0, ov: e.text || "", shown: dsh.join(" ").trim(), drawn: drawnB && dsh.length > 0, th: dth || hdr.DIMTXT || 2.5 });
+            }
+            break;
+          }
+          case "LEADER": {
+            pr = props(e, ctx); var lv = e.vertices || [];
+            emitPl(m, [].concat.apply([], lv.map(function (v) { return [v.x, v.y]; })), false, pr);
+            if (e.isArrowheadEnabled !== false && lv.length > 1) arrow(m, lv[1], lv[0], dimArrow(e.styleName), pr);
+            break;
+          }
+          case "MULTILEADER": {
+            pr = props(e, ctx);
+            (e.leaderSections || []).forEach(function (sec) {
+              (sec.leaderLines || []).forEach(function (ll) {
+                var pts2 = [].concat.apply([], (ll.vertices || []).map(function (v) { return [v.x, v.y]; }));
+                if (sec.lastLeaderLinePoint) pts2.push(sec.lastLeaderLinePoint.x, sec.lastLeaderLinePoint.y);
+                emitPl(m, pts2, false, pr);
+                var vv = ll.vertices || [];
+                var tip = vv[0], from = vv[1] || sec.lastLeaderLinePoint;
+                if (tip && from) arrow(m, from, tip, (e.arrowheadSize || hdr.DIMASZ || 2.5) * (e.contentScale || 1), pr);
+              });
+              if (sec.lastLeaderLinePoint && sec.doglegVector && sec.doglegLength) {
+                var L0 = sec.lastLeaderLinePoint;
+                emitPl(m, [L0.x, L0.y, L0.x + sec.doglegVector.x * sec.doglegLength, L0.y + sec.doglegVector.y * sec.doglegLength], false, pr);
+              }
+            });
+            if (e.hasMText && e.textContent && e.textAnchor) {
+              var th = e.textHeight || 2.5, mlines = [];
+              mtextParas(e.textContent).forEach(function (para) { wrapRuns(para, e.textWidth > 0 ? e.textWidth / th : 0).forEach(function (ln) { mlines.push(ln); }); });
+              mlines.forEach(function (ln, i) { emitText(m, null, e.textAnchor.x, e.textAnchor.y - th - i * th * 5 / 3, th, e.textRotation || 0, "L", "BL", pr, 1, ln); });
+            }
+            break;
+          }
+          case "HATCH": hatch(e, m, ctx); break;
+          case "MLINE": {
+            pr = props(e, ctx);
+            emitPl(m, [].concat.apply([], (e.vertices || []).map(function (v) { return [v.vertex.x, v.vertex.y]; })), !!(e.flags & 2), pr); break;
+          }
+          case "OLE2FRAME": skip("OLE (pasted Word/Excel)"); break;
+          case "ATTDEF": case "VIEWPORT": case "XLINE": case "RAY": case "WIPEOUT": break;
+          default: skip(t);
+        }
+      } catch (err) { skip(t + " (error)"); }
+    }
+
+    function hatchRings(e) {
+      var rings = [];
+      (e.boundaryPaths || []).forEach(function (bp) {
+        if (bp.vertices) { var r = bulgePts2(bp.vertices, true); rings.push(r); return; }
+        var r2 = [];
+        (bp.edges || []).forEach(function (ed) {
+          var seg;
+          if (ed.type === 1) seg = [ed.start.x, ed.start.y, ed.end.x, ed.end.y];
+          else if (ed.type === 2) seg = arcPts(ed.center.x, ed.center.y, ed.radius, ed.startAngle, ed.endAngle, ed.isCCW === undefined ? true : !!ed.isCCW);
+          else if (ed.type === 3) seg = ellPts(ed.center, ed.end, ed.lengthOfMinorAxis, ed.startAngle, ed.endAngle, ed.isCCW === undefined ? true : !!ed.isCCW);
+          else if (ed.type === 4) seg = ed.controlPoints && ed.controlPoints.length ? bspline(ed.degree || 3, ed.controlPoints, ed.knots, ed.controlPoints.map(function (c) { return c.weight || 1; })) : catmull(ed.fitDatum || []);
+          if (seg) for (var i = 0; i < seg.length; i++) r2.push(seg[i]);
+        });
+        rings.push(r2);
+      });
+      return rings.filter(function (r) { return r.length >= 6; });
+    }
+    function hatch(e, m, ctx) {
+      var pr = props(e, ctx), mm = mul(m, ocs(e)), rings = hatchRings(e);
+      if (!rings.length) return;
+      if (e.solidFill === 1 || /^SOLID$/i.test(e.patternName || "")) { emitFill(mm, rings, pr); return; }
+      // pattern lines clipped to rings (even-odd), in hatch OCS
+      var bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      rings.forEach(function (r) { for (var i = 0; i < r.length; i += 2) { bx0 = Math.min(bx0, r[i]); bx1 = Math.max(bx1, r[i]); by0 = Math.min(by0, r[i + 1]); by1 = Math.max(by1, r[i + 1]); } });
+      var budget = 4000, segs = [];
+      (e.definitionLines || []).forEach(function (dl) {
+        var dx = Math.cos(dl.angle), dy = Math.sin(dl.angle), nx = -dy, ny = dx;
+        var step = dl.offset.x * nx + dl.offset.y * ny, shift = dl.offset.x * dx + dl.offset.y * dy;
+        if (Math.abs(step) < 1e-9) return;
+        var corners = [[bx0, by0], [bx1, by0], [bx0, by1], [bx1, by1]], smin = Infinity, smax = -Infinity, tmin = Infinity, tmax = -Infinity;
+        corners.forEach(function (c) { var s = (c[0] - dl.base.x) * nx + (c[1] - dl.base.y) * ny; smin = Math.min(smin, s); smax = Math.max(smax, s); });
+        var k0 = Math.ceil(Math.min(smin / step, smax / step)), k1 = Math.floor(Math.max(smin / step, smax / step));
+        if (k1 - k0 > budget) return;
+        budget -= (k1 - k0);
+        var dash = dl.dashLengths || [], dtot = dash.reduce(function (a, v) { return a + Math.abs(v); }, 0);
+        for (var k = k0; k <= k1; k++) {
+          var ox = dl.base.x + k * dl.offset.x, oy = dl.base.y + k * dl.offset.y, ts = [];
+          rings.forEach(function (r) {
+            var n = r.length / 2;
+            for (var i = 0; i < n; i++) {
+              var ax = r[2 * i], ay = r[2 * i + 1], cx = r[(2 * i + 2) % r.length], cy = r[(2 * i + 3) % r.length];
+              var ex = cx - ax, ey = cy - ay, den = dx * ey - dy * ex;
+              if (Math.abs(den) < 1e-12) continue;
+              var u = ((ax - ox) * ey - (ay - oy) * ex) / den, v = ((ax - ox) * dy - (ay - oy) * dx) / den;
+              if (v >= 0 && v < 1) ts.push(u);
+            }
+          });
+          ts.sort(function (a, b) { return a - b; });
+          for (var j = 0; j + 1 < ts.length; j += 2) {
+            var t0 = ts[j], t1 = ts[j + 1];
+            if (!dash.length || dtot < 1e-9) { segs.push(ox + dx * t0, oy + dy * t0, ox + dx * t1, oy + dy * t1); continue; }
+            var start = Math.floor(t0 / dtot) * dtot, guard = 0;
+            for (var p = start; p < t1 && guard < 2000; guard++) {
+              for (var q = 0; q < dash.length && p < t1; q++) {
+                var L = dash[q], a = p, b = p + Math.abs(L);
+                if (L >= 0) { var s0 = Math.max(a, t0), s1 = Math.min(L === 0 ? a + dtot * 0.02 : b, t1); if (s1 > s0) segs.push(ox + dx * s0, oy + dy * s0, ox + dx * s1, oy + dy * s1); }
+                p = b;
+              }
+            }
+          }
+        }
+      });
+      for (var i = 0; i < segs.length; i += 4) emitPl(mm, [segs[i], segs[i + 1], segs[i + 2], segs[i + 3]], false, { col: pr.col, lw: pr.lw, lt: null });
+      if (!segs.length && budget <= 0) emitFill(mm, rings, { col: [200, 200, 200] });
+    }
+
+    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null };
+    var ents = db.entities && db.entities.length ? db.entities : ((blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"] || {}).entities || []);
+    var tops = [];
+    ents.forEach(function (e) { if (e.isInPaperSpace) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
+    var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
+    out.sheets = findSheets(prims, tops);
+    return out;
+  }
+
+  function primBox(p) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, i, a;
+    function add(x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (p.k === 1) for (i = 0; i < p.p.length; i += 2) add(p.p[i], p.p[i + 1]);
+    else if (p.k === 2) p.r.forEach(function (r) { for (i = 0; i < r.length; i += 2) add(r[i], r[i + 1]); });
+    else { var w = p.s.length * p.h * 0.75 * p.wf; add(p.x, p.y); add(p.x + w * Math.cos(p.a), p.y + w * Math.sin(p.a)); add(p.x - p.h * Math.sin(p.a), p.y + p.h * Math.cos(p.a)); }
+    return [x0, y0, x1, y1];
+  }
+  function extents(prims) {
+    var all = [Infinity, Infinity, -Infinity, -Infinity], cx = [], cy = [];
+    prims.forEach(function (p) {
+      var b = primBox(p); if (!isFinite(b[0])) return;
+      all = [Math.min(all[0], b[0]), Math.min(all[1], b[1]), Math.max(all[2], b[2]), Math.max(all[3], b[3])];
+      cx.push((b[0] + b[2]) / 2); cy.push((b[1] + b[3]) / 2);
+    });
+    if (!isFinite(all[0])) return { all: [0, 0, 100, 100], main: [0, 0, 100, 100] };
+    cx.sort(function (a, b) { return a - b; }); cy.sort(function (a, b) { return a - b; });
+    var n = cx.length, lo = Math.floor(n * 0.005), hi = Math.max(lo, Math.ceil(n * 0.995) - 1);
+    var main = [cx[lo], cy[lo], cx[hi], cy[hi]], mw = main[2] - main[0], mh = main[3] - main[1];
+    main = [main[0] - mw * 0.03, main[1] - mh * 0.03, main[2] + mw * 0.03, main[3] + mh * 0.03];
+    var aw = all[2] - all[0], ah = all[3] - all[1];
+    var outliers = n > 50 && mw > 0 && mh > 0 && aw * ah > 40 * mw * mh;
+    return { all: all, main: outliers ? main : all, outliers: outliers };
+  }
+
+  // ---------- page fitting ----------
+  var PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+  function fit(box, paper, margin) {
+    var w = box[2] - box[0] || 1, h = box[3] - box[1] || 1, P = PAPER[paper] || PAPER.A3;
+    var land = w >= h, pw = land ? P[0] : P[1], ph = land ? P[1] : P[0];
+    var s = Math.min((pw - 2 * margin) / w, (ph - 2 * margin) / h);
+    var ox = (pw - w * s) / 2, oy = (ph - h * s) / 2;
+    return { pw: pw, ph: ph, s: s, ox: ox, oy: oy, box: box, land: land };
+  }
+  function lwmm(p, f, opt) {
+    if (p.wu) return Math.max(0.13, p.wu * f.s);
+    if (opt.lw === "thin") return 0.13;
+    return p.lw > 0 ? Math.max(0.09, p.lw) : 0.18;
+  }
+  function inkOf(col, opt) {
+    if (opt.mono) return [0, 0, 0];
+    var r = col[0], g = col[1], b = col[2];
+    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum > 215) return [0, 0, 0];      // white/very light on paper -> black
+    if (lum > 160) { r *= 0.7; g *= 0.7; b *= 0.7; }
+    return [Math.round(r), Math.round(g), Math.round(b)];
+  }
+  function dashMM(p, f) {
+    if (!p.lt) return null;
+    var d = p.lt.pat.map(function (v) { return Math.max(0.25, Math.abs(v) * p.lt.s * f.s); });
+    var tot = d.reduce(function (a, v) { return a + v; }, 0);
+    if (tot < 1) return null;
+    return d;
+  }
+
+  // ---------- sheets: several title-block frames in model space ----------
+  function findSheets(prims, tops) {
+    var cands = [], all = extents(prims).all, AW = all[2] - all[0], AH = all[3] - all[1];
+    var minSide = Math.max(AW, AH) * 0.04;
+    function addBox(bb) {
+      var w = bb[2] - bb[0], h = bb[3] - bb[1];
+      if (!(w > 0 && h > 0) || Math.min(w, h) < minSide) return;
+      var r = Math.max(w, h) / Math.min(w, h);
+      if (r < 1.15 || r > 3.2) return;
+      cands.push({ b: bb, area: w * h, ins: !!isIns });
+    }
+    var isIns = false;
+    // (a) whole block inserts such as a title-block/border block
+    tops.forEach(function (t) {
+      if (t.e.type !== "INSERT" || t.b - t.a < 4) return;
+      var bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (var i = t.a; i < t.b; i++) { var q = primBox(prims[i]); bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[2]), Math.max(bb[3], q[3])]; }
+      isIns = true; addBox(bb); isIns = false;
+    });
+    // (b) any polyline that is an axis-aligned rectangle, also inside blocks
+    var tol = Math.max(AW, AH) * 1e-5;
+    prims.forEach(function (p) {
+      if (p.k !== 1 || p.p.length < 8 || p.p.length > 64) return;
+      var pts = [];
+      for (var i = 0; i < p.p.length; i += 2) {
+        var x = p.p[i], y = p.p[i + 1], L = pts[pts.length - 1];
+        if (!L || Math.abs(L[0] - x) > tol || Math.abs(L[1] - y) > tol) pts.push([x, y]);
+      }
+      if (pts.length > 2 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) <= tol && Math.abs(pts[0][1] - pts[pts.length - 1][1]) <= tol) pts.pop();
+      // drop collinear points
+      var c = [];
+      for (var j = 0; j < pts.length; j++) {
+        var A = pts[(j - 1 + pts.length) % pts.length], B = pts[j], C = pts[(j + 1) % pts.length];
+        var cr = (B[0] - A[0]) * (C[1] - B[1]) - (B[1] - A[1]) * (C[0] - B[0]);
+        if (Math.abs(cr) > tol * Math.max(AW, AH)) c.push(B);
+      }
+      if (c.length !== 4) return;
+      for (var k = 0; k < 4; k++) { var P = c[k], Q = c[(k + 1) % 4]; if (Math.abs(P[0] - Q[0]) > tol * 10 && Math.abs(P[1] - Q[1]) > tol * 10) return; }
+      addBox(primBox(p));
+    });
+    // (c) rectangles drawn with four separate lines
+    var hz = [], vt = [], lim = Math.max(AW, AH) * 0.04, gap = Math.max(AW, AH) * 0.002;
+    prims.forEach(function (p) {
+      if (p.k !== 1 || p.p.length !== 4) return;
+      var x0 = p.p[0], y0 = p.p[1], x1 = p.p[2], y1 = p.p[3];
+      if (Math.abs(y0 - y1) <= tol * 10 && Math.abs(x1 - x0) >= lim) hz.push([Math.min(x0, x1), Math.max(x0, x1), y0]);
+      else if (Math.abs(x0 - x1) <= tol * 10 && Math.abs(y1 - y0) >= lim) vt.push([Math.min(y0, y1), Math.max(y0, y1), x0]);
+    });
+    if (hz.length * hz.length < 4e6) {
+      var near = function (a, b) { return Math.abs(a - b) <= gap; };
+      for (var i1 = 0; i1 < hz.length; i1++) for (var i2 = 0; i2 < hz.length; i2++) {
+        var T = hz[i1], B2 = hz[i2];
+        if (!(T[2] > B2[2]) || !near(T[0], B2[0]) || !near(T[1], B2[1])) continue;
+        var hasL = vt.some(function (v) { return near(v[2], T[0]) && near(v[0], B2[2]) && near(v[1], T[2]); });
+        if (!hasL) continue;
+        var hasR = vt.some(function (v) { return near(v[2], T[1]) && near(v[0], B2[2]) && near(v[1], T[2]); });
+        if (hasR) addBox([T[0], B2[2], T[1], T[2]]);
+      }
+    }
+    if (cands.length < 2) return [];
+    function inside(a, b, tl) { var tw = (b[2] - b[0]) * tl, th = (b[3] - b[1]) * tl; return a[0] >= b[0] - tw && a[1] >= b[1] - th && a[2] <= b[2] + tw && a[3] <= b[3] + th; }
+    cands.sort(function (x, y) { return y.area - x.area; });
+    var keep = [];
+    cands.forEach(function (cd) {
+      if (keep.some(function (k) { return inside(cd.b, k.b, 0.01); })) return;
+      if (keep.some(function (k) { var ix = Math.min(cd.b[2], k.b[2]) - Math.max(cd.b[0], k.b[0]), iy = Math.min(cd.b[3], k.b[3]) - Math.max(cd.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * cd.area; })) return;
+      keep.push(cd);
+    });
+    // a frame much smaller than the biggest still counts when it looks like a sheet:
+    // a border block, a double border (inner rectangle close to the edges) or title-block words inside
+    var big = keep.length ? keep[0].area : 0;
+    var TB = /\b(DWG|DRG|DRAWING)\b|TITLE|DRAWN|CHECKED|APPROVED|SCALE|CLIENT|PROJECT|REV(\.|ISION)?\b|SHEET|CONSULTANT/i;
+    var texts = prims.filter(function (p) { return p.k === 3; });
+    keep = keep.filter(function (k) {
+      if (k.area >= big * 0.15 || k.ins) return true;
+      var w = k.b[2] - k.b[0], h = k.b[3] - k.b[1];
+      var dbl = cands.some(function (c) {
+        if (c === k || c.area >= k.area) return false;
+        var l = c.b[0] - k.b[0], r = k.b[2] - c.b[2], bt = c.b[1] - k.b[1], tp = k.b[3] - c.b[3];
+        return l >= 0 && r >= 0 && bt >= 0 && tp >= 0 && l < w * 0.08 && r < w * 0.08 && bt < h * 0.08 && tp < h * 0.08;
+      });
+      if (dbl) return true;
+      var words = 0;
+      for (var i = 0; i < texts.length && words < 2; i++) { var t = texts[i]; if (t.x > k.b[0] && t.x < k.b[2] && t.y > k.b[1] && t.y < k.b[3] && TB.test(t.s)) words++; }
+      return words >= 2;
+    });
+    keep = keep.filter(function (k) {
+      var n = 0;
+      for (var i = 0; i < prims.length && n < 15; i++) { var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
+      return n >= 15;
+    });
+    if (keep.length < 2) return [];
+    return order(keep.map(function (k) { return k.b; })).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
+  }
+  // reading order: rows top to bottom, then left to right
+  function order(boxes) {
+    var minH = Math.min.apply(null, boxes.map(function (b) { return b[3] - b[1]; }));
+    return boxes.slice().sort(function (a, b) { var ya = (a[1] + a[3]) / 2, yb = (b[1] + b[3]) / 2; if (Math.abs(ya - yb) > minH / 2) return yb - ya; return a[0] - b[0]; });
+  }
+  function makeSheets(prims, boxes) {
+    return order(boxes).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
+  }
+  function sheetTitle(prims, b) {
+    var texts = prims.filter(function (p) { return p.k === 3 && p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]; });
+    var lab = texts.filter(function (t) { return /^\s*(DWG|DRG|DRAWING)\.?\s*TITLE/i.test(t.s); })[0];
+    if (!lab) return "";
+    var own = lab.s.replace(/^\s*(DWG|DRG|DRAWING)\.?\s*TITLE\s*[:\-.]*\s*/i, "").trim();
+    if (own.length > 2) return own;
+    var best = null, bd = Infinity;
+    texts.forEach(function (t) {
+      if (t === lab || t.x <= lab.x || !/[A-Za-z0-9]{2}/.test(t.s)) return;
+      var dy = Math.abs(t.y - lab.y); if (dy > lab.h * 1.6) return;
+      var d = t.x - lab.x + dy * 3; if (d < bd) { bd = d; best = t; }
+    });
+    return best ? best.s.replace(/^\s*[:\-.]+\s*/, "").trim() : "";
+  }
+
+  // ---------- PDF ----------
+  function toPDF(jsPDF, res, opt) {
+    opt = opt || {};
+    var boxes = opt.boxes || [opt.main && res.bbox.main ? res.bbox.main : res.bbox.all], doc = null, f;
+    boxes.forEach(function (bx, i) {
+      f = fit(bx, opt.paper || "A3", opt.boxes ? 5 : 10);
+      var fmt = [f.pw, f.ph].sort(function (a, b) { return b - a; }), ori = f.land ? "landscape" : "portrait";
+      if (!doc) doc = new jsPDF({ orientation: ori, unit: "mm", format: fmt, compress: true });
+      else doc.addPage(fmt, ori);
+      page(doc, res, f, opt, !!opt.boxes);
+    });
+    return { doc: doc, fit: f };
+  }
+  function page(doc, res, f, opt, clip) {
+    var X = function (x) { return f.ox + (x - f.box[0]) * f.s; }, Y = function (y) { return f.oy + (f.box[3] - y) * f.s; };
+    doc.setLineCap(1); doc.setLineJoin(1);
+    var lastC = "", lastW = -1, lastD = "";
+    function setStroke(c, w, d) {
+      var k = c.join(","); if (k !== lastC) { doc.setDrawColor(c[0], c[1], c[2]); doc.setFillColor(c[0], c[1], c[2]); lastC = k; }
+      if (w !== lastW) { doc.setLineWidth(w); lastW = w; }
+      var dk = d ? d.join(",") : ""; if (dk !== lastD) { doc.setLineDashPattern(d || [], 0); lastD = dk; }
+    }
+    var x0 = f.box[0] - 1e-6, x1 = f.box[2] + 1e-6, y0 = f.box[1], y1 = f.box[3];
+    if (clip) { doc.saveGraphicsState(); doc.rect(X(f.box[0]), Y(f.box[3]), (f.box[2] - f.box[0]) * f.s, (f.box[3] - f.box[1]) * f.s, null); doc.clip(); doc.discardPath(); }
+    var cull = clip || (opt.main && res.bbox.outliers);
+    res.prims.forEach(function (p) {
+      var c = inkOf(p.col, opt);
+      if (cull) { var bb = p.bb || (p.bb = primBox(p)); if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) return; }
+      if (p.k === 1) {
+        setStroke(c, lwmm(p, f, opt), dashMM(p, f));
+        doc.moveTo(X(p.p[0]), Y(p.p[1]));
+        for (var i = 2; i < p.p.length; i += 2) doc.lineTo(X(p.p[i]), Y(p.p[i + 1]));
+        if (p.c) doc.close();
+        doc.stroke();
+      } else if (p.k === 2) {
+        setStroke(c, 0.05, null);
+        p.r.forEach(function (r) { doc.moveTo(X(r[0]), Y(r[1])); for (var i = 2; i < r.length; i += 2) doc.lineTo(X(r[i]), Y(r[i + 1])); doc.close(); });
+        doc.fillEvenOdd();
+      } else {
+        var hmm = p.h * f.s; if (hmm < 0.25) return;
+        var pt = hmm / 0.718 * 72 / 25.4;
+        doc.setFontSize(pt); doc.setTextColor(c[0], c[1], c[2]);
+        var s = pdfSafe(p.s);
+        var w = doc.getTextWidth(s) * p.wf;
+        var cs = Math.cos(p.a), sn = Math.sin(p.a), ox = 0, oy = 0;
+        if (p.ha === "C") ox = -w / 2; else if (p.ha === "R") ox = -w;
+        if (p.va === "M") oy = -hmm / 2; else if (p.va === "T") oy = -hmm; else if (p.va === "B") oy = hmm * 0.2;
+        // world-dir offsets converted to page (y down)
+        var px = X(p.x) + ox * cs - oy * sn, py = Y(p.y) - (ox * sn + oy * cs);
+        var o = { angle: p.a * 180 / Math.PI, baseline: "alphabetic" };
+        o.horizontalScale = Math.abs(p.wf - 1) > 0.005 ? p.wf : 1; // always set: the PDF keeps the last value
+        doc.text(s, px, py, o);
+        if (p.runs) {
+          var off = 0, lwU = Math.max(0.1, hmm * 0.07);
+          doc.setLineDashPattern([], 0); lastD = ""; doc.setLineWidth(lwU); lastW = lwU;
+          p.runs.forEach(function (r) {
+            var rw = doc.getTextWidth(pdfSafe(r.t)) * p.wf;
+            [[r.u, -hmm * 0.22], [r.o, hmm * 1.22]].forEach(function (k) {
+              if (!k[0]) return;
+              var ax = px + off * cs + k[1] * -sn, ay = py - (off * sn + k[1] * cs);
+              doc.line(ax, ay, ax + rw * cs, ay - rw * sn);
+            });
+            off += rw;
+          });
+        }
+      }
+    });
+    if (clip) doc.restoreGraphicsState();
+    if (opt.wm) watermarkPDF(doc, f.pw, f.ph, opt.wm);
+  }
+  function watermarkPDF(doc, pw, ph, text) {
+    text = pdfSafe(text).trim(); if (!text) return;
+    var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph);
+    doc.setFontSize(100);
+    var w100 = doc.getTextWidth(text);           // mm at 100 pt
+    var pt = Math.min(100 * diag * 0.72 / w100, ph * 0.22 / 25.4 * 72 / 0.72);
+    doc.setFontSize(pt);
+    var w = doc.getTextWidth(text), capH = pt * 0.718 * 25.4 / 72;
+    var cs = Math.cos(ang), sn = Math.sin(ang), cx = pw / 2, cy = ph / 2;
+    // start so the text is centred on the page, reading bottom-left to top-right
+    var x = cx - (w / 2) * cs + (capH / 2) * sn, y = cy + (w / 2) * sn + (capH / 2) * cs;
+    var hasG = typeof doc.GState === "function" && typeof doc.setGState === "function";
+    doc.saveGraphicsState();
+    if (hasG) doc.setGState(new doc.GState({ opacity: 0.2, "stroke-opacity": 0.2 }));
+    doc.setTextColor(hasG ? 90 : 205, hasG ? 90 : 205, hasG ? 90 : 205);
+    doc.setFont("helvetica", "bold");
+    doc.text(text, x, y, { angle: ang * 180 / Math.PI, baseline: "alphabetic" });
+    doc.setFont("helvetica", "normal");
+    doc.restoreGraphicsState();
+  }
+  function watermarkCanvas(ctx, px, py, pw, ph, k, text) {
+    text = String(text || "").trim(); if (!text) return;
+    var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph) * k;
+    ctx.save();
+    ctx.font = "bold 100px Helvetica, Arial, sans-serif";
+    var w100 = ctx.measureText(text).width;
+    var size = Math.min(100 * diag * 0.72 / w100, ph * k * 0.22 / 0.72);
+    ctx.font = "bold " + size.toFixed(1) + "px Helvetica, Arial, sans-serif";
+    ctx.translate(px + pw * k / 2, py + ph * k / 2); ctx.rotate(-ang);
+    ctx.fillStyle = "rgba(90,90,90,0.2)"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // ---------- canvas preview ----------
+  function draw(ctx, res, view, opt) {
+    var W = ctx.canvas.width, H = ctx.canvas.height, dpr = view.dpr || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!opt.noBg) { ctx.fillStyle = opt.bg || "#fff"; ctx.fillRect(0, 0, W, H); }
+    var s = view.s, tx = view.tx, ty = view.ty;
+    var vx0 = (-tx) / s, vx1 = (W - tx) / s, vy1 = (ty) / s, vy0 = (ty - H) / s;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    var f = { s: view.paperS || 1 };
+    res.prims.forEach(function (p) {
+      if (!p.bb) p.bb = primBox(p);
+      var b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) return;
+      var c = inkOf(p.col, opt), css = "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+      if (p.k === 1) {
+        ctx.strokeStyle = css; ctx.lineWidth = Math.max(0.6 * dpr, lwmm(p, f, opt) * (view.pxPerPaperMM || 3));
+        var d = dashMM(p, f); ctx.setLineDash(d ? d.map(function (v) { return v * (view.pxPerPaperMM || 3); }) : []);
+        ctx.beginPath(); ctx.moveTo(p.p[0] * s + tx, ty - p.p[1] * s);
+        for (var i = 2; i < p.p.length; i += 2) ctx.lineTo(p.p[i] * s + tx, ty - p.p[i + 1] * s);
+        if (p.c) ctx.closePath(); ctx.stroke();
+      } else if (p.k === 2) {
+        ctx.fillStyle = css; ctx.beginPath();
+        p.r.forEach(function (r) { ctx.moveTo(r[0] * s + tx, ty - r[1] * s); for (var i = 2; i < r.length; i += 2) ctx.lineTo(r[i] * s + tx, ty - r[i + 1] * s); ctx.closePath(); });
+        ctx.fill("evenodd");
+      } else {
+        var hp = p.h * s; if (hp < 0.5 * dpr) return;
+        ctx.save(); ctx.translate(p.x * s + tx, ty - p.y * s); ctx.rotate(-p.a); ctx.scale(p.wf, 1);
+        ctx.fillStyle = css; ctx.font = (hp / 0.718).toFixed(2) + "px Helvetica, Arial, sans-serif";
+        ctx.textAlign = p.ha === "C" ? "center" : p.ha === "R" ? "right" : "left";
+        ctx.textBaseline = p.va === "M" ? "middle" : p.va === "T" ? "top" : p.va === "B" ? "bottom" : "alphabetic";
+        ctx.fillText(p.s, 0, 0);
+        if (p.runs) {
+          var tw = ctx.measureText(p.s).width, x0 = p.ha === "C" ? -tw / 2 : p.ha === "R" ? -tw : 0;
+          var yb = p.va === "M" ? hp / 2 : p.va === "T" ? hp : p.va === "B" ? -hp * 0.2 : 0;
+          ctx.strokeStyle = css; ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, hp * 0.07);
+          p.runs.forEach(function (r) {
+            var rw = ctx.measureText(r.t).width;
+            if (r.u) { ctx.beginPath(); ctx.moveTo(x0, yb + hp * 0.22); ctx.lineTo(x0 + rw, yb + hp * 0.22); ctx.stroke(); }
+            if (r.o) { ctx.beginPath(); ctx.moveTo(x0, yb - hp * 1.22); ctx.lineTo(x0 + rw, yb - hp * 1.22); ctx.stroke(); }
+            x0 += rw;
+          });
+        }
+        ctx.restore();
+      }
+    });
+    ctx.setLineDash([]);
+  }
+
+  var API = { pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
+})(this);
+</script>
+<script>
+/* Drawing checker: spelling, schedule vs plan, section references.
+   Works on the result of DwgRender.build(). Creator Consultant. */
+(function (root) {
+  "use strict";
+
+  // ---------- small helpers ----------
+  function inBox(x, y, b, pad) { pad = pad || 0; return x >= b[0] - pad && x <= b[2] + pad && y >= b[1] - pad && y <= b[3] + pad; }
+  function sheetOf(res, x, y) {
+    for (var i = 0; i < res.sheets.length; i++) if (inBox(x, y, res.sheets[i].box)) return i;
+    return -1;
+  }
+  function sheetLabel(res, i) { var s = res.sheets[i]; return s ? "Sheet " + s.no + (s.name ? " (" + s.name + ")" : "") : "Drawing"; }
+
+  // ---------- texts by source entity ----------
+  function collectTexts(res) {
+    var by = {}, list = [];
+    res.prims.forEach(function (p) {
+      if (p.k !== 3) return;
+      var key = p.src ? p.src.h + (p.src.blk ? "@" + Math.round(p.x) + "," + Math.round(p.y) : "") : "p" + list.length;
+      var t = by[key];
+      if (!t) {
+        t = by[key] = { key: key, h: p.src && p.src.h, type: p.src && p.src.type, raw: p.src ? String(p.src.raw || "") : p.s, blk: p.src ? p.src.blk : true,
+          layer: p.src && p.src.layer, lines: [], x: p.x, y: p.y, th: p.h, prims: [] };
+        list.push(t);
+      }
+      t.lines.push(p.s); t.prims.push(p);
+    });
+    list.forEach(function (t) { t.text = t.lines.join(" ").replace(/\s+/g, " ").trim(); });
+    return list;
+  }
+
+  // ---------- spelling ----------
+  var DOMAIN = ("rcc pcc rmc fe mm cm mtr mtrs kn knm mpa sbc thk dia c/c cc nos no typ typ. alt dist main ismb ismc isa ishb isjb rhs shs chs ub uc ms gi " +
+    "rebar rebars pedestal pedestals midlanding purlin purlins girt girts cleat cleats haunch haunches tmt hysd lintel lintels chajja chhajja otta " +
+    "dwg drg gfc rev bbs lvl ffl ffl. tos toc fgl ngl sfl plinth pb rb gb tb lb fb cb sw rw lw ldg upto thru approx min max reqd req ext int " +
+    "centre centres centerline centreline mtr sqm cum rft mesh rebar ld bd sp ssp topmost sunken sunk staircase stair waist riser risers treads " +
+    "elev elevation elevations esb gs galvalume ppgi puf eave eaves apex ridge gable sagrod sagrods bracing bracings stiffener stiffeners " +
+    "baseplate anchor bolt bolts hsfg weld welds welded fillet grout grouting nonshrink epoxy primer zinc chromate shotblast sa " +
+    "struct structural consultant consultants llp pvt ltd ms airoli navi mumbai thane sector plot tel mob email " +
+    "abt abv avg bot btm btwn bw ctr clr dn dwgs ea eq ew fdn ftg ht horiz incl ins lg lwr mid nts oc orig proj pt qty ref reqd sht sim spec " +
+    "sq std stl t&b ulr uno vert w/ wt ns fs nos. kg kgs tonne tonnes sqft sft rmt rm lm mpa n/mm2 tdp gbs pcc rcc kn/m2 " +
+    "basement raft retaining shear wall walls column columns beam beams slab slabs footing footings stirrups stirrup cantilever curtailed " +
+    "extra straight remarks remark schedule bott botm reinf reinft reinforcment? appd chkd drwn drn hori horiz vert bothways deshuttering " +
+    "shuttering backfilling backfill formwork lapping laps chamfer chamfered nosing landings waterproofing pcc screed soling hardcore " +
+    "murum metal blinding vibrator curing honeycombing spacers chairs cover blocks binding couplers coupler anchorage hook hooks " +
+    "thk. dia. mm. nos. c/c. sbc. kn. kpa anch conn conns fpbw cjp pjp astm fab galv hdg washer washers nuts stiff stiffnr flg web " +
+    "ismb ismc isa rsj nb hb gr fy fu fck tor tmt").split(/\s+/).filter(function (w) { return /^[a-z.\/&]+$/.test(w); });
+  var PREFER = "dowel dowels stirrup stirrups reinforcement vendor contractor consultant architect schedule central gravel column beam slab footing plinth lintel staircase landing cantilever spacing bending typical section detail elevation".split(" ");
+  function makeDict(words) {
+    var set = new Set(), rank = new Map(), byLen = {};
+    PREFER.forEach(function (w, i) { set.add(w); rank.set(w, -1000 + i); (byLen[w.length] = byLen[w.length] || []).push(w); });
+    words.forEach(function (w, i) { if (!w || rank.has(w)) return; set.add(w); rank.set(w, i); (byLen[w.length] = byLen[w.length] || []).push(w); });
+    DOMAIN.forEach(function (w) { set.add(w.toLowerCase()); });
+    return { set: set, rank: rank, byLen: byLen };
+  }
+  function known(d, w) {
+    w = w.toLowerCase();
+    if (d.set.has(w)) return true;
+    var stems = [w.replace(/s$/, ""), w.replace(/es$/, ""), w.replace(/ed$/, ""), w.replace(/ed$/, "e"), w.replace(/ing$/, ""), w.replace(/ing$/, "e"), w.replace(/ly$/, ""), w.replace(/'s$/, "")];
+    return stems.some(function (s) { return s !== w && s.length > 2 && d.set.has(s); });
+  }
+  function dist(a, b, max) { // Damerau-Levenshtein with cut-off
+    var n = a.length, m = b.length;
+    if (Math.abs(n - m) > max) return max + 1;
+    var prev2 = null, prev = [], cur;
+    for (var j = 0; j <= m; j++) prev[j] = j;
+    for (var i = 1; i <= n; i++) {
+      cur = [i]; var best = i;
+      for (j = 1; j <= m; j++) {
+        var c = a[i - 1] === b[j - 1] ? 0 : 1;
+        var v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c);
+        if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+        cur[j] = v; if (v < best) best = v;
+      }
+      if (best > max) return max + 1;
+      prev2 = prev; prev = cur;
+    }
+    return prev[m];
+  }
+  function suggest(d, w) {
+    w = w.toLowerCase();
+    var out = [], max = w.length <= 4 ? 1 : 2;
+    for (var L = w.length - max; L <= w.length + max; L++) {
+      (d.byLen[L] || []).forEach(function (c) {
+        if (c[0] !== w[0] && w.length > 4 && dist(c.slice(0, 2), w.slice(0, 2), 2) > 1) return;
+        var k = dist(w, c, max); if (k <= max) out.push([c, k, d.rank.get(c) || 1e9]);
+      });
+    }
+    out.sort(function (a, b) { return a[1] - b[1] || a[2] - b[2]; });
+    return out.slice(0, 3).map(function (o) { return o[0]; });
+  }
+  function matchCase(sample, word) {
+    if (sample === sample.toUpperCase()) return word.toUpperCase();
+    if (sample[0] === sample[0].toUpperCase()) return word[0].toUpperCase() + word.slice(1);
+    return word;
+  }
+  function spelling(res, texts, d) {
+    var words = {};
+    texts.forEach(function (t) {
+      var raw = t.text.replace(/\S+@\S+|\bwww\.\S+|\S+\.(com|net|in|org)\b/gi, " ");
+      var re = /[A-Za-z][A-Za-z']*[A-Za-z]/g, m;
+      while ((m = re.exec(raw))) {
+        var w = m[0];
+        if (w.length < 4) continue;                         // short tokens are mostly abbreviations
+        var prev = raw[m.index - 1] || "", next = raw[m.index + w.length] || "";
+        if (/\d/.test(prev) || /\d/.test(next)) continue;  // part of a code like T12, Fe500, R1
+        if (known(d, w) || known(d, w.replace(/'.*$/, ""))) continue;
+        var k = w.toLowerCase();
+        (words[k] = words[k] || { word: w, at: [] }).at.push(t);
+      }
+    });
+    return Object.keys(words).map(function (k) {
+      var o = words[k];
+      o.sugg = suggest(d, k).map(function (s) { return matchCase(o.word, s); });
+      return o;
+    });
+  }
+
+  // ---------- schedules ----------
+  var SCHED = /SCHEDULE\s+OF\s+R\.?\s*C\.?\s*C\.?\s*(BEAMS?|SLABS?|COLUMNS?|FOOTINGS?|LINTELS?)|\b(BEAM|COLUMN|FOOTING|SLAB|LINTEL|PLINTH BEAM|RAFT BEAM)S?\s+SC?HE?DULE/i;
+  var MARK = /^([A-Z]{1,4})(\d{1,3})([A-Z]?)$/;
+  var SIZE = /(\d{2,4})\s*(?:MM)?\s*[Xx×*]\s*(\d{2,4})/i;
+  function kindOf(title) {
+    var m = title.toUpperCase();
+    if (/FOOTING/.test(m)) return "footing";
+    if (/COLUMN/.test(m)) return "column";
+    if (/SLAB/.test(m)) return "slab";
+    if (/LINTEL/.test(m)) return "lintel";
+    return "beam";
+  }
+  function segments(res) {
+    var segs = [];
+    res.prims.forEach(function (p) {
+      if (p.k !== 1) return;
+      for (var i = 0; i + 3 < p.p.length; i += 2) {
+        var x0 = p.p[i], y0 = p.p[i + 1], x1 = p.p[i + 2], y1 = p.p[i + 3];
+        var hz = Math.abs(y0 - y1) < 1e-6 * (1 + Math.abs(y0)) + 1e-3, vt = Math.abs(x0 - x1) < 1e-6 * (1 + Math.abs(x0)) + 1e-3;
+        if (hz || vt) segs.push({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), hz: hz });
+      }
+    });
+    return segs;
+  }
+  // follow the table's own lines: start from the line just under (or around) the title, then every line that touches one already taken
+  function growTable(segs, seed, h) {
+    var tol = h * 0.15, maxL = h * 150, used = new Set(), queue = [];
+    function touch(a, b) {
+      return a.x0 - tol <= b.x1 && b.x0 - tol <= a.x1 && a.y0 - tol <= b.y1 && b.y0 - tol <= a.y1;
+    }
+    segs.forEach(function (s, i) {
+      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL) return;
+      if (s.x1 >= seed[0] && s.x0 <= seed[2] && s.y1 >= seed[1] && s.y0 <= seed[3]) { used.add(i); queue.push(i); }
+    });
+    // spatial grid for speed
+    var cell = h * 8, grid = {};
+    segs.forEach(function (s, i) {
+      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL) return;
+      for (var gx = Math.floor(s.x0 / cell); gx <= Math.floor(s.x1 / cell); gx++)
+        for (var gy = Math.floor(s.y0 / cell); gy <= Math.floor(s.y1 / cell); gy++) (grid[gx + "," + gy] = grid[gx + "," + gy] || []).push(i);
+    });
+    var guard = 0;
+    while (queue.length && guard++ < 20000) {
+      var s = segs[queue.shift()];
+      for (var gx = Math.floor((s.x0 - tol) / cell); gx <= Math.floor((s.x1 + tol) / cell); gx++)
+        for (var gy = Math.floor((s.y0 - tol) / cell); gy <= Math.floor((s.y1 + tol) / cell); gy++)
+          (grid[gx + "," + gy] || []).forEach(function (j) { if (!used.has(j) && touch(s, segs[j])) { used.add(j); queue.push(j); } });
+      if (used.size > 3000) break;
+    }
+    var lines = [], box = [Infinity, Infinity, -Infinity, -Infinity];
+    used.forEach(function (i) { var l = segs[i]; lines.push(l); box = [Math.min(box[0], l.x0), Math.min(box[1], l.y0), Math.max(box[2], l.x1), Math.max(box[3], l.y1)]; });
+    return { box: box, lines: lines };
+  }
+  function expandMarks(s) {
+    var out = [];
+    s.toUpperCase().replace(/\n/g, ",").split(/\s*(?:,|;|&|\bAND\b)\s*/).forEach(function (part) {
+      part = part.trim(); if (!part) return;
+      var r = part.match(/^([A-Z]{1,4})(\d{1,3})\s*(?:TO|-|~)\s*(?:\1)?(\d{1,3})$/);
+      if (r) { for (var n = +r[2]; n <= +r[3] && out.length < 400; n++) out.push(r[1] + n); return; }
+      part.split(/\s+/).forEach(function (w) { if (MARK.test(w) || /^(MB|ST|MBKT)$/.test(w)) out.push(w); });
+    });
+    return out;
+  }
+  function findSchedules(res, texts) {
+    var segs = segments(res), out = [];
+    texts.forEach(function (t) {
+      if (!SCHED.test(t.text)) return;
+      var h = t.th, w = t.text.length * h * 0.8;
+      var seed = [t.x - h, t.y - h * 3, t.x + w, t.y + h * 1.5];
+      var g = growTable(segs, seed, h);
+      if (g.lines.length < 6) return;
+      var dup = out.some(function (o) { return Math.abs(o.box[0] - g.box[0]) < h && Math.abs(o.box[3] - g.box[3]) < h * 3; });
+      if (dup) return;
+      out.push({ title: t.text.replace(/%%[uU]/g, ""), titleText: t, kind: kindOf(t.text), box: g.box, lines: g.lines, h: h });
+    });
+    out.forEach(function (sc) { parseSchedule(sc, texts); });
+    return out;
+  }
+  function parseSchedule(sc, texts) {
+    var b = sc.box, h = sc.h;
+    var vx = sc.lines.filter(function (l) { return !l.hz && l.y1 - l.y0 > h; }).map(function (l) { return l.x0; });
+    var hy = sc.lines.filter(function (l) { return l.hz && l.x1 - l.x0 > h; }).map(function (l) { return l.y0; });
+    vx = uniq(vx, h * 0.2); hy = uniq(hy, h * 0.2);
+    var inside = texts.filter(function (t) { return t !== sc.titleText && inBox(t.x, t.y, b, h * 0.2); });
+    sc.texts = inside;
+    var firstColR = vx.length > 1 ? vx[1] : b[0] + (b[2] - b[0]) * 0.12;
+    function rowOf(y) { for (var i = 0; i < hy.length - 1; i++) if (y >= hy[i] && y <= hy[i + 1]) return i; return -1; }
+    sc.rows = [];
+    function cellOf(x) { for (var i = 0; i < vx.length - 1; i++) if (x >= vx[i] - h * 0.1 && x < vx[i + 1]) return i; return -1; }
+    if (sc.kind === "column" && inside.some(function (t) { return /COLUMN\s*MARK/i.test(t.text); })) {
+      inside.forEach(function (t) {
+        if (/COLUMN\s*MARK/i.test(t.text)) {
+          var r = rowOf(t.y);
+          inside.forEach(function (u) {
+            if (u === t || rowOf(u.y) !== r || u.x <= t.x) return;
+            var ci = cellOf(u.x), sizes = [];
+            inside.forEach(function (v) { if (cellOf(v.x) !== ci) return; var m = v.text.match(SIZE); if (m) sizes.push([+m[1], +m[2]]); });
+            expandMarks(u.text).forEach(function (mk) { sc.rows.push({ mark: mk, t: u, sizes: sizes }); });
+          });
+        }
+      });
+      return;
+    }
+    inside.forEach(function (t) {
+      if (t.x > firstColR + h) return;
+      var marks = expandMarks(t.text);
+      if (!marks.length) return;
+      var r = rowOf(t.y), nums = [], sizes = [];
+      if (r >= 0) inside.forEach(function (u) {
+        if (u === t || rowOf(u.y) !== r || u.x <= t.x) return;
+        var m = u.text.match(/^\s*(\d{2,4})\s*(?:mm)?\.?\s*$/i); if (m) nums.push([u.x, +m[1]]);
+        var z = u.text.match(SIZE); if (z) sizes.push([u.x, [+z[1], +z[2]]]);
+      });
+      nums.sort(function (a, c) { return a[0] - c[0]; }); sizes.sort(function (a, c) { return a[0] - c[0]; });
+      marks.forEach(function (mk) { sc.rows.push({ mark: mk, t: t, nums: nums.map(function (n) { return n[1]; }), sizes: sizes.map(function (n) { return n[1]; }) }); });
+    });
+  }
+  function uniq(a, tol) { a.sort(function (x, y) { return x - y; }); var o = []; a.forEach(function (v) { if (!o.length || v - o[o.length - 1] > tol) o.push(v); }); return o; }
+
+  var FAM = { beam: /^(B|PB|RB|GB|TB|FB|CB|MB|MBKT|RTB|LB|SB)$/, slab: /^(S|RS|CS|ST|LS)$/, column: /^(C|LW|SW|CW)$/, footing: /^(C|F|LW|CF|SF)$/, lintel: /^(L|LT|LB)$/ };
+  function prefixOf(mark) { var m = mark.match(/^([A-Z]+)/); return m ? m[1] : mark; }
+  function familyOf(mark) {
+    var p = prefixOf(mark);
+    for (var k in FAM) if (FAM[k].test(p)) return k === "footing" ? "column" : k;
+    return null;
+  }
+
+  function scheduleIssues(res, texts, scheds, issues) {
+    if (!scheds.length) return;
+    var schedBoxes = scheds.map(function (s) { return s.box; });
+    var inSched = function (t) { return schedBoxes.some(function (b) { return inBox(t.x, t.y, b, t.th); }); };
+    // schedule marks by family; footing and column schedules both list column marks
+    var known = {}, famHasSched = {};
+    scheds.forEach(function (sc, si) {
+      var fam = sc.kind === "footing" ? "column" : sc.kind;
+      famHasSched[fam] = true;
+      var seen = {};
+      sc.rows.forEach(function (r) {
+        (known[r.mark] = known[r.mark] || []).push({ sc: sc, si: si, row: r });
+        if (sc.kind !== "column" && sc.kind !== "footing") {
+          if (seen[r.mark]) issues.push(issue("Schedule", "Major", res, r.t, r.mark + " is listed twice in " + sc.title + ".", null));
+          seen[r.mark] = 1;
+        }
+      });
+    });
+    // marks shown on plans
+    var onPlan = {}, missing = {}, planCols = [], planBeams = [];
+    texts.forEach(function (t) {
+      if (inSched(t) || t.text.length > 40) return;
+      var m = t.text.toUpperCase().match(/^\s*([A-Z]{1,4}\d{1,3}[A-Z]?|MBKT|MB)\b\s*(.*)$/);
+      if (!m) return;
+      var mk = m[1], fam = familyOf(mk), tMark = t;
+      if (!fam || !famHasSched[fam]) return;
+      (onPlan[mk] = onPlan[mk] || []).push(t);
+      var sz = m[2].match(SIZE);
+      if (!sz && m[2].trim() === "") { // size written as separate text just under / beside the mark
+        var near = null, nd = t.th * 2.6;
+        texts.forEach(function (u) { if (u === t || inSched(u)) return; var mm2 = u.text.match(/^\(?\s*(\d{2,4})\s*(?:MM)?\s*[Xx×*]\s*(\d{2,4})\s*(?:MM)?\s*(?:DEEP|DP|THK)?\s*\)?\.?$/i); if (!mm2) return; var dd = Math.hypot(u.x - t.x, u.y - t.y); if (dd < nd) { nd = dd; near = { u: u, m: mm2 }; } });
+        if (near) { sz = near.m; t = near.u; }
+      }
+      var ent = known[mk];
+      if (!ent) {
+        t = tMark; var gk = mk + "|" + sheetOf(res, t.x, t.y);
+        if (missing[gk]) { missing[gk].count++; missing[gk].msg = mk + " is shown on the plan (" + missing[gk].count + " places) but is not in any " + (fam === "column" ? "column / footing" : fam) + " schedule."; return; }
+        missing[gk] = issue("Schedule", "Critical", res, t, mk + " is shown on the plan but is not in any " + (fam === "column" ? "column / footing" : fam) + " schedule.",
+          { kind: "edit", note: "Change the mark to one that is in the schedule, or add " + mk + " to the schedule." });
+        missing[gk].count = 1; issues.push(missing[gk]);
+        return;
+      }
+      if (sz) textSize(res, issues, mk, fam, ent, t, sz);
+      if (fam === "slab") slabThk(res, texts, inSched, issues, mk, ent, tMark);
+      if (fam === "column") planCols.push({ mk: mk, t: tMark, ent: ent });
+      if ((fam === "beam" || fam === "lintel") && !sz && m[2].trim() === "") planBeams.push({ mk: mk, t: tMark, ent: ent });
+    });
+    var k = geometry(res, issues, planCols, known, scheds);
+    beamWidths(res, issues, planBeams, k || 1);
+    // in a schedule but never shown on a plan
+    Object.keys(known).forEach(function (mk) {
+      var fam = familyOf(mk);
+      if (onPlan[mk] || !fam) return;
+      // column marks often appear only inside other text ("C1,C7") on footing plans: search loosely
+      var loose = texts.some(function (t) { return !inSched(t) && new RegExp("(^|[^A-Z0-9])" + mk + "([^0-9]|$)").test(t.text.toUpperCase()); });
+      if (loose) return;
+      var e = known[mk][0];
+      issues.push(issue("Schedule", "Major", res, e.row.t, mk + " is in " + e.sc.title + " but is not shown on any plan.",
+        { kind: "edit", note: "Check if " + mk + " should be on the plan, or remove the row." }));
+    });
+  }
+
+
+  // ---------- sizes: what the schedule says for a mark ----------
+  function onSheet(res, ent, t) { // schedules on the same sheet as the plan text come first
+    if (!ent || !t) return ent || [];
+    var sh = sheetOf(res, t.x, t.y), mine = ent.filter(function (e) { return sheetOf(res, e.sc.box[0], e.sc.box[3]) === sh; });
+    return mine.length ? mine : ent;
+  }
+  function schedSizes(ent, kinds) {
+    var out = [];
+    ent.forEach(function (e) {
+      if (kinds && kinds.indexOf(e.sc.kind) < 0) return;
+      var r = e.row;
+      if (e.sc.kind === "beam" || e.sc.kind === "lintel") { if (r.nums && r.nums.length >= 2) out.push({ a: r.nums[0], b: r.nums[1], ordered: true, sc: e.sc }); else if (r.sizes && r.sizes.length) out.push({ a: r.sizes[0][0], b: r.sizes[0][1], ordered: true, sc: e.sc }); }
+      else if (e.sc.kind === "footing") { if (r.nums && r.nums.length >= 2) out.push({ a: r.nums[0], b: r.nums[1], sc: e.sc }); else if (r.sizes && r.sizes.length) out.push({ a: r.sizes[0][0], b: r.sizes[0][1], sc: e.sc }); }
+      else if (e.sc.kind === "column") (r.sizes || []).forEach(function (z) { out.push({ a: z[0], b: z[1], sc: e.sc }); });
+    });
+    return out;
+  }
+  function same(a, b, x, y, ordered, tol) {
+    tol = tol || 3;
+    var ok1 = Math.abs(a - x) <= tol && Math.abs(b - y) <= tol;
+    return ordered ? ok1 : ok1 || (Math.abs(a - y) <= tol && Math.abs(b - x) <= tol);
+  }
+  function sizeTxt(z) { return z.a + "X" + z.b; }
+  function textSize(res, issues, mk, fam, ent, t, sz) {
+    var kinds = fam === "beam" ? ["beam", "lintel"] : fam === "lintel" ? ["lintel", "beam"] : /^F/.test(mk) ? ["footing"] : ["column", "footing"];
+    if (fam === "column" && !/^F/.test(mk)) kinds = ["column"];
+    var want = schedSizes(onSheet(res, ent.filter(function (e) { return kinds.indexOf(e.sc.kind) >= 0; }), t), kinds); if (!want.length) return;
+    var a = +sz[1], b = +sz[2];
+    if (want.some(function (z) { return same(a, b, z.a, z.b, z.ordered); })) return;
+    var z = want[0], fixed = t.raw.replace(sz[0], sizeTxt(z));
+    issues.push(issue("Schedule", "Critical", res, t, mk + " size on the plan is " + a + "X" + b + " but the " + (z.sc.kind === "footing" ? "footing" : z.sc.kind) + " schedule says " + want.map(sizeTxt).filter(function (v, i, A) { return A.indexOf(v) === i; }).join(" / ") + ".",
+      { kind: "replace", from: t.raw, to: fixed }));
+  }
+  var THK = /(\d{2,3})\s*(?:MM)?\.?\s*(?:THK|THICK)/i;
+  function slabThk(res, texts, inSched, issues, mk, ent, t) {
+    var row = onSheet(res, ent.filter(function (e) { return e.sc.kind === "slab" && e.row.nums && e.row.nums.length; }), t)[0];
+    if (!row) return;
+    var want = row.row.nums[0], at = t, m = t.text.match(THK);
+    if (!m) {
+      var nd = t.th * 3;
+      texts.forEach(function (u) { if (u === t || inSched(u) || u.text.length > 30) return; var mm = u.text.match(THK); if (!mm) return; var d = Math.hypot(u.x - t.x, u.y - t.y); if (d < nd) { nd = d; m = mm; at = u; } });
+    }
+    if (!m || Math.abs(+m[1] - want) <= 1) return;
+    issues.push(issue("Schedule", "Critical", res, at, mk + " is marked " + m[1] + " thick on the plan but the slab schedule says " + want + ".",
+      { kind: "replace", from: at.raw, to: at.raw.replace(m[1], String(want)) }));
+  }
+
+  // ---------- sizes as drawn: column outlines and footing outlines ----------
+  function rectsOf(res) {
+    var out = [];
+    function add(pts) {
+      var v = [];
+      for (var i = 0; i + 1 < pts.length; i += 2) { var x = pts[i], y = pts[i + 1]; if (!v.length || Math.hypot(x - v[v.length - 1][0], y - v[v.length - 1][1]) > 1e-6 * (1 + Math.abs(x))) v.push([x, y]); }
+      if (v.length > 4 && Math.hypot(v[0][0] - v[v.length - 1][0], v[0][1] - v[v.length - 1][1]) < 1e-6 * (1 + Math.abs(v[0][0]))) v.pop();
+      if (v.length !== 4) return;
+      var s = [];
+      for (var k = 0; k < 4; k++) { var p = v[k], q = v[(k + 1) % 4]; s.push([q[0] - p[0], q[1] - p[1]]); }
+      for (k = 0; k < 4; k++) { var a = s[k], b = s[(k + 1) % 4], la = Math.hypot(a[0], a[1]), lb = Math.hypot(b[0], b[1]); if (!la || !lb || Math.abs(a[0] * b[0] + a[1] * b[1]) / (la * lb) > 0.02) return; }
+      var w = Math.hypot(s[0][0], s[0][1]), h = Math.hypot(s[1][0], s[1][1]);
+      var xs = v.map(function (p) { return p[0]; }), ys = v.map(function (p) { return p[1]; });
+      out.push({ w: w, h: h, cx: (xs[0] + xs[2]) / 2, cy: (ys[0] + ys[2]) / 2, x0: Math.min.apply(0, xs), y0: Math.min.apply(0, ys), x1: Math.max.apply(0, xs), y1: Math.max.apply(0, ys) });
+    }
+    res.prims.forEach(function (p) {
+      if (p.k === 2) p.r.forEach(add);
+      else if (p.k === 1 && p.c) add(p.p);
+    });
+    // rectangles drawn as four separate lines meeting at their corners
+    var segs = segments(res), q = 0.5, ends = {};
+    var key = function (x, y) { return Math.round(x / q) + "," + Math.round(y / q); };
+    segs.forEach(function (g) { if (g.hz) return; (ends[key(g.x0, g.y0)] = ends[key(g.x0, g.y0)] || []).push(g); });
+    var hzAt = {};
+    segs.forEach(function (g) { if (g.hz) (hzAt[key(g.x0, g.y0)] = hzAt[key(g.x0, g.y0)] || []).push(g); });
+    segs.forEach(function (g) {
+      if (!g.hz) return;
+      var L = ends[key(g.x0, g.y0)], R = ends[key(g.x1, g.y0)];
+      if (!L || !R) return;
+      L.forEach(function (l) {
+        R.forEach(function (r) {
+          if (Math.abs((l.y1 - l.y0) - (r.y1 - r.y0)) > q * 2) return;
+          var top = hzAt[key(g.x0, l.y1)];
+          if (!top || !top.some(function (t) { return Math.abs(t.x1 - g.x1) <= q * 2; })) return;
+          var w = g.x1 - g.x0, h = l.y1 - l.y0;
+          if (w > 0 && h > 0) out.push({ w: w, h: h, cx: (g.x0 + g.x1) / 2, cy: (g.y0 + l.y1) / 2, x0: g.x0, y0: g.y0, x1: g.x1, y1: l.y1 });
+        });
+      });
+    });
+    // one entry per outline
+    var seen = {};
+    return out.filter(function (r) { var k = Math.round(r.cx) + "," + Math.round(r.cy) + "," + Math.round(r.w) + "," + Math.round(r.h); if (seen[k]) return false; seen[k] = 1; return true; });
+  }
+  function geometry(res, issues, planCols, known, scheds) {
+    if (!planCols.length) return;
+    var hasCol = scheds.some(function (s) { return s.kind === "column"; }), hasFtg = scheds.some(function (s) { return s.kind === "footing"; });
+    if (!hasCol && !hasFtg) return;
+    var rects = rectsOf(res), boxes = scheds.map(function (s) { return s.box; });
+    rects = rects.filter(function (r) { return !boxes.some(function (b) { return inBox(r.cx, r.cy, b); }); });
+    // outlines near each plan mark
+    var recs = [];
+    planCols.forEach(function (pc) {
+      var want = schedSizes(onSheet(res, pc.ent.filter(function (e) { return e.sc.kind === "column"; }), pc.t), ["column"]); if (!want.length) return;
+      var t = pc.t, near = [];
+      rects.forEach(function (r) {
+        var d = Math.hypot(Math.max(r.x0 - t.x, 0, t.x - r.x1), Math.max(r.y0 - t.y, 0, t.y - r.y1));
+        if (d <= t.th * 5 && Math.min(r.w, r.h) > 0) near.push({ r: r, d: d });
+      });
+      near.sort(function (x, y) { return x.d - y.d || x.r.w * x.r.h - y.r.w * y.r.h; });
+      if (near.length) recs.push({ mk: pc.mk, t: t, near: near, want: want,
+        big: Math.max.apply(0, want.map(function (z) { return Math.max(z.a, z.b); })), small: Math.min.apply(0, want.map(function (z) { return Math.min(z.a, z.b); })) });
+    });
+    if (!recs.length) return;
+    // drawing units: mm, cm or m
+    var fits = function (o, kk) { return o.near.filter(function (n) { return o.want.some(function (z) { return same(n.r.w * kk, n.r.h * kk, z.a, z.b, false, 3); }); }); };
+    var k = 1, bestN = -1;
+    [1, 10, 1000].forEach(function (kk) { var n = recs.filter(function (o) { return fits(o, kk).length; }).length; if (n > bestN) { bestN = n; k = kk; } });
+    if (bestN < Math.max(1, recs.length * 0.4)) return 0; // outlines here are not columns: say nothing
+    recs.forEach(function (o) {
+      var f = fits(o, k);
+      if (f.length) { o.r = f[0].r; o.ok = true; return; }
+      // nearest outline of about a column's size
+      var c = o.near.filter(function (n) { var w = n.r.w * k, h = n.r.h * k; return Math.max(w, h) >= o.big * 0.5 && Math.max(w, h) <= o.big * 2 && Math.min(w, h) >= o.small * 0.4 && Math.min(w, h) <= o.small * 2.5; })[0];
+      if (c) o.r = c.r;
+    });
+    recs = recs.filter(function (o) { return o.r; });
+    var done = {};
+    recs.forEach(function (o) {
+      var W = Math.round(o.r.w * k), H = Math.round(o.r.h * k), rk = Math.round(o.r.cx) + "," + Math.round(o.r.cy);
+      if (done[rk]) return; done[rk] = 1;
+      if (!o.ok) {
+        var it = issue("Schedule", "Critical", res, o.t, o.mk + " is drawn " + Math.min(W, H) + "X" + Math.max(W, H) + " on the plan but the column schedule says " +
+          o.want.map(sizeTxt).filter(function (v, i, A) { return A.indexOf(v) === i; }).join(" / ") + ".",
+          { kind: "edit", note: "Redraw the column outline to the schedule size, or correct the schedule." });
+        it.x = o.r.cx; it.y = o.r.cy; it.r = Math.max(o.r.w, o.r.h) * 0.9 + o.t.th; it.h = null; issues.push(it);
+      }
+      // footing outline around the column
+      var ftg = schedSizes(onSheet(res, (known[o.mk] || []).filter(function (e) { return e.sc.kind === "footing"; }), o.t), ["footing"]); if (!ftg.length) return;
+      var F = ftg[0], fb = Math.max(F.a, F.b);
+      var enc = rects.filter(function (r) {
+        if (r === o.r || !(r.x0 < o.r.cx && r.x1 > o.r.cx && r.y0 < o.r.cy && r.y1 > o.r.cy)) return false;
+        var w = r.w * k, h = r.h * k;
+        if (Math.min(w, h) < Math.min(W, H) * 1.3 || Math.max(w, h) < fb * 0.5 || Math.max(w, h) > fb * 1.7) return false;
+        if (Math.abs(r.cx - o.r.cx) > r.w * 0.3 || Math.abs(r.cy - o.r.cy) > r.h * 0.3) return false;
+        return true;
+      }).sort(function (a, b) { return a.w * a.h - b.w * b.h; })[0];
+      if (!enc || done["f" + Math.round(enc.cx) + "," + Math.round(enc.cy)]) return;
+      done["f" + Math.round(enc.cx) + "," + Math.round(enc.cy)] = 1;
+      var fw = Math.round(enc.w * k), fh = Math.round(enc.h * k);
+      if (!same(fw, fh, F.a, F.b, false, 3)) {
+        var it2 = issue("Schedule", "Critical", res, o.t, "Footing under " + o.mk + " is drawn " + fw + "X" + fh + " on the plan but the footing schedule says " + F.a + "X" + F.b + ".",
+          { kind: "edit", note: "Redraw the footing to the schedule size, or correct the footing schedule." });
+        it2.x = enc.cx; it2.y = enc.cy; it2.r = Math.max(enc.w, enc.h) * 0.6; it2.h = null; issues.push(it2);
+      }
+    });
+    return k;
+  }
+  // beam width as drawn: the two beam lines running past the beam's label
+  function beamWidths(res, issues, planBeams, k) {
+    if (!planBeams.length) return;
+    var segs = segments(res), seen = {};
+    planBeams.forEach(function (pb) {
+      var want = schedSizes(onSheet(res, pb.ent.filter(function (e) { return e.sc.kind === "beam" || e.sc.kind === "lintel"; }), pb.t), ["beam", "lintel"]);
+      if (!want.length) return;
+      var W = want[0].a, t = pb.t, a = t.prims[0] ? t.prims[0].a : 0;
+      var hz = Math.abs(Math.sin(a)) < 0.3, vt = Math.abs(Math.cos(a)) < 0.3;
+      if (!hz && !vt) return;
+      var L = t.text.length * t.th * 0.8, from = hz ? t.x : t.y, to = from + L, perp = hz ? t.y : t.x;
+      if ((hz && Math.cos(a) < 0) || (vt && Math.sin(a) < 0)) { to = from; from = from - L; }
+      var offs = [];
+      segs.forEach(function (g) {
+        if (!!g.hz !== hz) return;
+        var a0 = hz ? g.x0 : g.y0, a1 = hz ? g.x1 : g.y1, c = hz ? g.y0 : g.x0;
+        if (a0 <= from + t.th * 0.2 && a1 >= to - t.th * 0.2 && Math.abs(c - perp) < t.th * 4) offs.push(c);
+      });
+      offs.sort(function (x, y) { return x - y; });
+      offs = offs.filter(function (o, i) { return !i || o - offs[i - 1] > 1 / k; });
+      var gaps = [];
+      for (var i = 0; i + 1 < offs.length; i++) gaps.push({ g: (offs[i + 1] - offs[i]) * k, mid: (offs[i] + offs[i + 1]) / 2 });
+      if (!gaps.length || gaps.some(function (g) { return want.some(function (z) { return Math.abs(g.g - z.a) <= 3; }); })) return;
+      var best = null;
+      gaps.forEach(function (g) { if (g.g < 100 || g.g < W * 0.6 || g.g > W * 1.8) return; var d = Math.abs(g.mid - perp); if (!best || d < best.d) best = { g: g.g, mid: g.mid, d: d }; });
+      if (!best) return;
+      var G = Math.round(best.g), x = hz ? (from + to) / 2 : best.mid, y = hz ? best.mid : (from + to) / 2;
+      var key = pb.mk + "|" + Math.round(x / (t.th * 2)) + "," + Math.round(y / (t.th * 2)); if (seen[key]) return; seen[key] = 1;
+      var it = issue("Schedule", "Major", res, t, pb.mk + " is drawn " + G + " wide on the plan but the beam schedule says " + want.map(function (z) { return z.a; }).filter(function (v, j, A) { return A.indexOf(v) === j; }).join(" / ") + " (" + want.map(sizeTxt)[0] + ").",
+        { kind: "edit", note: "Measured between the beam lines beside the label. Redraw the beam to the schedule width, or correct the schedule." });
+      it.x = x; it.y = y; it.r = Math.max(L * 0.6, best.g / k); it.h = null; issues.push(it);
+    });
+  }
+
+  // ---------- sections and details ----------
+  var SEC_TITLE = /\b(?:SECTION|SEC\.?)(?![A-Z])\s*[-:]?\s*([A-Z]{1,2}\d{0,3}|\d{1,3})\s*[-–]\s*([A-Z]{1,2}\d{0,3}|\d{1,3})(?![A-Z0-9/])/i;
+  var DET_TITLE = /\bDETAIL(?:\s*[-:]\s*|\s+)([A-Z]\d{0,2}|\d{1,2})\s*$/i;
+  var REF = /\b(?:SEE|REFER|REF\.?)\s+(?:TO\s+)?(SECTION|SEC\.?|DETAIL|DET\.?)\s*[-:]?\s*([A-Z]{0,2}\d{0,3}[A-Z]?)\b/i;
+  function sectionIssues(res, texts, issues) {
+    var titles = {}, labelsCount = {};
+    texts.forEach(function (t) {
+      var s = t.text.toUpperCase().replace(/%%[UO]/g, "");
+      if (/^[A-Z0-9]{1,3}$/.test(s)) (labelsCount[s] = labelsCount[s] || []).push(t);
+      var m = s.match(SEC_TITLE);
+      if (m && m[1] === m[2]) { (titles["S:" + m[1]] = titles["S:" + m[1]] || []).push({ t: t, label: m[1], kind: "SECTION" }); return; }
+      if (m && m[1] !== m[2]) issues.push(issue("Section", "Major", res, t, "Section title \"" + t.text + "\" has two different labels (" + m[1] + " and " + m[2] + ").", { kind: "replace", from: t.raw, to: t.raw.replace(new RegExp("([-\u2013]\\s*)" + m[2] + "(?![A-Z0-9])"), "$1" + m[1]) }));
+      var d = s.match(DET_TITLE);
+      if (d) (titles["D:" + d[1]] = titles["D:" + d[1]] || []).push({ t: t, label: d[1], kind: "DETAIL" });
+    });
+    Object.keys(titles).forEach(function (k) {
+      var list = titles[k], first = list[0];
+      // same section drawn twice on one sheet
+      var bySheet = {};
+      list.forEach(function (o) { var sh = sheetOf(res, o.t.x, o.t.y); (bySheet[sh] = bySheet[sh] || []).push(o); });
+      Object.keys(bySheet).forEach(function (sh) {
+        if (bySheet[sh].length > 1) issues.push(issue("Section", "Major", res, bySheet[sh][1].t, first.kind + " " + first.label + (first.kind === "SECTION" ? "-" + first.label : "") + " is drawn more than once on " + sheetLabel(res, +sh) + ".", null));
+      });
+      if (first.kind === "SECTION") {
+        var cut = (labelsCount[first.label] || []).filter(function (t) { return !list.some(function (o) { return o.t === t; }); });
+        if (!cut.length) issues.push(issue("Section", "Major", res, first.t, "SECTION " + first.label + "-" + first.label + " is drawn but no section cut mark \"" + first.label + "\" was found on the plans.",
+          { kind: "edit", note: "Add the cut mark on the plan, or correct the section title." }));
+      }
+    });
+    texts.forEach(function (t) {
+      var m = t.text.toUpperCase().match(REF);
+      if (!m || !m[2]) return;
+      var kind = /^DET/.test(m[1]) ? "D:" : "S:";
+      if (!titles[kind + m[2]]) issues.push(issue("Section", "Critical", res, t, "\"" + t.text + "\" refers to " + (kind === "D:" ? "DETAIL " + m[2] : "SECTION " + m[2] + "-" + m[2]) + ", which is not drawn.",
+        { kind: "edit", note: "Draw the referenced " + (kind === "D:" ? "detail" : "section") + " or correct the reference." }));
+    });
+  }
+
+  // ---------- levels: the same level must have the same value everywhere ----------
+  var LKEY = /\b(LVL|LEVEL|LEVELS|FLR|FLOOR|FFL|SFL|TOS|TOC|FOUNDING|FOUNDATION|PLINTH|PIT|ROOF|TERRACE|BASEMENT|SOFFIT|PARAPET|SILL|STILT|PODIUM|MEZZANINE|GL|NGL|FGL|EGL)\b/;
+  function lvlMatch(s) {
+    var m = s.match(/(%%[pP]|±|[+\-−])\s*(\d{1,3}\.\d{1,3})(?![\d.])/), sign, num, tok;
+    if (m) { sign = m[1]; num = m[2]; tok = m[0]; }
+    else {
+      m = s.match(/(?:^|[^\d.])(\d{1,3}\.\d{2,3})\s*(?:M|MTR|MTRS)\b/i);
+      if (!m) return null; sign = ""; num = m[1]; tok = m[1];
+    }
+    var v = parseFloat(num); if (sign === "-" || sign === "−") v = -v;
+    return { tok: tok, num: num, sign: sign, v: v, dec: (num.split(".")[1] || "").length };
+  }
+  function lvlLabel(s, tok) {
+    return s.toUpperCase().replace(tok.toUpperCase(), " ").replace(/%%[UOK]/g, " ").replace(/\./g, "")
+      .replace(/\b(LVL|LEVEL|FLR|FLOOR|FL|M|MTR|MTRS)\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
+  }
+  function fmtLvl(v, like) {
+    var a = Math.abs(v).toFixed(like.dec), sg = v < 0 ? (like.sign === "−" ? "−" : "-") : v > 0 ? "+" : (like.sign || "");
+    if (!like.sign && v > 0) sg = "";
+    return sg + a;
+  }
+  function levelIssues(res, texts, issues) {
+    var lv = [];
+    texts.forEach(function (t) {
+      if (t.text.length > 50) return;
+      var up = t.text.toUpperCase().replace(/\./g, "");
+      if (!LKEY.test(up)) return;
+      var m = lvlMatch(t.text); if (!m) return;
+      var lab = lvlLabel(t.text, m.tok);
+      if (!lab || !/[A-Z]{2}/.test(lab)) { // value written apart from its name, e.g. "BASEMENT LVL." over "-6.65M LVL"
+        var best = null, bd = t.th * 3.2;
+        texts.forEach(function (u) {
+          if (u === t || u.text.length > 50 || lvlMatch(u.text)) return;
+          if (!LKEY.test(u.text.toUpperCase().replace(/\./g, ""))) return;
+          if (u.y < t.y - t.th * 0.5) return;
+          var d = Math.hypot(u.x - t.x, u.y - t.y); if (d < bd) { bd = d; best = u; }
+        });
+        lab = best ? lvlLabel(best.text, "\u0000") : "";
+      }
+      if (!lab || !/[A-Z]{2}/.test(lab)) return;
+      lv.push({ t: t, m: m, lab: lab, v: m.v, sh: sheetOf(res, t.x, t.y) });
+    });
+    // 1. same name, different value
+    var by = {};
+    lv.forEach(function (o) { (by[o.lab] = by[o.lab] || []).push(o); });
+    Object.keys(by).forEach(function (k) {
+      var g = by[k], cnt = {};
+      g.forEach(function (o) { var key = o.v.toFixed(3); cnt[key] = (cnt[key] || 0) + 1; });
+      var keys = Object.keys(cnt); if (keys.length < 2) return;
+      keys.sort(function (a, b) { return cnt[b] - cnt[a]; });
+      var top = keys[0], clear = cnt[top] >= 2 && cnt[top] > cnt[keys[1]];
+      g.forEach(function (o) {
+        var key = o.v.toFixed(3); if (clear && key === top) return;
+        var others = keys.filter(function (x) { return x !== key; }).map(function (x) { return fmtLvl(+x, o.m) + " (" + cnt[x] + "×)"; }).join(", ");
+        if (clear) {
+          var good = +top, nt = fmtLvl(good, o.m), abs = Math.abs(good).toFixed(o.m.dec);
+          var sg = good < 0 ? (o.m.sign === "−" ? "−" : "-") : "+";
+          var newTok = o.m.sign ? o.m.tok.replace(/^(%%[pP]|±|[+\-−])/, sg).replace(o.m.num, abs) : o.m.tok.replace(o.m.num, abs);
+          var to = o.t.raw.indexOf(o.m.tok) >= 0 ? o.t.raw.split(o.m.tok).join(newTok) : o.t.raw.split(o.m.num).join(abs);
+          issues.push(issue("Level", "Critical", res, o.t, k + " level is " + fmtLvl(o.v, o.m) + " here but " + others + " elsewhere in the drawing.",
+            { kind: "replace", from: o.t.raw, to: to, note: "Most texts give " + k + " as " + nt + ". Confirm with the architectural drawing before applying." }));
+        } else issues.push(issue("Level", "Major", res, o.t, k + " level is " + fmtLvl(o.v, o.m) + " here but " + others + " elsewhere. No value is in the majority.",
+          { kind: "edit", note: "Check the correct " + k + " level with the architectural drawing and make all texts match." }));
+      });
+    });
+    // 2. inside one view, levels must stack in order and at one vertical scale
+    var bySh = {};
+    lv.forEach(function (o) { (bySh[o.sh] = bySh[o.sh] || []).push(o); });
+    Object.keys(bySh).forEach(function (sh) {
+      var list = bySh[sh].slice(), stacks = [];
+      list.sort(function (a, b) { return a.t.x - b.t.x; });
+      list.forEach(function (o) {
+        var st = null;
+        for (var i = 0; i < stacks.length && !st; i++) if (stacks[i].some(function (p) { return Math.abs(p.t.x - o.t.x) < 30 * o.t.th && Math.abs(p.t.y - o.t.y) < 90 * o.t.th; })) st = stacks[i];
+        if (st) st.push(o); else stacks.push([o]);
+      });
+      stacks.forEach(function (st) {
+        st.sort(function (a, b) { return b.t.y - a.t.y; });
+        var u = []; st.forEach(function (o) { if (!u.some(function (p) { return Math.abs(p.v - o.v) < 1e-6; })) u.push(o); });
+        if (u.length < 2) return;
+        // split where a new view starts: the value jumps up again after a large gap
+        var views = [[u[0]]];
+        for (var i = 1; i < u.length; i++) {
+          var a = u[i - 1], b = u[i];
+          if (b.v > a.v && a.t.y - b.t.y > 25 * b.t.th) views.push([b]); else views[views.length - 1].push(b);
+        }
+        views.forEach(function (vw) {
+          for (var i = 1; i < vw.length; i++) if (vw[i].v > vw[i - 1].v) {
+            issues.push(issue("Level", "Major", res, vw[i].t, vw[i].lab + " " + fmtLvl(vw[i].v, vw[i].m) + " is drawn below " + vw[i - 1].lab + " " + fmtLvl(vw[i - 1].v, vw[i - 1].m) + ", which is lower.",
+              { kind: "edit", note: "Check the level value or move the level mark." }));
+            return;
+          }
+          if (vw.length < 3) return;
+          var rs = [];
+          for (i = 1; i < vw.length; i++) rs.push({ r: (vw[i - 1].t.y - vw[i].t.y) / (vw[i - 1].v - vw[i].v), a: vw[i - 1], b: vw[i] });
+          var lo = rs.reduce(function (p, q) { return q.r < p.r ? q : p; }), hi = rs.reduce(function (p, q) { return q.r > p.r ? q : p; });
+          if (lo.r > 0 && hi.r / lo.r > 1.25) {
+            issues.push(issue("Level", "Minor", res, vw[0].t, "Levels in this view are not at one vertical scale: " + hi.a.lab + " to " + hi.b.lab + " is drawn " + (hi.r / lo.r).toFixed(1) + "× taller per metre than " + lo.a.lab + " to " + lo.b.lab + ".",
+              { kind: "edit", note: "Fine if the view has a break line or is N.T.S. Otherwise check the level values and the drawn heights." }));
+          }
+        });
+      });
+    });
+  }
+
+  // ---------- dimensions: typed-in values against the drawn length ----------
+  function dimIssues(res, issues) {
+    var ds = (res.dims || []).filter(function (d) { return d.meas > 0 && isFinite(d.meas) && d.drawn; });
+    ds.forEach(function (d) {
+      var s = String(d.shown || "").trim(), m = s.match(/^(\d+(?:\.\d+)?)$/);
+      d.val = m ? +m[1] : 0;
+      d.auto = !d.ov || /<>/.test(d.ov);
+      d.sh = sheetOf(res, d.x, d.y);
+      var sb = d.sh >= 0 && res.sheets[d.sh] ? res.sheets[d.sh].box : res.bbox.all, sw = Math.max(sb[2] - sb[0], sb[3] - sb[1]);
+      if (!(d.th > sw * 0.0005)) d.th = sw * 0.002; // some readers give dimension text a tiny height
+      if (d.val > 0 && d.auto) d.r = d.val / d.meas;
+    });
+    var autos = ds.filter(function (d) { return d.r > 0; });
+    ds.forEach(function (d) {
+      if (d.auto || !(d.val > 0)) return;
+      var near = autos.filter(function (a) { return a.sh === d.sh; }).map(function (a) { return [Math.hypot(a.x - d.x, a.y - d.y), a.r]; })
+        .filter(function (p) { return p[0] < 120 * d.th; }).sort(function (p, q) { return p[0] - q[0]; }).slice(0, 5).map(function (p) { return p[1]; });
+      if (near.length < 2) return;
+      var srt = near.slice().sort(function (a, b) { return a - b; }), med = srt[Math.floor(srt.length / 2)];
+      if (near.filter(function (r) { return Math.abs(r / med - 1) < 0.03; }).length < 2) return;
+      var expect = d.meas * med;
+      if (Math.abs(d.val / expect - 1) <= 0.05 || Math.abs(d.val - expect) <= 5) return;
+      var t = { x: d.x, y: d.y, th: d.th, text: String(d.val), raw: "", h: null, blk: false };
+      issues.push(issue("Dimension", "Major", res, t, "Dimension reads " + d.val + " but measures " + Math.round(expect) + " at the scale of the dimensions around it.",
+        { kind: "edit", note: "Correct the dimension or the drawing. If this detail is not to scale, mark it N.T.S." }));
+    });
+  }
+
+  // ---------- Z heights and saved extents: a 2D drawing should have every point at Z = 0 ----------
+  // groups 30-38 are Z values in ENTITIES and BLOCKS; the Model LAYOUT object and $EXTMIN / $EXTMAX keep the drawing extents,
+  // which viewers use for zoom and depth: wrong values there make text look blurry
+  function zWalk(dxf, fix, ext) {
+    var nl = dxf.indexOf("\r\n") >= 0 ? "\r\n" : "\n", L = dxf.split(/\r?\n/), sec = "", hv = "", obj = "", lay = 0, n = 0, ex = 0, big = 0, maxz = 0;
+    var EXI = { "14": 0, "24": 1, "15": 2, "25": 3 }, HXI = { "$EXTMIN": { "10": 0, "20": 1 }, "$EXTMAX": { "10": 2, "20": 3 } };
+    function setv(i, val) { if (fix) L[i + 1] = (L[i + 1].match(/^\s*/)[0]) + String(val); }
+    for (var i = 0; i + 1 < L.length; i += 2) {
+      var c = L[i].trim(), v = L[i + 1];
+      if (c === "0") { obj = v.trim(); lay = 0; if (obj === "SECTION") sec = (L[i + 3] || "").trim(); continue; }
+      if (c === "9" && sec === "HEADER") { hv = v.trim(); continue; }
+      var z = parseFloat(v);
+      if (sec === "OBJECTS" && obj === "LAYOUT") {
+        if (c === "100" && v.trim() === "AcDbLayout") { lay = 1; continue; }
+        if (lay === 1 && c === "1") { lay = v.trim().toUpperCase() === "MODEL" ? 2 : 3; continue; }
+        if (lay !== 2 || !isFinite(z)) continue;
+        if (c === "34" || c === "35") { if (z !== 0) { ex++; if (Math.abs(z) > 1e6) big++; if (Math.abs(z) > maxz) maxz = Math.abs(z); setv(i, "0.0"); } }
+        else if (ext && EXI[c] !== undefined) { var w = ext[EXI[c]]; if (Math.abs(z - w) > 1e-6 * (1 + Math.abs(w))) { ex++; setv(i, w); } }
+        continue;
+      }
+      if (sec === "HEADER" && ext && HXI[hv] && HXI[hv][c] !== undefined && isFinite(z)) {
+        var w2 = ext[HXI[hv][c]]; if (Math.abs(z - w2) > 1e-6 * (1 + Math.abs(w2))) { ex++; setv(i, w2); } continue;
+      }
+      var cn = +c;
+      if (!(cn >= 30 && cn <= 38)) continue;
+      if (!(sec === "ENTITIES" || sec === "BLOCKS" || (sec === "HEADER" && /^\$(EXTMIN|EXTMAX|INSBASE)$/.test(hv)))) continue;
+      if (!isFinite(z) || z === 0) continue;
+      n++; if (Math.abs(z) > 1e6) big++; if (Math.abs(z) > maxz) maxz = Math.abs(z);
+      setv(i, "0.0");
+    }
+    return { dxf: fix ? L.join(nl) : null, n: n, ex: ex, big: big, maxz: maxz };
+  }
+  function zIssue(dxf, ext) {
+    if (!dxf) return null;
+    var z = zWalk(dxf, false, ext); if (!z.n && !z.ex) return null;
+    var mz = z.maxz >= 1e6 ? z.maxz.toExponential(0).replace("e+", "×10^") : Math.round(z.maxz).toLocaleString("en-IN");
+    var msg = (z.n ? z.n.toLocaleString("en-IN") + " points are at a Z height (largest " + mz + ") in a 2D drawing" : "") +
+      (z.n && z.ex ? ", and the" : "The") + " saved drawing extents are wrong" + (!z.n && z.maxz ? " (Z up to " + mz + ")" : "") + ". Viewers then zoom wrongly and text and lines look blurry.";
+    return { id: nextId++, cat: "Geometry", sev: z.big || z.ex ? "Major" : "Minor", sheet: -1, where: "Whole drawing", msg: msg,
+      fix: { kind: "flatten", note: "The corrected DXF sets every Z to 0 and saves the true drawing extents. Nothing moves in plan." }, status: "fixed", newText: "every Z set to 0, extents corrected" };
+  }
+
+  // ---------- issue objects ----------
+  var nextId = 1;
+  function issue(cat, sev, res, t, msg, fix) {
+    var sh = sheetOf(res, t.x, t.y);
+    return { id: nextId++, cat: cat, sev: sev, sheet: sh, where: sheetLabel(res, sh), x: t.x, y: t.y, r: Math.max(t.th * 4, t.text.length * t.th * 0.45),
+      msg: msg, h: t.h, blk: t.blk, text: t.raw, fix: fix, status: "open" };
+  }
+
+
+  // ---------- title block and notes strip: only missing data is reported there ----------
+  var TB_KW = /^(DRAWN|CHECKED|CHKD|APPROVED|APPD|CLIENT|PROJECT|DWG\.?\s*TITLE|DRG\.?\s*TITLE|DWG\.?\s*NO|DRG\.?\s*NO|DRAWING\s*NO|JOB\s*NO|REV\.?\s*NO|SCALE|STRUCTURAL\s+CONSULTANT|GENERAL\s+NOTES|SHEET\s+DETAILS|DRAWING\s+STAGE)\b/i;
+  var TB_FIELDS = [
+    ["Drawn by", /^DRAWN\b\.?/i], ["Checked by", /^(CHECKED|CHKD)\b\.?/i], ["Approved by", /^(APPROVED|APPD)\b\.?/i],
+    ["Date", /^DATE\b\.?/i], ["Revision no.", /^REV\.?\s*NO\b\.?/i], ["Drawing no.", /^(DWG|DRG|DRAWING)\.?\s*NO\b\.?/i],
+    ["Job no.", /^JOB\s*NO\b\.?/i], ["Client", /^CLIENT\b/i], ["Project", /^PROJECT\b/i], ["Drawing title", /^(DWG|DRG|DRAWING)\.?\s*TITLE\b/i], ["Scale", /^SCALE\b/i]];
+  var TB_CORE = ["Drawing no.", "Date", "Drawn by", "Checked by"];
+  function titleStrips(res, texts) {
+    var segs = null, out = [];
+    var sheets = res.sheets.length ? res.sheets.map(function (s) { return s.box; }) : [res.bbox.outliers ? res.bbox.main : res.bbox.all];
+    sheets.forEach(function (b, si) {
+      var W = b[2] - b[0], H = b[3] - b[1];
+      var kw = texts.filter(function (t) { return inBox(t.x, t.y, b) && TB_KW.test(t.text.trim()); });
+      if (kw.length < 3) return;
+      var fx = kw.map(function (t) { return (t.x - b[0]) / W; }).sort(), fy = kw.map(function (t) { return (t.y - b[1]) / H; }).sort();
+      var mx = fx[fx.length >> 1], my = fy[fy.length >> 1], box = null;
+      segs = segs || segments(res);
+      if (mx > 0.65) {
+        var left = Math.min.apply(0, kw.filter(function (t) { return (t.x - b[0]) / W > 0.5; }).map(function (t) { return t.x; })) - 1, edge = null;
+        segs.forEach(function (g) { if (g.hz || g.y1 - g.y0 < H * 0.5 || g.x0 > left || g.x0 < left - W * 0.12 || !inBox(g.x0, (g.y0 + g.y1) / 2, b)) return; if (edge === null || g.x0 > edge) edge = g.x0; });
+        box = [edge === null ? left - W * 0.01 : edge, b[1], b[2], b[3]];
+      } else if (my < 0.35) {
+        var top = Math.max.apply(0, kw.filter(function (t) { return (t.y - b[1]) / H < 0.5; }).map(function (t) { return t.y + t.th; })) + 1, edge2 = null;
+        segs.forEach(function (g) { if (!g.hz || g.x1 - g.x0 < W * 0.5 || g.y0 < top || g.y0 > top + H * 0.12 || !inBox((g.x0 + g.x1) / 2, g.y0, b)) return; if (edge2 === null || g.y0 < edge2) edge2 = g.y0; });
+        box = [b[0], b[1], b[2], edge2 === null ? top + H * 0.01 : edge2];
+      }
+      if (box) out.push({ sheet: si, box: box });
+    });
+    return out;
+  }
+  function titleIssues(res, texts, strips, issues) {
+    strips.forEach(function (st) {
+      var tx = texts.filter(function (t) { return inBox(t.x, t.y, st.box); }), found = {};
+      tx.forEach(function (t) {
+        var raw = t.text.trim(), f = null;
+        TB_FIELDS.forEach(function (F) { if (!f && F[1].test(raw)) f = F; });
+        if (!f) return;
+        var rest = raw.replace(f[1], "").replace(/^[\s.:\-–=]+/, "").trim();
+        found[f[0]] = found[f[0]] || 0;
+        if (rest) { found[f[0]]++; return; }
+        var w = Math.max(raw.length * t.th * 0.75, t.th * 3);
+        var right = tx.filter(function (u) { return u !== t && Math.abs(u.y - t.y) < t.th * 0.8 && u.x > t.x + w * 0.6 && u.x < t.x + w + t.th * 30; })
+          .sort(function (a, c) { return a.x - c.x; })[0];
+        var below = tx.filter(function (u) { return u !== t && u.y < t.y - t.th * 0.3 && u.y > t.y - t.th * 3.5 && u.x > t.x - t.th * 2 && u.x < t.x + w + t.th; })
+          .sort(function (a, c) { return c.y - a.y; })[0];
+        var val = [right, below].filter(function (u) { return u && !TB_FIELDS.some(function (F) { return F[1].test(u.text.trim()); }) && /[A-Z0-9]/i.test(u.text); })[0];
+        if (val) { found[f[0]]++; return; }
+        if (found["__done" + f[0]]) return; found["__done" + f[0]] = 1;
+        var it0 = issue("Title block", "Major", res, t, "Title block: " + f[0] + " is not filled in.", { kind: "edit", note: "Fill in the " + f[0].toLowerCase() + " in the title block." });
+        it0.h = null; it0.r = t.th * 2.5; issues.push(it0);
+      });
+      TB_CORE.forEach(function (name) {
+        if (found[name] !== undefined) return;
+        var t = { x: (st.box[0] + st.box[2]) / 2, y: st.box[1] + (st.box[3] - st.box[1]) * 0.05, th: (st.box[2] - st.box[0]) * 0.02, text: "", raw: "" };
+        var it = issue("Title block", "Major", res, t, "Title block has no " + name.toLowerCase() + ".", { kind: "edit", note: "Add the " + name.toLowerCase() + " to the title block." });
+        it.h = null; issues.push(it);
+      });
+    });
+  }
+
+
+  // ---------- every column needs a footing: footing schedule vs foundation plan and column schedule ----------
+  function footingCoverage(res, texts, scheds, strips, issues) {
+    var fts = scheds.filter(function (s) { return s.kind === "footing"; }); if (!fts.length) return;
+    var ft = {}, cs = {};
+    fts.forEach(function (s) { s.rows.forEach(function (r) { ft[r.mark] = 1; }); });
+    scheds.forEach(function (s) { if (s.kind === "column") s.rows.forEach(function (r) { cs[r.mark] = 1; }); });
+    var fk = Object.keys(ft); if (!fk.length) return;
+    // only where footings are marked by their column marks (C1, LW1), not by footing types (F1)
+    if (fk.filter(function (m) { return cs[m] || /^(C|LW|SW|CW)\d/.test(m); }).length < fk.length * 0.5) return;
+    var boxes = scheds.map(function (s) { return s.box; }).concat(strips.map(function (s) { return s.box; }));
+    var done = {}, rects = null;
+    // drawn column / footing outline at a plan mark, for finding the schedule row it belongs to
+    function colAt(t) {
+      rects = rects || rectsOf(res).filter(function (r) { return !boxes.some(function (b) { return inBox(r.cx, r.cy, b); }); });
+      var best = null, bd = t.th * 5;
+      rects.forEach(function (r) {
+        if (Math.min(r.w, r.h) < t.th * 0.3 || Math.max(r.w, r.h) > t.th * 15) return;
+        var d = Math.hypot(Math.max(r.x0 - t.x, 0, t.x - r.x1), Math.max(r.y0 - t.y, 0, t.y - r.y1));
+        if (d <= bd && (!best || r.w * r.h < best.w * best.h)) best = r; // the smallest outline at the mark is the column
+      });
+      return best;
+    }
+    function ftgAround(c) {
+      return rects.filter(function (r) {
+        return r !== c && r.x0 < c.cx && r.x1 > c.cx && r.y0 < c.cy && r.y1 > c.cy && Math.min(r.w, r.h) >= Math.min(c.w, c.h) * 1.3 &&
+          Math.max(r.w, r.h) <= Math.max(c.w, c.h) * 15 && Math.abs(r.cx - c.cx) <= r.w * 0.3 && Math.abs(r.cy - c.cy) <= r.h * 0.3;
+      }).sort(function (a, b) { return a.w * a.h - b.w * b.h; })[0];
+    }
+    // the schedule row whose size matches what is drawn (mm, cm or m drawings)
+    function rowFor(scs, w, h, sizeOf) {
+      var hit = null;
+      [1, 10, 1000].some(function (k) {
+        scs.some(function (sc) { return sc.rows.some(function (r) { var z = sizeOf(r); if (z && same(w * k, h * k, z[0], z[1], false, 3)) { hit = { r: r, k: k, z: z }; return true; } }); });
+        return !!hit;
+      });
+      return hit;
+    }
+    function addTo(row, mk, msg, note, sev) {
+      var t = row.r.t, raw = t.raw || t.text;
+      issues.push(issue("Schedule", sev, res, t, msg, { kind: "replace", from: raw, to: raw + "," + mk, note: note }));
+    }
+    fts.forEach(function (sc) {
+      var sh = sheetOf(res, sc.box[0], sc.box[3]), found = {};
+      texts.forEach(function (t) {
+        if (sheetOf(res, t.x, t.y) !== sh || boxes.some(function (b) { return inBox(t.x, t.y, b, t.th); })) return;
+        var m = t.text.trim().toUpperCase().match(/^((?:C|LW|SW|CW)\d{1,3}[A-Z]?)$/); if (!m || ft[m[1]]) return;
+        (found[m[1]] = found[m[1]] || []).push(t);
+      });
+      Object.keys(found).forEach(function (mk) {
+        if (done[mk]) return; done[mk] = 1;
+        var at = found[mk], msg = mk + " is on the foundation plan" + (at.length > 1 ? " (" + at.length + " places)" : "") + " but is missing from the footing schedule.";
+        var c = null, f = null, row = null;
+        at.some(function (t) { c = colAt(t); f = c && ftgAround(c); row = f && rowFor(fts, f.w, f.h, function (r) { return r.nums && r.nums.length >= 2 ? r.nums : r.sizes && r.sizes[0]; }); return !!row; });
+        if (row) { addTo(row, mk, msg + " Its footing is drawn " + Math.round(f.w * row.k) + "X" + Math.round(f.h * row.k) + ", the same as " + row.r.t.text.trim() + ".", "Add " + mk + " to this row, or give it its own row.", "Critical"); return; }
+        var t0 = sc.titleText || at[0], it = issue("Schedule", "Critical", res, t0, msg, { kind: "edit", note: "Add " + mk + " to the footing schedule (or to the row of the footing it shares)." });
+        it.h = null; issues.push(it);
+      });
+    });
+    // columns on the plans (or footings) that the column schedule does not list
+    if (Object.keys(cs).length) {
+      var onPlans = {};
+      texts.forEach(function (t) {
+        if (boxes.some(function (b) { return inBox(t.x, t.y, b, t.th); })) return;
+        var m = t.text.trim().toUpperCase().match(/^((?:C|LW|SW|CW)\d{1,3}[A-Z]?)$/); if (!m || cs[m[1]] || !ft[m[1]]) return;
+        (onPlans[m[1]] = onPlans[m[1]] || []).push(t);
+      });
+      var csSheet = scheds.filter(function (s) { return s.kind === "column"; }).map(function (s) { return sheetOf(res, s.box[0], s.box[3]); })[0];
+      Object.keys(onPlans).forEach(function (mk) {
+        var at = onPlans[mk].slice().sort(function (a, c) { return (sheetOf(res, a.x, a.y) !== csSheet) - (sheetOf(res, c.x, c.y) !== csSheet); });
+        var msg = mk + " is on the plan" + (at.length > 1 ? " (" + at.length + " places)" : "") + " but is missing from the column schedule.";
+        var css = scheds.filter(function (s) { return s.kind === "column"; }), c = null, row = null;
+        at.some(function (t) { c = colAt(t); row = c && rowFor(css, c.w, c.h, function (r) { return r.sizes && r.sizes[0]; }); return !!row; });
+        if (row) { addTo(row, mk, msg + " It is drawn " + Math.round(c.w * row.k) + "X" + Math.round(c.h * row.k) + ", the same as " + row.r.t.text.trim() + ".", "Add " + mk + " to this column, or give it its own column.", "Critical"); }
+        else { var t0 = css[0].titleText || at[0], it = issue("Schedule", "Critical", res, t0, msg, { kind: "edit", note: "Add " + mk + " to the column schedule (or to the column it shares)." }); it.h = null; issues.push(it); }
+        done["cs" + mk] = 1;
+      });
+      fk.forEach(function (mk) {
+        if (cs[mk] || done["cs" + mk] || !/^(C|LW|SW|CW)\d/.test(mk)) return;
+        var sc = fts[0], t = sc.titleText || { x: sc.box[0], y: sc.box[3], th: (sc.box[3] - sc.box[1]) * 0.03, text: sc.title, raw: sc.title };
+        var it = issue("Schedule", "Major", res, t, mk + " is in the footing schedule but not in the column schedule.", { kind: "edit", note: "Add " + mk + " to the column schedule, or remove it from the footing schedule." });
+        it.h = null; issues.push(it);
+      });
+    }
+    Object.keys(cs).forEach(function (mk) {
+      if (ft[mk] || done[mk]) return; done[mk] = 1;
+      var sc = fts[0], t = sc.titleText || { x: sc.box[0], y: sc.box[3], th: (sc.box[3] - sc.box[1]) * 0.03, text: sc.title, raw: sc.title };
+      var it = issue("Schedule", "Major", res, t, mk + " is in the column schedule but has no footing in the footing schedule.",
+        { kind: "edit", note: "Add " + mk + " to the footing schedule, unless the column starts above foundation level." });
+      it.h = null; issues.push(it);
+    });
+  }
+
+  function check(res, dictWords) {
+    nextId = 1;
+    var texts = collectTexts(res), issues = [];
+    var scheds = findSchedules(res, texts);
+    scheduleIssues(res, texts, scheds, issues);
+    sectionIssues(res, texts, issues);
+    var strips = titleStrips(res, texts);
+    footingCoverage(res, texts, scheds, strips, issues);
+    levelIssues(res, texts, issues);
+    dimIssues(res, issues);
+    var d = makeDict(dictWords || []), sp = dictWords && dictWords.length ? spelling(res, texts, d) : [];
+    sp.forEach(function (o) {
+      o.at.forEach(function (t) {
+        var to = o.sugg[0] ? t.raw.replace(new RegExp("(^|[^A-Za-z]|%%[UuOo]|\\\\[LlOo])" + o.word + "(?![A-Za-z])", "g"), function (m0, pre) { return pre + o.sugg[0]; }) : null;
+        var it = issue("Spelling", "Minor", res, t, "\"" + o.word + "\" may be misspelt" + (o.sugg.length ? ": " + o.sugg.join(", ") + "?" : "."),
+          to && to !== t.raw ? { kind: "replace", from: t.raw, to: to, word: o.word, sugg: o.sugg } : { kind: "edit", note: "Correct the word if it is wrong.", word: o.word });
+        it.word = o.word; issues.push(it);
+      });
+    });
+    // the title block and notes strip: drop everything there except missing data
+    issues = issues.filter(function (it) { return it.x === undefined || !strips.some(function (st) { return inBox(it.x, it.y, st.box); }); });
+    sp = sp.filter(function (o) { o.at = o.at.filter(function (t) { return !strips.some(function (st) { return inBox(t.x, t.y, st.box); }); }); return o.at.length; });
+    titleIssues(res, texts, strips, issues);
+    var order = { Critical: 0, Major: 1, Minor: 2 };
+    issues.sort(function (a, b) { return order[a.sev] - order[b.sev] || a.sheet - b.sheet || a.id - b.id; });
+    issues.forEach(function (it, i) { it.no = i + 1; });
+    // member labels on the plans with the texts written next to them (for Claude's review)
+    var boxes = scheds.map(function (s) { return s.box; }), labels = [], seenL = {};
+    texts.forEach(function (t) {
+      if (labels.length >= 400 || t.text.length > 30 || boxes.some(function (bx) { return inBox(t.x, t.y, bx, t.th); })) return;
+      var m = t.text.toUpperCase().match(/^\s*([A-Z]{1,4}\d{1,3}[A-Z]?)\b/); if (!m || !familyOf(m[1])) return;
+      var near = texts.filter(function (u) { return u !== t && u.text.length <= 30 && Math.hypot(u.x - t.x, u.y - t.y) < t.th * 3 && /\d/.test(u.text); }).map(function (u) { return u.text; }).slice(0, 3);
+      var k = t.text + "|" + near.join("|") + "|" + sheetOf(res, t.x, t.y); if (seenL[k]) return; seenL[k] = 1;
+      labels.push({ sheet: sheetOf(res, t.x, t.y) + 1, label: t.text, beside: near });
+    });
+    return { issues: issues, schedules: scheds.map(function (s) { return { title: s.title, kind: s.kind, box: s.box, sheet: sheetOf(res, s.box[0], s.box[3]) + 1, marks: s.rows.map(function (r) { return r.mark; }),
+      rows: s.rows.map(function (r) { return { mark: r.mark, numbers: r.nums || [], sizes: (r.sizes || []).map(function (z) { return z[0] + "X" + z[1]; }) }; }) }; }), texts: texts, spelling: sp, labels: labels, strips: strips };
+  }
+
+  // ---------- corrections: patch TEXT / MTEXT / ATTRIB strings in a DXF by handle ----------
+  function patchDXF(dxf, fixes) {
+    var nl = dxf.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+    var L = dxf.split(/\r?\n/), want = {}, done = {};
+    fixes.forEach(function (f) { if (f.h) want[String(f.h).toUpperCase()] = f; });
+    for (var i = 0; i + 1 < L.length; i += 2) {
+      if (L[i].trim() !== "0") continue;
+      var type = L[i + 1].trim();
+      if (type !== "TEXT" && type !== "MTEXT" && type !== "ATTRIB") continue;
+      // find this entity's handle and its text groups
+      var j = i + 2, h = null, g1 = -1, g3 = [];
+      for (; j + 1 < L.length && L[j].trim() !== "0"; j += 2) {
+        var c = L[j].trim();
+        if (c === "5" && h === null) h = L[j + 1].trim().toUpperCase();
+        else if (c === "1" && g1 < 0) g1 = j + 1;
+        else if (c === "3" && type === "MTEXT") g3.push(j + 1);
+      }
+      var f = h && want[h];
+      if (f && g1 >= 0) {
+        if (type === "MTEXT") {
+          var full = g3.map(function (k) { return L[k]; }).join("") + L[g1];
+          var nu = full.split(f.from).join(f.to);
+          if (nu === full && f.word) nu = full.split(f.word).join(f.toWord || f.word);
+          var parts = []; while (nu.length > 250) { parts.push(nu.slice(0, 250)); nu = nu.slice(250); }
+          // rewrite: drop old 3-groups, put new chunks before group 1
+          var rebuilt = [];
+          for (var k = i; k < j; k += 2) {
+            var code = L[k].trim();
+            if (code === "3" && type === "MTEXT") continue;
+            if (k + 1 === g1) { parts.forEach(function (p) { rebuilt.push("  3", p); }); rebuilt.push(L[k], nu); continue; }
+            rebuilt.push(L[k], L[k + 1]);
+          }
+          L.splice.apply(L, [i, j - i].concat(rebuilt));
+          j = i + rebuilt.length;
+        } else {
+          var cur = L[g1], nv = cur.split(f.from).join(f.to);
+          if (nv === cur && f.word) nv = cur.split(f.word).join(f.toWord || f.word);
+          L[g1] = nv;
+        }
+        done[h] = true;
+      }
+      i = j - 2;
+    }
+    return { dxf: L.join(nl), applied: Object.keys(done).length };
+  }
+
+  var API = { check: check, rectsOf: rectsOf, patchDXF: patchDXF, collectTexts: collectTexts, expandMarks: expandMarks, zIssue: zIssue, flattenZ: function (dxf, ext) { return zWalk(dxf, true, ext); } };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgCheck = API;
+})(this);
+</script>
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const R = window.DwgRender, K = window.DwgCheck;
+const S = { lib: null, mod: null, res: null, out: null, issues: [], src: null, dxf: null, name: "drawing", busy: false, filter: "all", sel: null, view: null, words: null };
+const inHost = !!(window.claude && typeof window.claude.use === "function");
+let dlNS = null, sample = null;
+if (inHost) {
+  window.claude.use("downloads").then(d => { dlNS = d; }).catch(() => {});
+  window.claude.use("sample").then(s => { sample = s; refreshButtons(); }).catch(() => {});
+}
+const msg = (t, err) => { $("msg").textContent = t || ""; $("msg").className = "msg" + (err ? " err" : ""); };
+const step = (i, st, text) => { const li = $("s" + i); li.className = st || ""; if (text) li.textContent = text; };
+const bar = p => { $("barFill").style.width = Math.round(p * 100) + "%"; };
+const tick = () => new Promise(r => setTimeout(r, 30));
+const safe = t => String(t).replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function fetchProgress(url, total, onp) {
+  const res = await fetch(url); if (!res.ok) throw new Error("HTTP " + res.status);
+  const len = +res.headers.get("Content-Length") || total;
+  if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+  const rd = res.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onp(got, len); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+let measured = false;
+function setMeasureOnce() {
+  if (measured || !window.jspdf) return; measured = true;
+  const m = new window.jspdf.jsPDF({ unit: "mm" }); m.setFontSize(100);
+  const cap = 100 * 0.718 * 25.4 / 72, cache = new Map();
+  R.setMeasure(str => { let v = cache.get(str); if (v === undefined) { v = m.getTextWidth(R.pdfSafe(str)) / cap; if (cache.size < 50000) cache.set(str, v); } return v; });
+}
+async function engine() {
+  if (S.lib) return S.lib;
+  step(0, "run");
+  const mod = await import("./lib/dist/libredwg-web.js");
+  const bin = await fetchProgress("./lib/wasm/libredwg-web.wasm", 7840316, (g, t) => { bar(g / t * 0.5); step(0, "run", `Load reader ${(g / 1048576).toFixed(1)} of ${(t / 1048576).toFixed(1)} MB`); });
+  const inst = await mod.createModule({ wasmBinary: bin.buffer, print: () => {}, printErr: () => {} });
+  S.lib = mod.LibreDwg.createByWasmInstance(inst); S.mod = mod;
+  if (!S.words) { try { S.words = (await (await fetch("./lib/words.txt")).text()).split("\n"); } catch (e) { S.words = []; } }
+  step(0, "done", "Reader ready");
+  return S.lib;
+}
+
+// ---------- my dictionary: Indian names, places and office terms the spelling check accepts ----------
+const BUILTIN = ("shahabad shahbad kota kotah cuddapah kadappa kadapa tandur malad jambha murum murrum laterite basalt trap chajja chhajja chhaja chajjas otta nahani pardi pardy pardis sajja jali jaali " +
+  "pucca pukka kachha kutcha nalla nallah nala nallas tremix ips dado gola chowk wadi pada gaon nagar marg peth taluka tal hissa gut cts survey " +
+  "shree shri sri mandir ganesh bhavan bhawan sadan niwas nivas kunj vihar complex chs " +
+  "airoli vashi nerul belapur kharghar panvel ulwe dronagiri ghansoli rabale mahape turbhe koparkhairane sanpada juinagar seawoods taloja kalamboli kamothe " +
+  "thane mumbai bhiwandi kalyan dombivli ambernath badlapur mira bhayandar vasai virar palghar boisar pune nashik aurangabad nagpur khopoli lonavala " +
+  "maharashtra gujarat goa karnataka surat vapi silvassa daman bharuch ankleshwar vadodara ahmedabad " +
+  "cidco midc nmmc tmc kdmc mbmc vvmc pmc pcmc mcgm bmc mhada sra mmrda naina msedcl mseb irc morth nhai pwd cpwd bis nbc ").split(" ");
+const DKEY = "creator-drawing-checker-words";
+let MY = (() => { try { const v = JSON.parse(localStorage.getItem(DKEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } })();
+const saveMy = () => { try { localStorage.setItem(DKEY, JSON.stringify(MY)); return true; } catch (e) { return false; } };
+const parseWords = t => String(t || "").split(/[\s,;]+/).map(w => w.trim().toLowerCase().replace(/[^\p{L}']/gu, "")).filter(w => w.length > 1);
+function addWords(list) { let n = 0; parseWords(list.join(" ")).forEach(w => { if (!MY.includes(w)) { MY.push(w); n++; } }); MY.sort(); saveMy(); return n; }
+// true drawing extents for the corrected DXF: line work, fills and text insertion points (text width is only estimated here)
+function drawExt() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { if (!isFinite(x) || !isFinite(y)) return; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+  for (const p of S.res.prims) {
+    if (p.k === 1) for (let i = 0; i < p.p.length; i += 2) add(p.p[i], p.p[i + 1]);
+    else if (p.k === 2) p.r.forEach(r => { for (let i = 0; i < r.length; i += 2) add(r[i], r[i + 1]); });
+    else add(p.x, p.y);
+  }
+  return isFinite(x0) ? [x0, y0, x1, y1] : null;
+}
+const dictWords = () => S.words && S.words.length ? S.words.concat(BUILTIN, MY) : [];
+function dismissKnown() {
+  const set = new Set(BUILTIN.concat(MY));
+  let n = 0;
+  S.issues.forEach(it => {
+    if (it.cat !== "Spelling" || it.status !== "open" || !it.word) return;
+    const w = it.word.toLowerCase();
+    if (set.has(w) || set.has(w.replace(/'s$/, "")) || set.has(w.replace(/e?s$/, ""))) { it.status = "ignored"; n++; }
+  });
+  if (S.out) { renderList(); summary(); refreshButtons(); render(); }
+  return n;
+}
+
+
+async function handle(file) {
+  if (S.busy) return; S.busy = true;
+  S.name = file.name.replace(/\.[^.]+$/, ""); const isDxf = /\.dxf$/i.test(file.name);
+  $("fname").textContent = file.name + " · " + (file.size / 1048576).toFixed(2) + " MB"; $("bClr").hidden = false;
+  ["bAI", "bPdf", "bDxf"].forEach(id => $(id).disabled = true); msg("");
+  step(1, "", "Read drawing"); step(2, "", "Run checks");
+  try {
+    const lib = await engine();
+    const buf = await file.arrayBuffer();
+    bar(0.6); step(1, "run"); await tick();
+    let ptr;
+    if (isDxf) { S.src = new TextDecoder("utf-8").decode(buf); ptr = lib.dwg_read_data(S.src, S.mod.Dwg_File_Type.DXF); }
+    else { ptr = lib.dwg_read_data(buf.slice(0), S.mod.Dwg_File_Type.DWG); S.src = null; }
+    if (!ptr) throw new Error("This file could not be read as a drawing.");
+    const db = lib.convert(ptr); lib.dwg_free(ptr);
+    if (!isDxf) { // DXF copy of the DWG, for corrections
+      try {
+        const W = lib.wasmInstance; W.FS.writeFile("in.dwg", new Uint8Array(buf));
+        const e = W.dwg_write_dxf("in.dwg", "out.dxf");
+        if (W.FS.analyzePath("out.dxf", false).exists && !(e & 128)) S.src = new TextDecoder("utf-8").decode(W.FS.readFile("out.dxf"));
+        try { W.FS.unlink("in.dwg"); W.FS.unlink("out.dxf"); } catch (x) {}
+      } catch (e) { S.src = null; }
+    }
+    setMeasureOnce();
+    S.res = R.build(db, { plotFlag: !isDxf });
+    step(1, "done", `Read drawing · ${S.res.prims.length.toLocaleString("en-IN")} items · ${S.res.sheets.length || 1} sheet${S.res.sheets.length > 1 ? "s" : ""}`);
+    bar(0.85); step(2, "run"); await tick();
+    S.out = K.check(S.res, dictWords());
+    S.issues = S.out.issues;
+    const zi = K.zIssue(S.src, drawExt()); if (zi) { S.issues.push(zi); renumber(); }
+    step(2, "done", `Checks done · ${S.out.schedules.length} schedules read · ${S.issues.length} findings`);
+    bar(1);
+    $("empty").hidden = true; $("vT").textContent = file.name;
+    S.sel = null; fitView(); render(); renderList(); summary(); refreshButtons();
+  } catch (e) {
+    [0, 1, 2].forEach(i => { if ($("s" + i).className === "run") $("s" + i).className = "err"; });
+    msg((e && e.message) || "The drawing could not be checked.", true);
+  } finally { S.busy = false; }
+}
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) handle(f); e.target.value = ""; });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) handle(f); });
+
+// Clear: back to an empty checker (the reader stays loaded)
+$("bClr").onclick = () => {
+  if (S.busy) return;
+  Object.assign(S, { res: null, out: null, issues: [], src: null, view: null, sel: null, name: "drawing" });
+  $("fname").textContent = ""; $("bClr").hidden = true;
+  step(1, "", "Read drawing"); step(2, "", "Run checks"); bar(0);
+  $("verdict").textContent = "No drawing checked yet"; $("verdict").className = "verdict"; $("counts").innerHTML = "";
+  $("vT").textContent = "Drawing"; $("empty").hidden = false;
+  const c = cv.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); cv.style.transform = "";
+  $("items").innerHTML = '<p class="nar" style="color:var(--mute)">Errors will be listed here, most serious first.</p>';
+  refreshButtons(); msg("Cleared. Choose another drawing.");
+};
+
+function refreshButtons() {
+  const has = !!S.out;
+  $("bAI").disabled = !has || !sample; $("bAI").hidden = !inHost;
+  $("bPdf").disabled = !has;
+  $("bDxf").disabled = !has || !S.src || !S.issues.some(i => i.status === "fixed");
+}
+function summary() {
+  const open = S.issues.filter(i => i.status === "open");
+  const c = { Critical: 0, Major: 0, Minor: 0 }; open.forEach(i => c[i.sev]++);
+  const fixed = S.issues.filter(i => i.status === "fixed").length;
+  const v = $("verdict");
+  if (c.Critical > 5) { v.textContent = "Re-draft required"; v.className = "verdict bad"; }
+  else if (c.Critical || c.Major) { v.textContent = "Issue after corrections"; v.className = "verdict mid"; }
+  else { v.textContent = "Fit for issue"; v.className = "verdict good"; }
+  $("counts").innerHTML = "";
+  [["c", c.Critical + " Critical"], ["m", c.Major + " Major"], ["", c.Minor + " Minor"], ["f", fixed + " fixed"]].forEach(([k, t]) => { const s = document.createElement("span"); s.className = k; s.textContent = t; $("counts").appendChild(s); });
+}
+
+// ---------- snapshots: drawing around an error with a red cloud and its number ----------
+function snapshot(it, W, H, mono) {
+  W = W || 640; H = H || 360;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  const half = Math.max(it.r * 2.6, (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.025);
+  const s = W / (2 * half), tx = W / 2 - it.x * s, ty = H / 2 + it.y * s;
+  R.draw(ctx, S.res, { s, tx, ty, dpr: 1, pxPerPaperMM: 2.2, paperS: s / 2.2 }, { mono: !!mono, lw: "thin", noBg: true });
+  const rr = Math.max(18, it.r * s * 1.15);
+  ctx.setLineDash([]); ctx.strokeStyle = "#c8102e"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(W / 2, H / 2, rr * 1.25, rr * 0.85, 0, 0, Math.PI * 2); ctx.stroke();
+  const lab = String(it.no); ctx.font = "700 18px Archivo, Arial, sans-serif"; const tw = ctx.measureText(lab).width + 14;
+  const lx = Math.min(W - tw - 4, W / 2 + rr * 1.1), ly = Math.max(4, H / 2 - rr * 0.85 - 26);
+  ctx.fillStyle = "#c8102e"; ctx.fillRect(lx, ly, tw, 26); ctx.fillStyle = "#fff"; ctx.fillText(lab, lx + 7, ly + 19);
+  return c;
+}
+
+// ---------- issue list ----------
+function visible(it) {
+  const f = S.filter;
+  if (f === "all") return true; if (f === "open") return it.status === "open";
+  return it.sev === f || it.cat === f;
+}
+function renderList() {
+  const box = $("items"); box.innerHTML = "";
+  const list = S.issues.filter(visible);
+  if (!list.length) { const p = document.createElement("p"); p.className = "nar"; p.style.color = "var(--mute)"; p.textContent = S.issues.length ? "Nothing in this filter." : "No errors found by the checks. Try Review with Claude for a second look."; box.appendChild(p); return; }
+  list.forEach(it => box.appendChild(card(it)));
+}
+function card(it) {
+  const el = document.createElement("article"); el.className = "card" + (it === S.sel ? " sel" : "") + (it.status !== "open" ? " done" : ""); el.dataset.sev = it.sev; el.id = "card" + it.id;
+  const head = document.createElement("div"); head.className = "ch";
+  head.innerHTML = `<div class="no">${it.no}</div><div class="ct"><b></b><div class="meta nar"><span class="tag ${it.sev}">${it.sev}</span>${esc(it.cat)} · ${esc(it.where)}</div></div>` +
+    (it.status !== "open" ? `<span class="state ${it.status}">${it.status === "fixed" ? "Fixed" : "Ignored"}</span>` : "");
+  head.querySelector("b").textContent = it.msg;
+  head.onclick = () => select(it, true);
+  el.appendChild(head);
+  if (it.x !== undefined) {
+    const img = snapshot(it, 640, 340); img.className = "snap"; img.title = "Show on drawing"; img.onclick = () => select(it, true);
+    el.appendChild(img);
+  }
+  const fx = document.createElement("div"); fx.className = "fix";
+  if (it.ai) { const a = document.createElement("div"); a.className = "ai"; a.textContent = "Claude: " + it.ai; fx.appendChild(a); }
+  if (it.fix && it.fix.note) { const n = document.createElement("div"); n.className = "note"; n.textContent = it.fix.note; fx.appendChild(n); }
+  if (it.h && it.status === "open" && it.fix) {
+    const inp = document.createElement("input"); inp.value = it.fix.kind === "replace" ? it.fix.to : (it.text || ""); inp.setAttribute("aria-label", "Corrected text");
+    const row = document.createElement("div"); row.className = "row";
+    const ok = document.createElement("button"); ok.className = "btn ok"; ok.textContent = it.fix.kind === "replace" ? "Apply fix" : "Apply edit";
+    const ig = document.createElement("button"); ig.className = "btn sec"; ig.textContent = "Ignore";
+    ok.onclick = () => { if (inp.value === it.text) { msg("The text is unchanged."); return; } it.status = "fixed"; it.newText = inp.value; afterChange(it); };
+    ig.onclick = () => { it.status = "ignored"; afterChange(it); };
+    row.append(ok, ig);
+    if (it.cat === "Spelling" && it.word) {
+      const ad = document.createElement("button"); ad.className = "btn sec"; ad.textContent = "Add word"; ad.title = "Add " + it.word + " to my dictionary";
+      ad.onclick = () => { addWords([it.word]); const n = dismissKnown(); msg(`"${it.word}" added to your dictionary` + (n > 1 ? `; ${n} findings cleared.` : ".")); };
+      row.append(ad);
+    }
+    fx.append(inp, row);
+    if (it.blk) { const n = document.createElement("div"); n.className = "note"; n.textContent = "This text is inside a block; the fix changes every copy of the block."; fx.appendChild(n); }
+  } else if (it.status === "open" && it.fix && it.fix.kind === "flatten") {
+    const row = document.createElement("div"); row.className = "row";
+    const ok = document.createElement("button"); ok.className = "btn ok"; ok.textContent = "Apply fix";
+    const ig = document.createElement("button"); ig.className = "btn sec"; ig.textContent = "Ignore";
+    ok.onclick = () => { it.status = "fixed"; it.newText = "every Z set to 0, extents corrected"; afterChange(it); };
+    ig.onclick = () => { it.status = "ignored"; afterChange(it); };
+    row.append(ok, ig); fx.append(row);
+  } else if (it.status === "open") {
+    const row = document.createElement("div"); row.className = "row";
+    const ig = document.createElement("button"); ig.className = "btn sec"; ig.textContent = "Mark as checked";
+    ig.onclick = () => { it.status = "ignored"; afterChange(it); }; row.append(ig); fx.append(row);
+  } else {
+    const row = document.createElement("div"); row.className = "row";
+    const un = document.createElement("button"); un.className = "btn sec"; un.textContent = "Undo";
+    un.onclick = () => { it.status = "open"; delete it.newText; afterChange(it); }; row.append(un); fx.append(row);
+  }
+  el.appendChild(fx);
+  return el;
+}
+function afterChange(it) {
+  const old = $("card" + it.id); if (old) old.replaceWith(card(it));
+  summary(); refreshButtons(); render();
+}
+function select(it, zoom) {
+  S.sel = it;
+  document.querySelectorAll(".card.sel").forEach(c => c.classList.remove("sel"));
+  const c = $("card" + it.id); if (c) c.classList.add("sel");
+  if (zoom && it.x !== undefined) zoomTo(it);
+  if (window.matchMedia("(max-width:980px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("filters").querySelectorAll("button").forEach(b => b.onclick = () => {
+  $("filters").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  S.filter = b.dataset.f; renderList();
+});
+
+// ---------- drawing view with numbered markers ----------
+const cv = $("cv"), stage = $("stage");
+function fitView() {
+  if (!S.res) return; const b = S.res.bbox.outliers ? S.res.bbox.main : S.res.bbox.all, r = stage.getBoundingClientRect();
+  const s = Math.min((r.width - 30) / (b[2] - b[0] || 1), (r.height - 30) / (b[3] - b[1] || 1));
+  S.view = { s, x: (r.width - (b[2] - b[0]) * s) / 2 - b[0] * s, y: (r.height + (b[3] - b[1]) * s) / 2 + b[1] * s };
+}
+function zoomTo(it) {
+  const r = stage.getBoundingClientRect(), half = Math.max(it.r * 3, (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.03);
+  const s = Math.min(r.width, r.height) / (2 * half);
+  S.view = { s, x: r.width / 2 - it.x * s, y: r.height / 2 + it.y * s }; render();
+}
+function render() {
+  if (!S.res || !S.view) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = stage.getBoundingClientRect();
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); cv.style.transform = "";
+  const ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  const s = S.view.s * dpr, tx = S.view.x * dpr, ty = S.view.y * dpr;
+  const ppm = 1.6 * dpr;
+  R.draw(ctx, S.res, { s, tx, ty, dpr, pxPerPaperMM: ppm, paperS: s / ppm }, { mono: false, lw: "thin", noBg: true });
+  ctx.setLineDash([]);
+  S.issues.forEach(it => {
+    if (it.x === undefined || it.status === "ignored") return;
+    const X = tx + it.x * s, Y = ty - it.y * s, rr = Math.max(9 * dpr, it.r * s);
+    const on = it === S.sel;
+    ctx.strokeStyle = it.status === "fixed" ? "#11703a" : "#c8102e"; ctx.lineWidth = (on ? 3.5 : 2) * dpr;
+    ctx.beginPath(); ctx.ellipse(X, Y, rr * 1.2, rr * 0.85, 0, 0, Math.PI * 2); ctx.stroke();
+    const lab = String(it.no); ctx.font = `700 ${12 * dpr}px Archivo, Arial, sans-serif`; const tw = ctx.measureText(lab).width + 8 * dpr;
+    ctx.fillStyle = it.status === "fixed" ? "#11703a" : "#c8102e"; ctx.fillRect(X + rr, Y - rr - 16 * dpr, tw, 16 * dpr);
+    ctx.fillStyle = "#fff"; ctx.fillText(lab, X + rr + 4 * dpr, Y - rr - 4 * dpr);
+  });
+}
+function zoomAt(f, cx, cy) { const v = S.view; if (!v) return; const ns = Math.max(1e-9, v.s * f), k = ns / v.s; v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.s = ns; render(); }
+$("zIn").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.6, r.width / 2, r.height / 2); };
+$("zOut").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1 / 1.6, r.width / 2, r.height / 2); };
+$("zFit").onclick = () => { fitView(); render(); };
+stage.addEventListener("wheel", e => { if (!S.view) return; e.preventDefault(); const r = stage.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+const pts = new Map(); let g = null, downAt = null;
+function gStart() { const a = [...pts.values()], r = stage.getBoundingClientRect(); const c = a.length > 1 ? { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } : a[0]; g = { c0: { x: c.x - r.left, y: c.y - r.top }, d0: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0, sc: 1, dx: 0, dy: 0 }; }
+stage.addEventListener("pointerdown", e => { if (!S.view) return; stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (g) gEnd(); gStart(); downAt = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+stage.addEventListener("pointermove", e => {
+  if (!g || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const a = [...pts.values()], r = stage.getBoundingClientRect();
+  const c = a.length > 1 ? { x: (a[0].x + a[1].x) / 2 - r.left, y: (a[0].y + a[1].y) / 2 - r.top } : { x: a[0].x - r.left, y: a[0].y - r.top };
+  g.sc = a.length > 1 && g.d0 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / g.d0 : 1; g.dx = c.x - g.c0.x * g.sc; g.dy = c.y - g.c0.y * g.sc;
+  cv.style.transform = `translate(${g.dx}px,${g.dy}px) scale(${g.sc})`;
+});
+function gEnd() { if (!g || !S.view) { g = null; return; } const v = S.view; v.x = v.x * g.sc + g.dx; v.y = v.y * g.sc + g.dy; v.s *= g.sc; g = null; render(); }
+["pointerup", "pointercancel"].forEach(ev => stage.addEventListener(ev, e => {
+  const tap = downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6 && Date.now() - downAt.t < 400 && pts.size === 1;
+  pts.delete(e.pointerId); gEnd(); if (pts.size) gStart();
+  if (tap && S.view) { // tap on a marker selects its error
+    const r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, bd = 30;
+    S.issues.forEach(it => { if (it.x === undefined) return; const X = S.view.x + it.x * S.view.s, Y = S.view.y - it.y * S.view.s; const d = Math.hypot(X - px, Y - py); if (d < bd) { bd = d; best = it; } });
+    if (best) { S.filter = "all"; $("filters").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === "all" ? "true" : "false")); renderList(); select(best, false); render(); const c = $("card" + best.id); if (c) c.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+  }
+}));
+new ResizeObserver(() => { if (S.res) render(); }).observe(stage);
+
+// ---------- Claude review ----------
+function sheetImages(maxN) {
+  const boxes = S.res.sheets.length ? S.res.sheets.map(s => s.box) : [S.res.bbox.outliers ? S.res.bbox.main : S.res.bbox.all];
+  return boxes.slice(0, maxN).map((b, i) => {
+    const W = 1600, H = Math.round(W * (b[3] - b[1]) / (b[2] - b[0])) || 1100, Hc = Math.min(H, 1600);
+    const c = document.createElement("canvas"); c.width = W; c.height = Hc;
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, Hc);
+    const s = Math.min(W / (b[2] - b[0]), Hc / (b[3] - b[1]));
+    R.draw(ctx, S.res, { s, tx: -b[0] * s, ty: b[3] * s, dpr: 1, pxPerPaperMM: 1.5, paperS: s / 1.5 }, { mono: true, lw: "thin", noBg: true });
+    return { i, box: b, canvas: c, s };
+  });
+}
+const toBlob = c => new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+$("bAI").onclick = async () => {
+  if (!sample || !S.out) return;
+  $("bAI").disabled = true; msg("Claude is reviewing the spellings…");
+  try {
+    // 1. spelling: confirm or dismiss each flagged word
+    const sp = S.out.spelling.slice(0, 150).map(o => ({ word: o.word, context: o.at.slice(0, 2).map(t => t.text.slice(0, 90)) }));
+    if (sp.length) {
+      const ans = await sample.json("You are checking text on Indian structural engineering drawings (RCC and steel). For each flagged word decide if it is a real spelling mistake. " +
+        "Proper names (people, places, firms), drawing abbreviations (BOTT, REINF, THK, CONN) and accepted Indian/British spellings are NOT mistakes. " +
+        "Reply with only a JSON array of {\"word\": string, \"mistake\": boolean, \"correct\": string, \"why\": string} with one object per word, keeping the word exactly as given; correct is the corrected word in the same letter case, or \"\" when not a mistake; why is at most 8 words.\n\n" +
+        JSON.stringify(sp), { modelTier: "default" });
+      const map = new Map((Array.isArray(ans) ? ans : []).map(a => [String(a.word).toLowerCase(), a]));
+      S.issues.forEach(it => {
+        if (it.cat !== "Spelling" || it.status !== "open") return;
+        const a = map.get(String(it.word || "").toLowerCase()); if (!a) return;
+        if (!a.mistake) { it.status = "ignored"; it.ai = "not a mistake" + (a.why ? " (" + a.why + ")" : ""); return; }
+        it.ai = "spelling mistake" + (a.why ? ": " + a.why : ""); it.sev = "Minor";
+        if (a.correct) { const to = it.text.split(it.word).join(String(a.correct)); it.fix = { kind: "replace", from: it.text, to, word: it.word, sugg: [String(a.correct)] }; it.msg = `"${it.word}" is misspelt: ${a.correct}.`; }
+      });
+    }
+    renderList(); summary();
+    // 2. look at the sheets: sections, schedules vs plans, other drafting errors
+    const lim = await sample.limits().catch(() => null);
+    if (lim && lim.images) {
+      msg("Claude is looking at the sheets (this takes up to a minute)…");
+      const imgs = sheetImages(Math.min(lim.images.maxCount, 6));
+      const blobs = await Promise.all(imgs.map(x => toBlob(x.canvas)));
+      const known = S.issues.filter(i => i.cat !== "Spelling").map(i => ({ sheet: i.where, msg: i.msg }));
+      const facts = { schedules: S.out.schedules.map(s => ({ sheet: s.sheet, title: s.title, kind: s.kind, rows: s.rows.slice(0, 80) })),
+        plan_labels: (S.out.labels || []).slice(0, 300), already_found: known.slice(0, 60) };
+      const prompt = "You are the senior checker of a structural consultancy in India. The images are the sheets of one drawing (image 1 = sheet 1, and so on), plotted black on white. " +
+        "Find drafting errors a site engineer would query, focusing on: (a) section and detail references: every section cut mark on a plan has its section drawn and every drawn section has a cut mark; section/detail titles match their callouts; " +
+        "(b) members shown on plans versus the schedules: marks missing from schedules, marks with no member, and above all sizes that disagree - compare every size or thickness in plan_labels (the label and the texts beside it) with the schedule rows (beam numbers are width then depth, footing numbers are L, B, D, slab number is thickness), and on the images compare drawn column and footing outlines with the schedule sizes; (c) obvious drafting slips: missing dimensions or bar callouts in a section, overlapping text, wrong or duplicate marks. " +
+        "In the title block and the general-notes strip report only data that is missing (an empty drawn, checked, approved, date, revision, drawing no., client or project field); ignore spelling, names and wording there. Do not repeat the items listed in already_found. Only report what you can actually see; skip anything you are unsure of. " +
+        "Reply with only a JSON array (at most 25 items) of {\"sheet\": number (1-based image), \"x\": number, \"y\": number, \"severity\": \"Critical\"|\"Major\"|\"Minor\", \"category\": \"Section\"|\"Schedule\"|\"Drafting\", \"error\": string, \"correction\": string}, " +
+        "where x and y are the position of the error as fractions (0 to 1) of the image width and height, measured from the top-left corner.\n\nData read from the drawing: " + JSON.stringify(facts).slice(0, 60000);
+      const found = await sample.json(prompt, { images: blobs, modelTier: "default" });
+      let added = 0;
+      (Array.isArray(found) ? found : []).forEach(f => {
+        const im = imgs[(Number(f.sheet) || 1) - 1]; if (!im) return;
+        const fx = Math.min(1, Math.max(0, Number(f.x) || 0.5)), fy = Math.min(1, Math.max(0, Number(f.y) || 0.5));
+        const x = im.box[0] + fx * (im.canvas.width / im.s), y = im.box[3] - fy * (im.canvas.height / im.s);
+        const inStrip = (S.out.strips || []).some(st => x >= st.box[0] && x <= st.box[2] && y >= st.box[1] && y <= st.box[3]);
+        if (inStrip && !/missing|not filled|blank|empty|no /i.test(String(f.error || ""))) return; // title block: only missing data
+        const sev = ["Critical", "Major", "Minor"].includes(f.severity) ? f.severity : "Major";
+        const sh = S.res.sheets[im.i];
+        S.issues.push({ id: 10000 + S.issues.length, cat: ["Section", "Schedule"].includes(f.category) ? f.category : "Drafting", sev, sheet: im.i,
+          where: sh ? "Sheet " + sh.no + (sh.name ? " (" + sh.name + ")" : "") : "Drawing", x, y, r: (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.012,
+          msg: String(f.error || "").slice(0, 300), fix: { kind: "edit", note: "Suggested: " + String(f.correction || "").slice(0, 300) }, status: "open", ai: "found on the sheet image; check before acting" });
+        added++;
+      });
+      renumber();
+      msg(`Claude review done: ${added} more finding${added === 1 ? "" : "s"} from the sheets. Spellings that are names or abbreviations were dismissed.`);
+    } else msg("Claude checked the spellings. This view cannot send sheet images, so the visual review was skipped.");
+  } catch (e) {
+    const c = e && e.code;
+    msg(c === "not_granted" || c === "sampling_disabled" ? "Claude review is not allowed for this page." : c === "rate_limited" ? "Claude is busy or your usage limit is reached. Try again later." : c === "cancelled" ? "Review stopped." : "Claude review could not finish. You can try again.", true);
+  } finally { refreshButtons(); renderList(); summary(); render(); }
+};
+function renumber() {
+  const order = { Critical: 0, Major: 1, Minor: 2 };
+  S.issues.sort((a, b) => order[a.sev] - order[b.sev] || (a.sheet - b.sheet) || a.id - b.id);
+  S.issues.forEach((it, i) => it.no = i + 1);
+}
+
+// ---------- downloads ----------
+function localSave(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+async function save(name, data) {
+  if (dlNS) {
+    try { await dlNS.save({ filename: name, data }); msg("Saved " + name); }
+    catch (e) { const c = e && e.code; msg(c === "declined" ? "Download cancelled." : c === "host_unavailable" ? "This app can't save files. Open the page in a browser." : "Download is not available here.", c !== "declined"); }
+  } else if (!inHost) { localSave(name, data instanceof Blob ? data : new Blob([data])); msg("Saved " + name); }
+  else msg("Download is getting ready. Try again in a moment.", true);
+}
+// ---------- my dictionary panel ----------
+const dlg = $("dict");
+const dictCount = () => { $("dictN").textContent = MY.length ? `${MY.length} word${MY.length === 1 ? "" : "s"} of your own. Kept in this browser; use Export to share the list with the office.` : "No words of your own yet. They are kept in this browser; use Export / Import to share with the office."; };
+$("bDict").onclick = () => { $("dictTx").value = MY.join("\n"); dictCount(); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); };
+$("dClose").onclick = () => dlg.close ? dlg.close() : dlg.removeAttribute("open");
+$("dSave").onclick = () => {
+  MY = []; addWords([$("dictTx").value]); $("dictTx").value = MY.join("\n"); dictCount();
+  const n = dismissKnown();
+  msg(`Dictionary saved: ${MY.length} word${MY.length === 1 ? "" : "s"}.` + (n ? ` ${n} spelling finding${n === 1 ? "" : "s"} cleared.` : "") + (saveMy() ? "" : " This browser could not keep it; export the list."));
+  if (dlg.close) dlg.close();
+};
+$("dExp").onclick = () => save("Drawing checker dictionary.txt", new Blob([MY.join("\n")], { type: "text/plain" }));
+$("dImp").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const have = parseWords($("dictTx").value), add = parseWords(await f.text());
+  $("dictTx").value = [...new Set(have.concat(add))].sort().join("\n");
+  $("dictN").textContent = `${add.length} word${add.length === 1 ? "" : "s"} read from ${f.name}. Press Save to keep them.`;
+});
+
+$("bDxf").onclick = async () => {
+  const fixes = S.issues.filter(i => i.status === "fixed" && i.h).map(i => ({ h: i.h, from: i.text, to: i.newText }));
+  const flat = S.issues.some(i => i.status === "fixed" && i.fix && i.fix.kind === "flatten");
+  if ((!fixes.length && !flat) || !S.src) return;
+  msg("Writing corrected DXF…"); await tick();
+  const p = fixes.length ? K.patchDXF(S.src, fixes) : { dxf: S.src, applied: 0 };
+  const zf = flat ? K.flattenZ(p.dxf, drawExt()) : null; if (zf) p.dxf = zf.dxf;
+  const name = safe(S.name + " corrected") + ".dxf";
+  if (inHost) { const zip = new JSZip(); zip.file(name, p.dxf); await save(safe(S.name + " corrected DXF") + ".zip", await zip.generateAsync({ type: "blob", compression: "DEFLATE" })); }
+  else await save(name, new Blob([p.dxf]));
+  msg(`Corrected DXF: ${p.applied} text${p.applied === 1 ? "" : "s"} changed.` + (zf ? ` ${zf.n.toLocaleString("en-IN")} Z values set to 0` + (zf.ex ? ", drawing extents corrected." : ".") : "") + (p.applied < fixes.length ? ` ${fixes.length - p.applied} could not be found in the DXF.` : ""));
+};
+$("bPdf").onclick = async () => {
+  if (!S.out) return; msg("Making the check list PDF…"); await tick();
+  try {
+    const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const W = 297, today = new Date(), d = today.getDate() + "-" + (today.getMonth() + 1) + "-" + today.getFullYear();
+    const open = S.issues.filter(i => i.status === "open"), c = { Critical: 0, Major: 0, Minor: 0 }; open.forEach(i => c[i.sev]++);
+    const head = () => { doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(18, 20, 22); doc.text("DRAWING CHECK LIST", 12, 14); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(R.pdfSafe(S.name) + "   |   checked " + d + "   |   Creator Consultant   |   Drawing Checker Version 1.010", 12, 19.5); doc.setDrawColor(18, 20, 22); doc.setLineWidth(0.4); doc.line(12, 22, W - 12, 22); };
+    head();
+    doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Verdict: " + $("verdict").textContent, 12, 30);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    doc.text(`Open: ${c.Critical} Critical, ${c.Major} Major, ${c.Minor} Minor.   Fixed: ${S.issues.filter(i => i.status === "fixed").length}.   Marked checked / ignored: ${S.issues.filter(i => i.status === "ignored").length}.`, 12, 36);
+    doc.text("Critical = would cause wrong construction. Major = site will query. Minor = presentation.", 12, 41.5);
+    let y = 48; const rowH = 52;
+    const list = S.issues.filter(i => i.status !== "ignored" || i.ai);
+    for (const it of list) {
+      if (y + rowH > 200) { doc.addPage(); head(); y = 28; }
+      const img = it.x !== undefined ? snapshot(it, 560, 300, true).toDataURL("image/jpeg", 0.82) : null;
+      doc.setDrawColor(190); doc.setLineWidth(0.2); doc.rect(12, y, W - 24, rowH - 3);
+      if (img) doc.addImage(img, "JPEG", 13, y + 1, 88, 47);
+      const col = it.sev === "Critical" ? [200, 16, 46] : it.sev === "Major" ? [161, 92, 0] : [100, 105, 110];
+      doc.setFillColor(...col); doc.rect(104, y + 2, 12, 7, "F"); doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text(String(it.no), 110, y + 7, { align: "center" });
+      doc.setTextColor(...col); doc.text(it.sev.toUpperCase() + "  ·  " + it.cat.toUpperCase(), 119, y + 7);
+      doc.setTextColor(18, 20, 22); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(R.pdfSafe(it.where), W - 14, y + 7, { align: "right" });
+      doc.setFontSize(10.5); doc.setFont("helvetica", "bold");
+      const m = doc.splitTextToSize(R.pdfSafe(it.msg), W - 24 - 96); doc.text(m.slice(0, 3), 104, y + 14);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
+      let ty = y + 14 + Math.min(3, m.length) * 4.6 + 1.5;
+      const corr = it.status === "fixed" ? "Fixed: \"" + it.newText + "\"" : it.fix && it.fix.kind === "replace" ? "Correction: \"" + it.fix.to + "\"" : it.fix && it.fix.note ? "Correction: " + it.fix.note : "";
+      if (corr) { const cl = doc.splitTextToSize(R.pdfSafe(corr), W - 24 - 96); doc.text(cl.slice(0, 3), 104, ty); ty += Math.min(3, cl.length) * 4.2; }
+      if (it.ai) { doc.setTextColor(0, 112, 143); doc.text(doc.splitTextToSize(R.pdfSafe("Claude: " + it.ai), W - 24 - 96).slice(0, 2), 104, ty + 1); }
+      doc.setTextColor(18, 20, 22);
+      doc.setFontSize(9); doc.text(it.status === "fixed" ? "STATUS: FIXED" : it.status === "ignored" ? "STATUS: CHECKED" : "STATUS: OPEN", W - 14, y + rowH - 6, { align: "right" });
+      y += rowH;
+    }
+    if (!list.length) doc.text("No errors found.", 12, 52);
+    await save(safe(S.name + " check list") + ".pdf", doc.output("blob"));
+  } catch (e) { msg("The PDF could not be made: " + (e.message || e), true); }
+};
+}
+</script>
+</body>
+</html>

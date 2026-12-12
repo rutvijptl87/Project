@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{if(!window.claude&&window.parent!==window&&window.parent.claude)window.claude=window.parent.claude}catch(e){}</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RCC Schedule to DXF</title>
+<meta name="claude:search" content="A converter that reads an Excel workbook of RCC footing, column, beam and slab schedules and draws them as schedule tables in a DXF file for AutoCAD. Upload the filled workbook, pick drawing scale and layout, preview the tables and download the DXF. Looks like a drafting sheet with a title block. Also called an Excel to CAD schedule generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Narrow:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a draftsman's working tool - exact, quiet, no decoration
+   IDEA: a drawing sheet - paper, ruled border, title block strip down the side
+   PICTURE: the live schedule preview, drawn exactly as the DXF will plot
+   COLOUR and TYPE: drawing-paper white, ink black, one CAD-cyan accent; Archivo + Archivo Narrow
+   LAYOUT: controls in the title-block column on the left, preview sheet large on the right; stacks on phone */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe6,#0f1416);--paper:light-dark(#ffffff,#161d20);--ink:light-dark(#121416,#e6ebec);--mute:light-dark(#5b6166,#9aa4a8);--rule:light-dark(#121416,#cfd7da);--acc:light-dark(#00708f,#3cc3e6);--accbg:light-dark(#e2f2f6,#12313a);--warn:light-dark(#a33a1a,#ff9a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;font-weight:800;line-height:1.05;text-wrap:balance}
+.nar{font-family:"Archivo Narrow",Archivo,sans-serif}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>(function () {
+  var A = window.AndroidSave; try { if (!A && window.parent !== window) A = window.parent.AndroidSave; } catch (e) {}
+  if (!A) return; window.AndroidSave = A;
+  function toast(t) { var d = document.createElement("div"); d.textContent = t; d.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#121416;color:#fff;padding:12px 18px;font:15px Archivo,sans-serif;z-index:99999;max-width:90vw"; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 3500); }
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { // downloads go to Downloads/Creator Drawing Tools
+    if (!this.download || !/^blob:/.test(this.href)) return click.call(this);
+    var name = this.download;
+    fetch(this.href).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+      var u = new Uint8Array(b), id = A.begin(name); if (!id) throw 0;
+      for (var i = 0; i < u.length; i += 393216) { var p = u.subarray(i, i + 393216), s = ""; for (var j = 0; j < p.length; j += 8192) s += String.fromCharCode.apply(null, p.subarray(j, j + 8192)); if (!A.append(id, btoa(s))) throw 0; }
+      A.finish(id); toast("Saved " + name + " in Downloads/Creator Drawing Tools");
+    }).catch(function () { toast("Could not save " + name); });
+  };
+})();</script>
+</head>
+<body>
+
+<style>
+.sheet{margin:clamp(10px,2vw,24px);border:2px solid var(--rule);background:var(--paper);display:grid;grid-template-columns:330px minmax(0,1fr);min-height:calc(100vh - 48px)}
+.tb{border-right:2px solid var(--rule);display:flex;flex-direction:column}
+.tb>section{border-bottom:1px solid var(--rule);padding:16px 18px}
+.tb>section:last-child{border-bottom:0;margin-top:auto}
+.lab{font-size:13px;color:var(--mute);margin:0 0 6px}
+.title h1{font-size:32px}
+.title p{margin:8px 0 0;font-size:15px;color:var(--mute)}
+.drop{display:block;border:1.5px dashed var(--rule);padding:16px;text-align:center;cursor:pointer;transition:background .15s}
+.drop:hover,.drop.on{background:var(--accbg)}
+.drop strong{display:block;font-size:16px}
+.drop span{font-size:13px;color:var(--mute)}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.fname{margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+.frow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.frow .fname{flex:1 1 160px}.clr{min-height:40px;margin-top:8px;padding:0 14px;border:1.5px solid var(--rule);background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer;border-radius:0}.clr:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+
+.sample{font-size:13px;color:var(--acc)}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;border-top:1px solid color-mix(in srgb,var(--rule) 25%,transparent);min-height:40px}
+.list li:first-child{border-top:0}
+.list input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.list label{flex:1;font-size:14px;cursor:pointer;line-height:1.25}
+.list .n{font-size:13px;color:var(--mute);white-space:nowrap}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var(--paper);padding:0 10px;font-size:16px;border-radius:0}
+.btn{width:100%;min-height:48px;border:2px solid var(--rule);background:var(--ink);color:var(--paper);font-weight:800;font-size:16px;cursor:pointer;border-radius:0}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.sec{background:transparent;color:var(--ink);font-weight:600;font-size:15px;min-height:44px}
+.btns{display:grid;gap:8px}
+.msg{font-size:14px;min-height:1.4em;margin-top:8px}
+.msg.err{color:var(--warn)}
+.lay{border:1px solid color-mix(in srgb,var(--rule) 35%,transparent);margin-bottom:8px}
+.lay summary{cursor:pointer;padding:10px 12px;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center}
+.lgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;padding:0 12px 12px}
+.lgrid label{font-size:13px;color:var(--mute)}
+.lgrid .txt{height:38px;font-size:15px}
+.firm{font-size:13px;color:var(--mute);line-height:1.35}
+.firm b{color:var(--ink);font-size:14px}
+</style>
+<div class="sheet">
+<aside class="tb">
+  <section class="title">
+    <h1>Schedule to DXF</h1>
+    <p>Footing, column, beam and slab schedules from the Excel input sheet, drawn as AutoCAD tables.</p>
+  </section>
+
+  <section>
+    <p class="lab">1 · Excel input</p>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx,.xls,.xlsm">
+      <strong>Choose or drop .xlsx</strong>
+      <span>Sheets: FOOTING, COLUMN, BEAM, RAFT BEAM, SLAB</span>
+    </label>
+    <div class="frow"><div class="fname" id="fname">No file. Choose an Excel input, or download the template first.</div><button class="clr" id="bClr">Clear</button></div>
+  </section>
+
+  <section>
+    <p class="lab">2 · Schedules to draw</p>
+    <ul class="list" id="list"><li><label>Loading…</label></li></ul>
+  </section>
+
+  <section>
+    <p class="lab">3 · Drawing settings</p>
+    <div class="row2">
+      <div><label class="lab nar" for="scale">Scale</label>
+        <select id="scale"><option value="1">1:1 (paper mm)</option><option value="25">1:25</option><option value="50">1:50</option><option value="100" selected>1:100</option></select></div>
+      <div><label class="lab nar" for="arr">Arrange</label>
+        <select id="arr"><option value="wide" selected>Two columns</option><option value="stack">One column</option></select></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="lab">4 · Layers (as in office drawings)</p>
+    <details class="lay" open>
+      <summary>Footing &amp; column schedules</summary>
+      <div class="lgrid">
+        <label for="fc_border">Frame &amp; heading line</label><input class="txt" id="fc_border">
+        <label for="fc_line">Inner lines</label><input class="txt" id="fc_line">
+        <label for="fc_title">Title</label><input class="txt" id="fc_title">
+        <label for="fc_head">Headings</label><input class="txt" id="fc_head">
+        <label for="fc_data">Data</label><input class="txt" id="fc_data">
+      </div>
+    </details>
+    <details class="lay">
+      <summary>Beam &amp; slab schedules</summary>
+      <div class="lgrid">
+        <label for="bs_line">Table lines</label><input class="txt" id="bs_line">
+        <label for="bs_title">Title &amp; headings</label><input class="txt" id="bs_title">
+        <label for="bs_data">Data</label><input class="txt" id="bs_data">
+      </div>
+    </details>
+    <p class="nar" style="font-size:13px;color:var(--mute);margin:4px 0 0">Colours, line weights, text styles and heights follow the office drawing standard.</p>
+    <button class="btn sec" id="layReset" style="margin-top:10px;min-height:40px;font-size:14px">Reset to office layers</button>
+  </section>
+
+  <section>
+    <div class="btns">
+      <button class="btn" id="dl" disabled>Download DXF</button>
+      <button class="btn sec" id="cp" disabled>Copy DXF text</button>
+      <button class="btn sec" id="tpl">Download Excel template</button>
+    </div>
+    <div class="msg" id="msg" role="status"></div>
+  </section>
+
+  <section class="firm"><b>Creator Consultant</b><br>Structural consultants · Airoli, Navi Mumbai</section>
+</aside>
+
+<style>
+.pv{display:flex;flex-direction:column;min-height:70vh}
+.pvbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;border-bottom:1px solid var(--rule);padding:12px 18px}
+.pvbar h2{font-size:20px;flex:1 1 220px}
+.pvbar .info{font-size:14px;color:var(--mute)}
+.zoom{display:flex;border:1.5px solid var(--rule)}
+.zoom button{min-width:44px;height:40px;border:0;background:transparent;cursor:pointer;font-weight:600}
+.zoom button+button{border-left:1.5px solid var(--rule)}
+.zoom button[aria-pressed=true]{background:var(--accbg);color:var(--acc)}
+.canvas{flex:1;overflow:auto;padding:20px;background:
+  linear-gradient(var(--paper),var(--paper)) padding-box,
+  repeating-linear-gradient(0deg,transparent 0 23px,color-mix(in srgb,var(--rule) 7%,transparent) 23px 24px),
+  repeating-linear-gradient(90deg,transparent 0 23px,color-mix(in srgb,var(--rule) 7%,transparent) 23px 24px);
+  background-blend-mode:normal;color:var(--ink)}
+.canvas svg{display:block;max-width:none;height:auto}
+.warn{color:var(--warn);font-size:14px;padding:0 18px}
+.rules{border-top:1px solid var(--rule);padding:14px 18px;font-size:14px;color:var(--mute);display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 24px}
+.rules b{color:var(--ink);font-weight:600}
+@media(max-width:860px){.sheet{grid-template-columns:minmax(0,1fr);margin:0;border-width:0}.tb{border-right:0;border-bottom:2px solid var(--rule)}.pv{order:-1;min-height:0}.canvas{max-height:65vh}.tb{order:0}.title{order:-2}}
+</style>
+<main class="pv" id="pv">
+  <div class="pvbar">
+    <h2 id="pvtitle">Preview</h2>
+    <span class="info nar" id="pvinfo"></span>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button id="zfit" aria-pressed="true">Fit</button>
+      <button id="zout" aria-label="Zoom out">−</button>
+      <button id="zin" aria-label="Zoom in">+</button>
+    </div>
+  </div>
+  <div class="warn" id="warn"></div>
+  <div class="canvas" id="cv"></div>
+  <div class="rules nar">
+    <div><b>Bars</b> 3-16 → 3 -16 · 1-12+3-16 → 3-16+1-12</div>
+    <div><b>Empty cells</b> drawn as “-”</div>
+    <div><b>Stirrups</b> 2L-8 + 100,100,100 → 2L-8@ 100,100,100 c/c</div>
+    <div><b>DXF</b> AutoCAD 2000 format; layers, colours and text styles as office drawings</div>
+  </div>
+</main>
+</div>
+
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script>
+/* RCC schedule: Excel rows -> table layout -> DXF (R12 ASCII) + SVG preview
+   Creator Consultant. All dimensions in plotted mm, multiplied by drawing scale. */
+(function (root) {
+  "use strict";
+
+  // ---------------- layers: as used in Creator Consultant drawings ----------------
+  // fc = footing and column schedules, bs = beam and slab schedules
+  var DEFAULT_LAYERS = {
+    fc: { border: "Schedule Border", line: "Schedule Line", title: "Lables", head: "Schedule Header", data: "text sh.", style: "SansSerif" },
+    bs: { border: "N-SHCE-BOX-BORDER", line: "N-SHCE-BOX-BORDER", title: "TITLE", head: "TITLE", data: "N-TEXT", style: "Arial" }
+  };
+  var LAYERS = JSON.parse(JSON.stringify(DEFAULT_LAYERS));
+  function setLayers(cfg) {
+    LAYERS = JSON.parse(JSON.stringify(DEFAULT_LAYERS));
+    if (cfg) ["fc", "bs"].forEach(function (f) { if (cfg[f]) Object.keys(LAYERS[f]).forEach(function (k) { var v = cfg[f][k]; if (typeof v === "string" && v.trim()) LAYERS[f][k] = v.trim(); }); });
+    return LAYERS;
+  }
+  // from the office drawing office foundation drawing: layer colour + lineweight, text style fonts, entity colours, text heights (mm at plot)
+  var LAYER_PROPS = { "Schedule Border": [60, -3], "Schedule Line": [60, -3], "Lables": [4, -3], "Schedule Header": [4, -3], "text sh.": [3, -3],
+    "N-SHCE-BOX-BORDER": [211, 13], "TITLE": [7, 9], "N-TEXT": [3, 13] };
+  var FONTS = { "SC-FTG1": "SANSS___.TTF", "SC-FGT2": "SANSS___.TTF", "SC-COL1": "swissl.ttf", "ROMAND": "romand.shx", "RS": "romans.shx", "RO": "romans.shx",
+    "SANSSERIF": "SANSS___.TTF", "ARIAL": "arial.ttf", "ROMANS": "romans.shx", "STANDARD": "txt" };
+  var LOOK = {
+    footing: { lineCol: 171, titleH: 4.07, headH: 2.88, title: "SC-FTG1", head: "SC-FTG1", data: "SC-FGT2", underline: true },
+    column:  { lineCol: 161, titleH: 4.33, headH: 2.88, title: "SC-FTG1", head: "SC-FTG1", data: "SC-FGT2", grade: "SC-COL1", gradeH: 1.81, underline: true },
+    beam:    { textCol: 4, titleH: 4.0, headH: 3.0, title: "romand", head: "romand", data: "RS", mark: "RO", dashWF: 0.7 },
+    slab:    { textCol: 4, titleH: 4.0, headH: 3.0, title: "romand", head: "romand", data: "RO" }
+  };
+
+  // ---------------- text normalisation ----------------
+  function clean(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).replace(/[–—−]/g, "-").replace(/\r/g, "").replace(/[^\x20-\x7E\n]/g, "").trim();
+  }
+  function dash(v) { v = clean(v); return v === "" ? "-" : v; }
+
+  // "3-16" -> "3 -16" ; "1-12+3-16" -> "3-16+1-12" ; "" -> "-"
+  function bar(v) {
+    v = clean(v);
+    if (v === "" || /^-+$/.test(v)) return "-";
+    var parts = v.replace(/\s+/g, "").split("+");
+    var parsed = [];
+    for (var i = 0; i < parts.length; i++) {
+      var m = parts[i].match(/^(\d+)-(T|Y|#)?(\d+)$/i);
+      if (!m) return v.toUpperCase();
+      parsed.push({ n: m[1], p: (m[2] || "").toUpperCase(), d: +m[3] });
+    }
+    parsed.sort(function (a, b) { return b.d - a.d; });
+    if (parsed.length === 1) {
+      var q = parsed[0];
+      return q.p ? q.n + "-" + q.p + q.d : q.n + " -" + q.d;
+    }
+    return parsed.map(function (q) { return q.n + "-" + q.p + q.d; }).join("+");
+  }
+  // column steel "8-T12+4-T16" -> "4-T16+8-T12" (no spacing change)
+  function colSteel(v) {
+    v = clean(v);
+    if (v === "" || /^-+$/.test(v)) return "-";
+    var parts = v.replace(/\s+/g, "").split("+");
+    var ok = parts.every(function (p) { return /^\d+-[A-Z#]*\d+$/i.test(p); });
+    if (!ok) return v.toUpperCase();
+    parts.sort(function (a, b) { return +b.match(/(\d+)$/)[1] - +a.match(/(\d+)$/)[1]; });
+    return parts.join("+").toUpperCase();
+  }
+  function stirrup(s, sp) {
+    s = clean(s).replace(/\s+/g, ""); sp = clean(sp).replace(/\s+/g, "");
+    if (!s && !sp) return "-";
+    if (!sp) return s;
+    s = s.replace(/@$/, "");
+    return s + "@ " + sp + " c/c";
+  }
+
+  // ---------------- read workbook rows ----------------
+  // sheetRows: array of arrays (row 1 = index 0). Header row 3 => data from index 3.
+  function readTable(rows, ncols) {
+    var title = rows[0] ? clean(rows[0][1]) : "";
+    var out = [];
+    for (var r = 3; r < rows.length; r++) {
+      var row = rows[r] || [];
+      var vals = [];
+      for (var c = 0; c < ncols; c++) vals.push(clean(row[c]));
+      if (vals.every(function (x) { return x === ""; })) break;
+      out.push(vals);
+    }
+    return { title: title, rows: out };
+  }
+  function groupBy(rows) {
+    var order = [], map = {};
+    rows.forEach(function (r) {
+      var g = r[0].toUpperCase();
+      if (!(g in map)) { map[g] = []; order.push(g); }
+      map[g].push(r);
+    });
+    return order.map(function (g) { return { group: g, rows: map[g] }; });
+  }
+  function findSheet(sheets, name) {
+    var keys = Object.keys(sheets);
+    for (var i = 0; i < keys.length; i++) if (keys[i].trim().toUpperCase() === name) return sheets[keys[i]];
+    return null;
+  }
+
+  // ---------------- table model ----------------
+  // table = {title, titleInside:bool, cols:[w], hdrRows:[h], hdr:[{r0,r1,c0,c1,t,h}], data:[{h, cells:[{c0,c1,t,align}]}]}
+  function footingTable(t) {
+    var cols = [44, 22, 14, 14, 14, 24, 24, 24, 24, 32];
+    var hdr = [
+      { r0: 0, r1: 2, c0: 0, c1: 0, t: "COLUMN\nNUMBERS" },
+      { r0: 0, r1: 2, c0: 1, c1: 1, t: "FOOTING\nTYPE" },
+      { r0: 0, r1: 0, c0: 2, c1: 4, t: "FOOTING DIMENSION" },
+      { r0: 0, r1: 0, c0: 5, c1: 8, t: "FOOTING REINFORCEMENT" },
+      { r0: 0, r1: 2, c0: 9, c1: 9, t: "REMARK" },
+      { r0: 1, r1: 2, c0: 2, c1: 2, t: "L" }, { r0: 1, r1: 2, c0: 3, c1: 3, t: "B" }, { r0: 1, r1: 2, c0: 4, c1: 4, t: "D" },
+      { r0: 1, r1: 1, c0: 5, c1: 6, t: "BOTTOM MESH" }, { r0: 1, r1: 1, c0: 7, c1: 8, t: "TOP MESH" },
+      { r0: 2, r1: 2, c0: 5, c1: 5, t: "ALONG B" }, { r0: 2, r1: 2, c0: 6, c1: 6, t: "ALONG L" },
+      { r0: 2, r1: 2, c0: 7, c1: 7, t: "ALONG B" }, { r0: 2, r1: 2, c0: 8, c1: 8, t: "ALONG L" }
+    ];
+    var data = t.rows.map(function (r) {
+      var cells = [{ c0: 0, c1: 0, t: dash(r[0]), align: "L" }, { c0: 1, c1: 1, t: dash(r[1]).toUpperCase() }];
+      for (var i = 2; i <= 9; i++) cells.push({ c0: i, c1: i, t: dash(r[i]) });
+      return { cells: cells };
+    });
+    return { fam: "fc", kind: "footing", title: t.title || "FOOTING SCHEDULE", titleInside: false, cols: cols, hdrRows: [7, 7, 7], hdr: hdr, data: data, rowH: 9 };
+  }
+
+  function columnTable(t) {
+    var levels = [], groups = [], grade = {}, cell = {};
+    t.rows.forEach(function (r) {
+      var L = r[0].toUpperCase(), G = r[2];
+      if (!L || !G) return;
+      if (levels.indexOf(L) < 0) levels.push(L);
+      if (groups.indexOf(G) < 0) groups.push(G);
+      if (r[1] && !grade[L]) grade[L] = r[1];
+      cell[L + "|" + G] = r;
+    });
+    var gw = groups.map(function (g) {
+      var mx = 10;
+      t.rows.forEach(function (r) { if (r[2] === g) [r[3], r[4], r[5]].forEach(function (x) { mx = Math.max(mx, x.length); }); });
+      g.split(/\n|;/).forEach(function (x) { mx = Math.max(mx, x.trim().length); });
+      return Math.max(28, Math.round(mx * 2.5 * 0.8 + 6));
+    });
+    var cols = [26, 7, 18].concat(gw);
+    var anyTies = t.rows.some(function (r) { return r[5] !== ""; });
+    var data = [];
+    levels.forEach(function (L) {
+      var lv = L.split(/\s+TO\s+/);
+      var lvText = lv.length === 2 ? lv[0] + "\nTO\n" + lv[1] : L;
+      var rowsDef = [["SIZE", 3], ["STEEL", 4], [anyTies ? "TIES" : "", 5]];
+      rowsDef.forEach(function (rd, k) {
+        var cells = [];
+        if (k === 0) {
+          cells.push({ c0: 0, c1: 0, span: 3, t: lvText, kind: "head" });
+          cells.push({ c0: 1, c1: 1, span: 3, t: grade[L] || "", rot: 90, h: 1.81, kind: "grade" });
+        }
+        cells.push({ c0: 2, c1: 2, t: rd[0], kind: "head" });
+        groups.forEach(function (G, gi) {
+          var r = cell[L + "|" + G];
+          var v = r ? r[rd[1]] : "";
+          if (rd[1] === 5) v = r ? clean(v) : ""; else if (rd[1] === 4) v = r ? colSteel(v) : "-"; else v = r ? dash(v).toUpperCase() : "-";
+          cells.push({ c0: 3 + gi, c1: 3 + gi, t: v });
+        });
+        data.push({ cells: cells, h: 7 });
+      });
+    });
+    var markCells = [{ c0: 0, c1: 2, t: "COLUMN MARKED", kind: "head" }];
+    var mh = 1;
+    groups.forEach(function (G, gi) {
+      var tx = G.split(/\n|;/).map(function (s) { return s.trim(); }).join("\n");
+      mh = Math.max(mh, tx.split("\n").length);
+      markCells.push({ c0: 3 + gi, c1: 3 + gi, t: tx.toUpperCase(), kind: "head" });
+    });
+    data.push({ cells: markCells, h: Math.max(12, mh * 4.5 + 4) });
+    return { fam: "fc", kind: "column", title: t.title || "COLUMN SCHEDULE", titleInside: false, cols: cols, hdrRows: [], hdr: [], data: data, rowH: 7 };
+  }
+
+  function beamTable(title, rows, raft) {
+    var cols = [20, 12, 12, 26, 26, 26, 20, 20, 13, 13, 13, 13, 36];
+    var A = raft ? "TOP\nSTRAIGHT" : "BOTTOM\nSTRAIGHT", Bc = raft ? "TOP\nCURTAILED" : "BOTTOM\nCURTAILED", C = raft ? "BOTTOM\nSTRAIGHT" : "TOP\nSTRAIGHT";
+    var X = raft ? "EXTRA SHORT BOTTOM OVER\nCONTINUOUS SUPPORT" : "EXTRA SHORT TOP OVER\nCONTINUOUS SUPPORT";
+    var hdr = [
+      { r0: 0, r1: 2, c0: 0, c1: 0, t: "BEAM\nNOS." },
+      { r0: 0, r1: 1, c0: 1, c1: 2, t: "OVERALL\nSIZE" },
+      { r0: 2, r1: 2, c0: 1, c1: 1, t: "B" }, { r0: 2, r1: 2, c0: 2, c1: 2, t: "D" },
+      { r0: 0, r1: 0, c0: 3, c1: 11, t: "REINFORCEMENT" },
+      { r0: 1, r1: 2, c0: 3, c1: 3, t: A }, { r0: 1, r1: 2, c0: 4, c1: 4, t: Bc }, { r0: 1, r1: 2, c0: 5, c1: 5, t: C },
+      { r0: 1, r1: 1, c0: 6, c1: 7, t: X, h: 1.94 },
+      { r0: 2, r1: 2, c0: 6, c1: 6, t: "LEFT\nSIDE" }, { r0: 2, r1: 2, c0: 7, c1: 7, t: "RIGHT\nSIDE" },
+      { r0: 1, r1: 1, c0: 8, c1: 11, t: "STIRRUPS (UPTO L/4)" },
+      { r0: 2, r1: 2, c0: 8, c1: 8, t: "DIA" }, { r0: 2, r1: 2, c0: 9, c1: 9, t: "C/C" },
+      { r0: 2, r1: 2, c0: 10, c1: 10, t: "FOR" }, { r0: 2, r1: 2, c0: 11, c1: 11, t: "FROM" },
+      { r0: 0, r1: 2, c0: 12, c1: 12, t: "REMARKS" }
+    ];
+    var data = rows.map(function (r) {
+      return {
+        cells: [
+          { c0: 0, c1: 0, t: dash(r[1]).toUpperCase(), kind: "mark" }, { c0: 1, c1: 1, t: dash(r[2]) }, { c0: 2, c1: 2, t: dash(r[3]) },
+          { c0: 3, c1: 3, t: bar(r[4]) }, { c0: 4, c1: 4, t: bar(r[5]) }, { c0: 5, c1: 5, t: bar(r[6]) },
+          { c0: 6, c1: 6, t: bar(r[7]) }, { c0: 7, c1: 7, t: bar(r[8]) },
+          { c0: 8, c1: 11, t: stirrup(r[9], r[10]), align: "L" },
+          { c0: 12, c1: 12, t: dash(r[11]).toUpperCase() }
+        ]
+      };
+    });
+    return { fam: "bs", kind: "beam", title: title, titleInside: true, cols: cols, hdrRows: [6, 9, 9], hdr: hdr, data: data, rowH: 9 };
+  }
+
+  function slabTable(title, rows) {
+    var cols = [22, 16, 62, 62, 26];
+    var hdr = ["SLAB NO.", "THICK", "SHORT SPAN STEEL", "LONG SPAN STEEL", "REMARKS"].map(function (t, i) { return { r0: 0, r1: 0, c0: i, c1: i, t: t }; });
+    var data = rows.map(function (r) {
+      return {
+        cells: [{ c0: 0, c1: 0, t: dash(r[1]).toUpperCase() }, { c0: 1, c1: 1, t: dash(r[2]) },
+          { c0: 2, c1: 2, t: dash(r[3]), align: "L" }, { c0: 3, c1: 3, t: dash(r[4]), align: "L" },
+          { c0: 4, c1: 4, t: dash(r[5]).toUpperCase() }]
+      };
+    });
+    return { fam: "bs", kind: "slab", title: title, titleInside: true, cols: cols, hdrRows: [8], hdr: hdr, data: data, rowH: 8 };
+  }
+
+  function titled(base, group) { base = base || ""; return group ? base + " (" + group + ")" : base; }
+
+  function buildTables(sheets) {
+    var tables = [], warn = [];
+    var s;
+    if ((s = findSheet(sheets, "FOOTING"))) { var f = readTable(s, 10); if (f.rows.length) tables.push({ key: "FOOTING", t: footingTable(f) }); }
+    else warn.push("Sheet FOOTING not found");
+    if ((s = findSheet(sheets, "COLUMN"))) { var c = readTable(s, 6); if (c.rows.length) tables.push({ key: "COLUMN", t: columnTable(c) }); }
+    else warn.push("Sheet COLUMN not found");
+    if ((s = findSheet(sheets, "RAFT BEAM"))) {
+      var rb = readTable(s, 12);
+      groupBy(rb.rows).forEach(function (g) { tables.push({ key: "RAFT BEAM " + g.group, t: beamTable(titled(rb.title || "SCHEDULE OF R.C.C. BEAMS", g.group), g.rows, true) }); });
+    }
+    if ((s = findSheet(sheets, "BEAM"))) {
+      var b = readTable(s, 12);
+      groupBy(b.rows).forEach(function (g) { tables.push({ key: "BEAM " + g.group, t: beamTable(titled(b.title || "SCHEDULE OF R.C.C. BEAMS", g.group), g.rows, false) }); });
+    } else warn.push("Sheet BEAM not found");
+    if ((s = findSheet(sheets, "SLAB"))) {
+      var sl = readTable(s, 6);
+      groupBy(sl.rows).forEach(function (g) { tables.push({ key: "SLAB " + g.group, t: slabTable(titled(sl.title || "SCHEDULE OF R.C.C. SLAB", g.group), g.rows) }); });
+    } else warn.push("Sheet SLAB not found");
+    tables.forEach(function (x) { x.name = x.t.title; x.count = x.t.data.length; });
+    return { tables: tables, warnings: warn };
+  }
+
+  // ---------------- layout -> primitives (y down, mm) ----------------
+  var TXT = 2.5, TITLE = 3.5, CW = 0.8; // char width factor estimate (romans)
+
+  function fitText(s, w, h) {
+    var lines = s.split("\n");
+    var longest = Math.max.apply(null, lines.map(function (l) { return l.length; })) || 1;
+    var need = longest * h * CW;
+    var wf = 1;
+    if (need > w) { wf = Math.max(0.7, w / need); if (need * wf > w) h = h * w / (need * wf); }
+    return { lines: lines, h: h, wf: wf };
+  }
+
+  function layoutTable(T, ox, oy, P) {
+    var xs = [ox]; T.cols.forEach(function (w) { xs.push(xs[xs.length - 1] + w); });
+    var W = xs[xs.length - 1] - ox;
+    var y = oy, L = LAYERS[T.fam || "bs"], K = LOOK[T.kind] || LOOK.beam, firstLine = P.lines.length, firstText = P.texts.length;
+    function text(str, x0, x1, y0, y1, o) {
+      o = o || {};
+      if (!str) return;
+      var role = o.role || "data", t0 = P.texts.length;
+      if (role === "head" && !o.h) o.h = K.headH;
+      textInner(str, x0, x1, y0, y1, o);
+      var layer = L[role === "mark" ? "data" : role === "grade" ? "head" : role] || L.data;
+      var st = K[role] || (role === "grade" ? K.head : role === "mark" ? K.data : K.data);
+      for (var i = t0; i < P.texts.length; i++) {
+        var t = P.texts[i]; t.ly = layer; t.st = st;
+        if (K.textCol && (role === "title" || role === "head")) t.col = K.textCol;
+        if (K.dashWF && role === "data" && t.s === "-") t.wf = K.dashWF;
+      }
+    }
+    function textInner(str, x0, x1, y0, y1, o) {
+      var h0 = o.h || TXT;
+      if (o.rot === 90) {
+        var ft = fitText(str, (y1 - y0) - 1.5, h0);
+        P.texts.push({ s: ft.lines.join(" "), x: (x0 + x1) / 2, y: (y0 + y1) / 2, h: ft.h, wf: ft.wf, al: "C", rot: 90 });
+        return;
+      }
+      var ft2 = fitText(str, (x1 - x0) - 3, h0);
+      var n = ft2.lines.length, gap = ft2.h * 1.6;
+      while (n > 1 && (n - 1) * gap + ft2.h > (y1 - y0) - 1) { gap *= 0.9; if (gap < ft2.h * 1.15) { ft2.h *= 0.9; gap = ft2.h * 1.15; } }
+      var cy = (y0 + y1) / 2 - (n - 1) * gap / 2;
+      ft2.lines.forEach(function (l, i) {
+        var al = o.align || "C";
+        P.texts.push({ s: l, x: al === "L" ? x0 + 1.8 : (x0 + x1) / 2, y: cy + i * gap, h: ft2.h, wf: ft2.wf, al: al, rot: 0 });
+      });
+    }
+    function rect(x0, y0, x1, y1) { P.seg(x0, y0, x1, y0); P.seg(x1, y0, x1, y1); P.seg(x1, y1, x0, y1); P.seg(x0, y1, x0, y0); }
+
+    var top;
+    if (!T.titleInside) {
+      P.texts.push({ s: T.title, x: ox, y: y + 2.8, h: K.titleH, wf: 1, al: "L", rot: 0, ly: L.title, st: K.title, u: !!K.underline });
+      y += 9; top = y;
+    } else {
+      top = y;
+      rect(ox, y, ox + W, y + 11);
+      text(T.title, ox, ox + W, y, y + 11, { h: K.titleH, align: "L", role: "title" });
+      y += 11;
+    }
+    // header
+    var ys = [y]; T.hdrRows.forEach(function (h) { ys.push(ys[ys.length - 1] + h); });
+    T.hdr.forEach(function (c) {
+      rect(xs[c.c0], ys[c.r0], xs[c.c1 + 1], ys[c.r1 + 1]);
+      text(c.t, xs[c.c0], xs[c.c1 + 1], ys[c.r0], ys[c.r1 + 1], { h: c.h, role: "head" });
+    });
+    y = ys[ys.length - 1];
+    var hdrBottom = T.hdrRows.length ? y : null;
+    // data rows: compute heights (row-spanning cells look ahead)
+    var heights = T.data.map(function (d) {
+      var h = d.h || T.rowH;
+      d.cells.forEach(function (c) { if (!c.span) { var n = c.t.split("\n").length; h = Math.max(h, n * TXT * 1.6 + 3); } });
+      return h;
+    });
+    var rowY = [y]; heights.forEach(function (h) { rowY.push(rowY[rowY.length - 1] + h); });
+    T.data.forEach(function (d, i) {
+      d.cells.forEach(function (c) {
+        var span = c.span || 1;
+        var y0 = rowY[i], y1 = rowY[Math.min(i + span, rowY.length - 1)];
+        rect(xs[c.c0], y0, xs[c.c1 + 1], y1);
+        text(c.t, xs[c.c0], xs[c.c1 + 1], y0, y1, { align: c.align, rot: c.rot, h: c.h, role: c.kind || "data" });
+      });
+    });
+    // lines: outer frame and the line under the headings on the border layer, the rest on the line layer
+    var bottom = rowY[rowY.length - 1], right = ox + W, e = 1e-6;
+    for (var i = firstLine; i < P.lines.length; i++) {
+      var l = P.lines[i], hz = Math.abs(l[1] - l[3]) < e, vt = Math.abs(l[0] - l[2]) < e;
+      var frame = (hz && (Math.abs(l[1] - top) < e || Math.abs(l[1] - bottom) < e || (hdrBottom !== null && Math.abs(l[1] - hdrBottom) < e))) ||
+                  (vt && (Math.abs(l[0] - ox) < e || Math.abs(l[0] - right) < e));
+      l.ly = T.kind === "column" || frame ? L.border : L.line;
+      if (K.lineCol) l.col = K.lineCol;
+    }
+    return { w: W, h: bottom - oy };
+  }
+
+  function makePrims() {
+    var seen = {};
+    var P = { lines: [], texts: [] };
+    P.seg = function (x0, y0, x1, y1) {
+      var r = function (v) { return Math.round(v * 1000) / 1000; };
+      x0 = r(x0); y0 = r(y0); x1 = r(x1); y1 = r(y1);
+      if (x0 > x1 || (x0 === x1 && y0 > y1)) { var t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+      var k = x0 + "," + y0 + "," + x1 + "," + y1;
+      if (seen[k] || (x0 === x1 && y0 === y1)) return;
+      seen[k] = 1; P.lines.push([x0, y0, x1, y1]);
+    };
+    return P;
+  }
+
+  // arrange: "stack" (one column) or "wide" (two columns)
+  function layoutAll(tables, opt) {
+    opt = opt || {};
+    var P = makePrims(), gap = 18;
+    var x = 0, y = 0, colW = 0, maxW = 0, maxH = 0;
+    var limitH = opt.arrange === "wide" ? 420 : 1e9;
+    tables.forEach(function (tb) {
+      // estimate height first by dry run
+      var dry = makePrims(); var sz = layoutTable(tb.t, 0, 0, dry);
+      if (y > 0 && y + sz.h > limitH) { x += colW + gap * 1.5; y = 0; colW = 0; }
+      var s = layoutTable(tb.t, x, y, P);
+      colW = Math.max(colW, s.w); y += s.h + gap;
+      maxW = Math.max(maxW, x + s.w); maxH = Math.max(maxH, y);
+    });
+    P.w = maxW; P.h = maxH;
+    return P;
+  }
+
+  // ---------------- DXF (R12) ----------------
+  var DXF_TPL = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1015\n  9\n$ACADMAINTVER\n 70\n6\n  9\n$DWGCODEPAGE\n  3\nANSI_1252\n  9\n$INSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$EXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$EXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$LIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$LIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$ORTHOMODE\n 70\n0\n  9\n$REGENMODE\n 70\n1\n  9\n$FILLMODE\n 70\n1\n  9\n$QTEXTMODE\n 70\n0\n  9\n$MIRRTEXT\n 70\n1\n  9\n$LTSCALE\n 40\n1.0\n  9\n$ATTMODE\n 70\n1\n  9\n$TEXTSIZE\n 40\n2.5\n  9\n$TRACEWID\n 40\n1.0\n  9\n$TEXTSTYLE\n  7\nStandard\n  9\n$CLAYER\n  8\n0\n  9\n$CELTYPE\n  6\nByLayer\n  9\n$CECOLOR\n 62\n256\n  9\n$CELTSCALE\n 40\n1.0\n  9\n$DISPSILH\n 70\n0\n  9\n$DIMSCALE\n 40\n1.0\n  9\n$DIMASZ\n 40\n2.5\n  9\n$DIMEXO\n 40\n0.625\n  9\n$DIMDLI\n 40\n3.75\n  9\n$DIMRND\n 40\n0.0\n  9\n$DIMDLE\n 40\n0.0\n  9\n$DIMEXE\n 40\n1.25\n  9\n$DIMTP\n 40\n0.0\n  9\n$DIMTM\n 40\n0.0\n  9\n$DIMTXT\n 40\n2.5\n  9\n$DIMCEN\n 40\n2.5\n  9\n$DIMTSZ\n 40\n0.0\n  9\n$DIMTOL\n 70\n0\n  9\n$DIMLIM\n 70\n0\n  9\n$DIMTIH\n 70\n0\n  9\n$DIMTOH\n 70\n0\n  9\n$DIMSE1\n 70\n0\n  9\n$DIMSE2\n 70\n0\n  9\n$DIMTAD\n 70\n1\n  9\n$DIMZIN\n 70\n8\n  9\n$DIMBLK\n  1\n\n  9\n$DIMASO\n 70\n1\n  9\n$DIMSHO\n 70\n1\n  9\n$DIMPOST\n  1\n\n  9\n$DIMAPOST\n  1\n\n  9\n$DIMALT\n 70\n0\n  9\n$DIMALTD\n 70\n3\n  9\n$DIMALTF\n 40\n0.03937007874\n  9\n$DIMLFAC\n 40\n1.0\n  9\n$DIMTOFL\n 70\n1\n  9\n$DIMTVP\n 40\n0.0\n  9\n$DIMTIX\n 70\n0\n  9\n$DIMSOXD\n 70\n0\n  9\n$DIMSAH\n 70\n0\n  9\n$DIMBLK1\n  1\n\n  9\n$DIMBLK2\n  1\n\n  9\n$DIMSTYLE\n  2\nISO-25\n  9\n$DIMCLRD\n 70\n0\n  9\n$DIMCLRE\n 70\n0\n  9\n$DIMCLRT\n 70\n0\n  9\n$DIMTFAC\n 40\n1.0\n  9\n$DIMGAP\n 40\n0.625\n  9\n$DIMJUST\n 70\n0\n  9\n$DIMSD1\n 70\n0\n  9\n$DIMSD2\n 70\n0\n  9\n$DIMTOLJ\n 70\n0\n  9\n$DIMTZIN\n 70\n8\n  9\n$DIMALTZ\n 70\n0\n  9\n$DIMALTTZ\n 70\n0\n  9\n$DIMUPT\n 70\n0\n  9\n$DIMDEC\n 70\n2\n  9\n$DIMTDEC\n 70\n2\n  9\n$DIMALTU\n 70\n2\n  9\n$DIMALTTD\n 70\n3\n  9\n$DIMTXSTY\n  7\nStandard\n  9\n$DIMAUNIT\n 70\n0\n  9\n$DIMADEC\n 70\n0\n  9\n$DIMALTRND\n 40\n0.0\n  9\n$DIMAZIN\n 70\n0\n  9\n$DIMDSEP\n 70\n44\n  9\n$DIMATFIT\n 70\n3\n  9\n$DIMFRAC\n 70\n0\n  9\n$DIMLDRBLK\n  1\n\n  9\n$DIMLUNIT\n 70\n2\n  9\n$DIMLWD\n 70\n-2\n  9\n$DIMLWE\n 70\n-2\n  9\n$DIMTMOVE\n 70\n0\n  9\n$LUNITS\n 70\n2\n  9\n$LUPREC\n 70\n4\n  9\n$SKETCHINC\n 40\n1.0\n  9\n$FILLETRAD\n 40\n10.0\n  9\n$AUNITS\n 70\n0\n  9\n$AUPREC\n 70\n2\n  9\n$MENU\n  1\n.\n  9\n$ELEVATION\n 40\n0.0\n  9\n$PELEVATION\n 40\n0.0\n  9\n$THICKNESS\n 40\n0.0\n  9\n$LIMCHECK\n 70\n0\n  9\n$CHAMFERA\n 40\n0.0\n  9\n$CHAMFERB\n 40\n0.0\n  9\n$CHAMFERC\n 40\n0.0\n  9\n$CHAMFERD\n 40\n0.0\n  9\n$SKPOLY\n 70\n0\n  9\n$TDCREATE\n 40\n2461384.4821990742\n  9\n$TDUCREATE\n 40\n2458532.153996898\n  9\n$TDUPDATE\n 40\n2461384.4821990742\n  9\n$TDUUPDATE\n 40\n2458532.1544311\n  9\n$TDINDWG\n 40\n0.0\n  9\n$TDUSRTIMER\n 40\n0.0\n  9\n$USRTIMER\n 70\n1\n  9\n$ANGBASE\n 50\n0.0\n  9\n$ANGDIR\n 70\n0\n  9\n$PDMODE\n 70\n0\n  9\n$PDSIZE\n 40\n0.0\n  9\n$PLINEWID\n 40\n0.0\n  9\n$SPLFRAME\n 70\n0\n  9\n$SPLINETYPE\n 70\n6\n  9\n$SPLINESEGS\n 70\n8\n  9\n$HANDSEED\n  5\n@@HANDSEED@@\n  9\n$SURFTAB1\n 70\n6\n  9\n$SURFTAB2\n 70\n6\n  9\n$SURFTYPE\n 70\n6\n  9\n$SURFU\n 70\n6\n  9\n$SURFV\n 70\n6\n  9\n$UCSBASE\n  2\n\n  9\n$UCSNAME\n  2\n\n  9\n$UCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$UCSORTHOREF\n  2\n\n  9\n$UCSORTHOVIEW\n 70\n0\n  9\n$UCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSBASE\n  2\n\n  9\n$PUCSNAME\n  2\n\n  9\n$PUCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$PUCSORTHOREF\n  2\n\n  9\n$PUCSORTHOVIEW\n 70\n0\n  9\n$PUCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$USERI1\n 70\n0\n  9\n$USERI2\n 70\n0\n  9\n$USERI3\n 70\n0\n  9\n$USERI4\n 70\n0\n  9\n$USERI5\n 70\n0\n  9\n$USERR1\n 40\n0.0\n  9\n$USERR2\n 40\n0.0\n  9\n$USERR3\n 40\n0.0\n  9\n$USERR4\n 40\n0.0\n  9\n$USERR5\n 40\n0.0\n  9\n$WORLDVIEW\n 70\n1\n  9\n$SHADEDGE\n 70\n3\n  9\n$SHADEDIF\n 70\n70\n  9\n$TILEMODE\n 70\n1\n  9\n$MAXACTVP\n 70\n64\n  9\n$PINSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PLIMCHECK\n 70\n0\n  9\n$PEXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$PEXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$PLIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$PLIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$UNITMODE\n 70\n0\n  9\n$VISRETAIN\n 70\n1\n  9\n$PLINEGEN\n 70\n0\n  9\n$PSLTSCALE\n 70\n1\n  9\n$TREEDEPTH\n 70\n3020\n  9\n$CMLSTYLE\n  2\nStandard\n  9\n$CMLJUST\n 70\n0\n  9\n$CMLSCALE\n 40\n20.0\n  9\n$PROXYGRAPHICS\n 70\n1\n  9\n$MEASUREMENT\n 70\n1\n  9\n$CELWEIGHT\n370\n-1\n  9\n$ENDCAPS\n280\n0\n  9\n$JOINSTYLE\n280\n0\n  9\n$LWDISPLAY\n290\n0\n  9\n$INSUNITS\n 70\n4\n  9\n$HYPERLINKBASE\n  1\n\n  9\n$STYLESHEET\n  1\n\n  9\n$XEDIT\n290\n1\n  9\n$CEPSNTYPE\n380\n0\n  9\n$PSTYLEMODE\n290\n1\n  9\n$FINGERPRINTGUID\n  2\n{9C9863F7-A4D6-4B05-92B1-652D15309DD9}\n  9\n$VERSIONGUID\n  2\n{890A8017-A7DE-41B6-9C43-E46EBEF38444}\n  9\n$EXTNAMES\n290\n1\n  9\n$PSVPSCALE\n 40\n0.0\n  9\n$OLESTARTUP\n290\n0\n  0\nENDSEC\n  0\nSECTION\n  2\nCLASSES\n  0\nCLASS\n  1\nACDBDICTIONARYWDFLT\n  2\nAcDbDictionaryWithDefault\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nSUN\n  2\nAcDbSun\n  3\nSCENEOE\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nVISUALSTYLE\n  2\nAcDbVisualStyle\n  3\nObjectDBX Classes\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nMATERIAL\n  2\nAcDbMaterial\n  3\nObjectDBX Classes\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nSCALE\n  2\nAcDbScale\n  3\nObjectDBX Classes\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nTABLESTYLE\n  2\nAcDbTableStyle\n  3\nObjectDBX Classes\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nMLEADERSTYLE\n  2\nAcDbMLeaderStyle\n  3\nACDB_MLEADERSTYLE_CLASS\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nDICTIONARYVAR\n  2\nAcDbDictionaryVar\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nCELLSTYLEMAP\n  2\nAcDbCellStyleMap\n  3\nObjectDBX Classes\n 90\n1152\n280\n0\n281\n0\n  0\nCLASS\n  1\nMENTALRAYRENDERSETTINGS\n  2\nAcDbMentalRayRenderSettings\n  3\nSCENEOE\n 90\n1024\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBDETAILVIEWSTYLE\n  2\nAcDbDetailViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBSECTIONVIEWSTYLE\n  2\nAcDbSectionViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n280\n0\n281\n0\n  0\nCLASS\n  1\nRASTERVARIABLES\n  2\nAcDbRasterVariables\n  3\nISM\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBPLACEHOLDER\n  2\nAcDbPlaceHolder\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nLAYOUT\n  2\nAcDbLayout\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nENDSEC\n  0\nSECTION\n  2\nTABLES\n  0\nTABLE\n  2\nVPORT\n  5\n8\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n  0\nVPORT\n  5\n23\n330\n8\n100\nAcDbSymbolTableRecord\n100\nAcDbViewportTableRecord\n  2\n*Active\n 70\n0\n 10\n0.0\n 20\n0.0\n 11\n1.0\n 21\n1.0\n 12\n0.0\n 22\n0.0\n 13\n0.0\n 23\n0.0\n 14\n0.5\n 24\n0.5\n 15\n0.5\n 25\n0.5\n 16\n0.0\n 26\n0.0\n 36\n1.0\n 17\n0.0\n 27\n0.0\n 37\n0.0\n 40\n1000.0\n 41\n1.34\n 42\n50.0\n 43\n0.0\n 44\n0.0\n 50\n0.0\n 51\n0.0\n 71\n0\n 72\n1000\n 73\n1\n 74\n3\n 75\n0\n 76\n0\n 77\n0\n 78\n0\n281\n0\n 65\n0\n146\n0.0\n  0\nENDTAB\n  0\nTABLE\n  2\nLTYPE\n  5\n2\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nLTYPE\n  5\n24\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByBlock\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n25\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByLayer\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n26\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nContinuous\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nENDTAB\n  0\nTABLE\n  2\nLAYER\n  5\n1\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nLAYER\n  5\n27\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\n0\n 70\n0\n 62\n7\n  6\nContinuous\n370\n-3\n390\n13\n  0\nLAYER\n  5\n28\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\nDefpoints\n 70\n0\n 62\n7\n  6\nContinuous\n290\n0\n370\n-3\n390\n13\n@@LAYERS@@  0\nENDTAB\n  0\nTABLE\n  2\nSTYLE\n  5\n5\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n  0\nSTYLE\n  5\n29\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n  2\nStandard\n 70\n0\n 40\n0.0\n 41\n1.0\n 50\n0.0\n 71\n0\n 42\n2.5\n  3\ntxt\n  4\n\n@@STYLES@@  0\nENDTAB\n  0\nTABLE\n  2\nVIEW\n  5\n7\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nUCS\n  5\n6\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nAPPID\n  5\n3\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nAPPID\n  5\n2A\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nACAD\n 70\n0\n  0\nAPPID\n  5\n2F\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nHATCHBACKGROUNDCOLOR\n 70\n0\n  0\nAPPID\n  5\n30\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nEZDXF\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nDIMSTYLE\n  5\n4\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n100\nAcDbDimStyleTable\n  0\nDIMSTYLE\n105\n2B\n330\n4\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n  2\nStandard\n 70\n0\n  3\n\n  4\n\n 40\n1.0\n 41\n2.5\n 42\n0.625\n 43\n3.75\n 44\n1.25\n 45\n0.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n140\n2.5\n141\n2.5\n142\n0.0\n143\n0.03937007874\n144\n1.0\n145\n0.0\n146\n1.0\n147\n0.625\n148\n0.0\n 71\n0\n 72\n0\n 73\n0\n 74\n0\n 75\n0\n 76\n0\n 77\n1\n 78\n8\n 79\n3\n170\n0\n171\n3\n172\n1\n173\n0\n174\n0\n175\n0\n176\n0\n177\n0\n178\n0\n179\n2\n271\n2\n272\n2\n273\n2\n274\n3\n275\n0\n276\n0\n277\n2\n278\n44\n279\n0\n280\n0\n281\n0\n282\n0\n283\n0\n284\n8\n285\n0\n286\n0\n288\n0\n289\n3\n371\n-2\n372\n-2\n  0\nENDTAB\n  0\nTABLE\n  2\nBLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nBLOCK_RECORD\n  5\n17\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Model_Space\n340\n1A\n  0\nBLOCK_RECORD\n  5\n1B\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Paper_Space\n340\n1E\n  0\nENDTAB\n  0\nENDSEC\n  0\nSECTION\n  2\nBLOCKS\n  0\nBLOCK\n  5\n18\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Model_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Model_Space\n  1\n\n  0\nENDBLK\n  5\n19\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nBLOCK\n  5\n1C\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Paper_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Paper_Space\n  1\n\n  0\nENDBLK\n  5\n1D\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n@@ENTITIES@@  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  5\nA\n330\n0\n100\nAcDbDictionary\n281\n1\n  3\nACAD_COLOR\n350\nB\n  3\nACAD_GROUP\n350\nC\n  3\nACAD_LAYOUT\n350\nD\n  3\nACAD_MATERIAL\n350\nE\n  3\nACAD_MLEADERSTYLE\n350\nF\n  3\nACAD_MLINESTYLE\n350\n10\n  3\nACAD_PLOTSETTINGS\n350\n11\n  3\nACAD_PLOTSTYLENAME\n350\n12\n  3\nACAD_SCALELIST\n350\n14\n  3\nACAD_TABLESTYLE\n350\n15\n  3\nACAD_VISUALSTYLE\n350\n16\n  3\nEZDXF_META\n350\n2D\n  0\nDICTIONARY\n  5\nB\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nC\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nD\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nModel\n350\n1A\n  3\nLayout1\n350\n1E\n  0\nDICTIONARY\n  5\nE\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nByBlock\n350\n1F\n  3\nByLayer\n350\n20\n  3\nGlobal\n350\n21\n  0\nDICTIONARY\n  5\nF\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n2C\n  0\nDICTIONARY\n  5\n10\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n22\n  0\nDICTIONARY\n  5\n11\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nACDBDICTIONARYWDFLT\n  5\n12\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nNormal\n350\n13\n100\nAcDbDictionaryWithDefault\n340\n13\n  0\nACDBPLACEHOLDER\n  5\n13\n330\n12\n  0\nDICTIONARY\n  5\n14\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n15\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n16\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nLAYOUT\n  5\n1A\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n1024\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nModel\n 70\n1\n 71\n0\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n17\n  0\nLAYOUT\n  5\n1E\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n0\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nLayout1\n 70\n1\n 71\n1\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n1B\n  0\nMATERIAL\n  5\n1F\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByBlock\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n20\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByLayer\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n21\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nGlobal\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMLINESTYLE\n  5\n22\n102\n{ACAD_REACTORS\n330\n10\n102\n}\n330\n10\n100\nAcDbMlineStyle\n  2\nStandard\n 70\n0\n  3\n\n 62\n256\n 51\n90.0\n 52\n90.0\n 71\n2\n 49\n0.5\n 62\n256\n  6\nBYLAYER\n 49\n-0.5\n 62\n256\n  6\nBYLAYER\n  0\nMLEADERSTYLE\n  5\n2C\n102\n{ACAD_REACTORS\n330\nF\n102\n}\n330\nF\n100\nAcDbMLeaderStyle\n179\n2\n170\n2\n171\n1\n172\n0\n 90\n2\n 40\n0.0\n 41\n0.0\n173\n1\n 91\n-1056964608\n 92\n-2\n290\n1\n 42\n2.0\n291\n1\n 43\n8.0\n  3\nStandard\n 44\n4.0\n300\n\n342\n29\n174\n1\n175\n1\n176\n0\n178\n1\n 93\n-1056964608\n 45\n4.0\n292\n0\n297\n0\n 46\n4.0\n 94\n-1056964608\n 47\n1.0\n 49\n1.0\n140\n1.0\n294\n1\n141\n0.0\n177\n0\n142\n1.0\n295\n0\n296\n0\n143\n3.75\n271\n0\n272\n9\n273\n9\n  0\nDICTIONARY\n  5\n2D\n330\nA\n100\nAcDbDictionary\n280\n1\n281\n1\n  3\nCREATED_BY_EZDXF\n350\n2E\n  3\nWRITTEN_BY_EZDXF\n350\n31\n  0\nDICTIONARYVAR\n  5\n2E\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-12-09T06:04:22.974372+00:00\n  0\nDICTIONARYVAR\n  5\n31\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-12-09T06:04:22.974783+00:00\n  0\nENDSEC\n  0\nEOF\n";
+  // DXF R2000 (AutoCAD 2000 and later): layer names may contain spaces and dots
+  function toDXF(P, scale, colors) {
+    scale = scale || 1; colors = colors || {};
+    var handle = 0x100, o = [];
+    function H() { return (handle++).toString(16).toUpperCase(); }
+    function n(v) { return (Math.round(v * 10000) / 10000).toString(); }
+    function g(c, v) { o.push((c < 10 ? "  " : c < 100 ? " " : "") + c); o.push(String(v)); }
+    function clean(t) { return String(t).replace(/[^\x20-\x7E]/g, "?"); }
+    // layers and styles actually used
+    var lay = {}, sty = {};
+    P.lines.forEach(function (l) { lay[l.ly || "0"] = 1; });
+    P.texts.forEach(function (t) { lay[t.ly || "0"] = 1; sty[t.st || "Standard"] = 1; });
+    delete lay["0"]; delete lay["Defpoints"]; delete sty["Standard"];
+    var layerOut = [];
+    Object.keys(lay).forEach(function (name) {
+      o = [];
+      g(0, "LAYER"); g(5, H()); g(330, "1"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbLayerTableRecord");
+      var lp = LAYER_PROPS[name] || [7, -3];
+      g(2, clean(name)); g(70, 0); g(62, colors[name] || lp[0]); g(6, "Continuous"); g(370, lp[1]); g(390, "13");
+      layerOut.push(o.join("\n") + "\n");
+    });
+    var styleOut = [];
+    Object.keys(sty).forEach(function (name) {
+      o = [];
+      g(0, "STYLE"); g(5, H()); g(330, "5"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbTextStyleTableRecord");
+      g(2, clean(name)); g(70, 0); g(40, "0.0"); g(41, "1.0"); g(50, "0.0"); g(71, 0); g(42, "2.5");
+      g(3, FONTS[name.toUpperCase()] || (/\.(ttf|shx)$/i.test(name) ? name : name.toLowerCase() + ".ttf")); g(4, "");
+      styleOut.push(o.join("\n") + "\n");
+    });
+    o = [];
+    P.lines.forEach(function (l) {
+      g(0, "LINE"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(l.ly || "0")); if (l.col) g(62, l.col); g(100, "AcDbLine");
+      g(10, n(l[0] * scale)); g(20, n(-l[1] * scale)); g(30, 0);
+      g(11, n(l[2] * scale)); g(21, n(-l[3] * scale)); g(31, 0);
+    });
+    P.texts.forEach(function (t) {
+      var X = n(t.x * scale), Y = n(-t.y * scale);
+      g(0, "TEXT"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(t.ly || "0")); if (t.col) g(62, t.col); g(100, "AcDbText");
+      g(10, X); g(20, Y); g(30, 0); g(40, n(t.h * scale)); g(1, (t.u ? "%%U" : "") + clean(t.s));
+      if (t.rot) g(50, t.rot);
+      if (Math.abs(t.wf - 1) > 0.001) g(41, n(t.wf));
+      g(7, clean(t.st || "Standard"));
+      g(72, t.al === "L" ? 0 : 1);
+      g(11, X); g(21, Y); g(31, 0);
+      g(100, "AcDbText"); g(73, 2);
+    });
+    var ents = o.length ? o.join("\n") + "\n" : "";
+    return DXF_TPL.replace("@@HANDSEED@@", (handle + 1).toString(16).toUpperCase())
+      .replace("@@LAYERS@@", layerOut.join("")).replace("@@STYLES@@", styleOut.join("")).replace("@@ENTITIES@@", ents)
+      .split("\n").join("\r\n");
+  }
+
+  // ---------------- SVG preview ----------------
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function toSVG(P) {
+    var pad = 6, W = P.w + pad * 2, H = P.h + pad * 2;
+    var s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + (-pad) + ' ' + (-pad) + ' ' + W + ' ' + H + '" width="' + (W * 4) + '" height="' + (H * 4) + '">'];
+    s.push('<g stroke="currentColor" stroke-width="0.18" fill="none">');
+    P.lines.forEach(function (l) { s.push('<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '"/>'); });
+    s.push('</g><g fill="currentColor" font-family="\'Arial Narrow\',Arial,sans-serif">');
+    P.texts.forEach(function (t) {
+      var anchor = t.al === "L" ? "start" : "middle";
+      var tr = t.rot ? ' transform="rotate(-90 ' + t.x + ' ' + t.y + ')"' : "";
+      var len = t.s.length * t.h * CW * t.wf;
+      s.push('<text x="' + t.x + '" y="' + t.y + '" font-size="' + (t.h * 1.25) + '" dominant-baseline="central" text-anchor="' + anchor + '" textLength="' + len.toFixed(2) + '" lengthAdjust="spacingAndGlyphs"' + tr + '>' + esc(t.s) + '</text>');
+      if (t.u) { var ux = anchor === "start" ? t.x : t.x - len / 2, uy = t.y + t.h * 0.75; s.push('<line x1="' + ux + '" y1="' + uy + '" x2="' + (ux + len) + '" y2="' + uy + '" stroke="currentColor" stroke-width="0.2"/>'); }
+    });
+    s.push('</g></svg>');
+    return s.join("");
+  }
+
+  var API = { setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
+})(this);
+
+</script>
+<script>
+{
+const SAMPLE_B64 = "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";
+const $ = id => document.getElementById(id);
+const C = window.RCCSched;
+let state = { tables: [], on: {}, file: "", base: "RCC Schedules", dxf: "", zoom: 0 };
+const inHost = !!(window.claude && typeof window.claude.use === "function");
+let dlNS = null;
+if (inHost) window.claude.use("downloads").then(d => { dlNS = d; }).catch(() => {});
+
+function b64ToBuf(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function msg(t, err) { const m = $("msg"); m.textContent = t; m.className = "msg" + (err ? " err" : ""); }
+
+function loadBuf(buf, name) {
+  let wb;
+  try { wb = XLSX.read(buf, { type: "array" }); } catch (e) { msg("Could not read this file as Excel.", true); return; }
+  const sheets = {};
+  wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: "" }); });
+  const r = C.buildTables(sheets);
+  state.tables = r.tables; state.on = {};
+  r.tables.forEach(t => state.on[t.key] = true);
+  $("warn").textContent = r.warnings.length ? "Note: " + r.warnings.join(" · ") : "";
+  if (name) {
+    state.file = name; state.base = name.replace(/\.[^.]+$/, "");
+    $("fname").textContent = name;
+  }
+  $("bClr").hidden = false;
+  if (!r.tables.length) msg("No schedule rows found. Check sheet names and that data starts in row 4.", true); else msg("");
+  renderList(); render();
+}
+
+// Clear: empty the tool (layer settings are kept)
+$("bClr").onclick = () => {
+  state.tables = []; state.on = {}; state.file = ""; state.base = "RCC Schedules"; state.dxf = "";
+  $("fname").textContent = "No file. Choose or drop an Excel input."; $("warn").textContent = ""; $("pvtitle").textContent = "Preview";
+  $("bClr").hidden = true;
+  $("list").innerHTML = "<li><label>No file loaded</label></li>";
+  render(); msg("Cleared.");
+};
+
+function renderList() {
+  $("list").innerHTML = state.tables.map((t, i) =>
+    `<li><input type="checkbox" id="t${i}" ${state.on[t.key] ? "checked" : ""}><label for="t${i}">${esc(t.name)}</label><span class="n">${t.count} rows</span></li>`).join("") || "<li><label>No schedules found</label></li>";
+  state.tables.forEach((t, i) => $("t" + i).addEventListener("change", e => { state.on[t.key] = e.target.checked; render(); }));
+}
+
+function render() {
+  const sel = state.tables.filter(t => state.on[t.key]);
+  const ok = sel.length > 0;
+  $("dl").disabled = !ok; $("cp").disabled = !ok;
+  if (!ok) { $("cv").innerHTML = ""; $("pvinfo").textContent = state.tables.length ? "Nothing selected" : "No file loaded"; state.dxf = ""; return; }
+  C.setLayers(readLayers());
+  const P = C.layoutAll(sel, { arrange: $("arr").value });
+  const sc = +$("scale").value;
+  state.dxf = C.toDXF(P, sc);
+  $("cv").innerHTML = C.toSVG(P);
+  state.svgW = P.w + 12;
+  applyZoom();
+  $("pvtitle").textContent = state.file;
+  $("pvinfo").textContent = `${sel.length} tables · ${P.lines.length} lines · ${P.texts.length} texts · ${Math.round(P.w * sc)} × ${Math.round(P.h * sc)} drawing units`;
+}
+
+function applyZoom() {
+  const svg = $("cv").querySelector("svg"); if (!svg) return;
+  const fitW = $("cv").clientWidth - 40;
+  const z = state.zoom; // 0 = fit, else px per mm
+  const w = z ? state.svgW * z : Math.max(300, fitW);
+  svg.setAttribute("width", w); svg.removeAttribute("height");
+  $("zfit").setAttribute("aria-pressed", z ? "false" : "true");
+}
+$("zfit").onclick = () => { state.zoom = 0; applyZoom(); };
+$("zin").onclick = () => { const cur = state.zoom || (($("cv").clientWidth - 40) / state.svgW); state.zoom = Math.min(cur * 1.4, 20); applyZoom(); };
+$("zout").onclick = () => { const cur = state.zoom || (($("cv").clientWidth - 40) / state.svgW); state.zoom = Math.max(cur / 1.4, 0.5); applyZoom(); };
+const ro = new ResizeObserver(() => { if (!state.zoom) applyZoom(); }); ro.observe($("cv"));
+
+["scale", "arr"].forEach(id => $(id).addEventListener("change", render));
+// layers: office defaults, editable, remembered on this device
+const LKEYS = ["fc_border", "fc_line", "fc_title", "fc_head", "fc_data", "bs_line", "bs_title", "bs_data"];
+function readLayers() {
+  const v = id => $(id).value.trim();
+  return { fc: { border: v("fc_border"), line: v("fc_line"), title: v("fc_title"), head: v("fc_head"), data: v("fc_data") },
+           bs: { border: v("bs_line"), line: v("bs_line"), title: v("bs_title"), head: v("bs_title"), data: v("bs_data") } };
+}
+function fillLayers(cfg) {
+  const d = C.DEFAULT_LAYERS, f = (cfg && cfg.fc) || {}, b = (cfg && cfg.bs) || {};
+  $("fc_border").value = f.border || d.fc.border; $("fc_line").value = f.line || d.fc.line; $("fc_title").value = f.title || d.fc.title;
+  $("fc_head").value = f.head || d.fc.head; $("fc_data").value = f.data || d.fc.data;
+  $("bs_line").value = b.line || d.bs.line; $("bs_title").value = b.title || d.bs.title; $("bs_data").value = b.data || d.bs.data;
+}
+let savedLayers = null;
+try { savedLayers = JSON.parse(localStorage.getItem("cc-sched-layers") || "null"); } catch (e) {}
+fillLayers(savedLayers);
+LKEYS.forEach(id => $(id).addEventListener("change", () => { try { localStorage.setItem("cc-sched-layers", JSON.stringify(readLayers())); } catch (e) {} render(); }));
+$("layReset").onclick = () => { fillLayers(null); try { localStorage.removeItem("cc-sched-layers"); } catch (e) {} render(); };
+
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.arrayBuffer().then(b => loadBuf(b, f.name)); });
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("on"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
+drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) f.arrayBuffer().then(b => loadBuf(b, f.name)); });
+
+function localSave(name, blob) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+async function hostSave(name, data) {
+  try { await dlNS.save({ filename: name, data }); msg("Saved " + name); }
+  catch (e) {
+    const c = e && e.code;
+    if (c === "declined") msg("Download cancelled.");
+    else if (c === "host_unavailable") msg("This app cannot save files. Open the tool in a browser, or use Copy DXF text.", true);
+    else msg("Download not available here. Use Copy DXF text.", true);
+  }
+}
+$("dl").onclick = async () => {
+  if (!state.dxf) return;
+  const name = state.base + ".dxf";
+  if (dlNS) {
+    const zip = new JSZip(); zip.file(name, state.dxf);
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+    hostSave(state.base + " DXF.zip", blob);
+  } else if (!inHost) { localSave(name, new Blob([state.dxf], { type: "application/dxf" })); msg("Saved " + name); }
+  else msg("Download not ready yet. Try again in a moment, or use Copy DXF text.", true);
+};
+$("cp").onclick = async () => {
+  try { await navigator.clipboard.writeText(state.dxf); msg("DXF text copied. Paste into Notepad and save as .dxf"); }
+  catch (e) { msg("Copy was blocked by the browser.", true); }
+};
+$("tpl").onclick = () => {
+  const buf = b64ToBuf(SAMPLE_B64), name = "RCC Schedule Input Template.xlsx";
+  if (dlNS) hostSave(name, buf);
+  else if (!inHost) localSave(name, new Blob([buf]));
+  else msg("Download not ready yet. Try again in a moment.", true);
+};
+
+if (inHost) { $("dl").title = "Gives a .zip with the .dxf inside"; }
+$("bClr").onclick(); msg("");
+}
+</script>
+</body>
+</html>
