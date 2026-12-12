@@ -11173,47 +11173,21 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     n_math_rows = 4 if tds_amount > 0 else 3
 
     y_table = y_billto_bottom
-    
-    # Dynamically calculate table bottom so footer hits the bottom margin
-    required_bottom_space = 85 + 30 + 42 + (2 * mm) # HSN Summary table height changed to 42
+
+    # Bottom blocks (TOTAL row + math + HSN + words + footer) are anchored at the bottom margin of the LAST page
+    required_bottom_space = 85 + 30 + 42 + (2 * mm)
     required_bottom_space += 21 * n_math_rows
-        
-    y_table_bottom = margin + required_bottom_space
-    table_h = y_table - y_table_bottom
+    y_table_bottom_last = margin + required_bottom_space
 
-    c.setLineWidth(1.0)
-    c.rect(margin, y_table_bottom, printable_width, table_h, fill=0, stroke=1)
-
-    # Header row
     hdr_h = 22
-    y_hdr_bottom = y_table - hdr_h
-    c.setFillColor(colors.HexColor("#CFE9FA"))
-    c.rect(margin, y_hdr_bottom, printable_width, hdr_h, fill=1, stroke=0)
-    c.setStrokeColor(colors.black)
-    c.setLineWidth(1.0)
-    c.line(margin, y_hdr_bottom, width - margin, y_hdr_bottom)
-
-    for x in col_x:
-        c.line(x, y_table_bottom, x, y_table)
-
-    c.setFillColor(colors.black)
-    c.setFont("Roboto", 9)
     mid_sno   = margin + sno_w / 2
     mid_svc   = margin + sno_w + svc_w / 2
     mid_qty   = col_x[1] + qty_w / 2
     mid_rate  = col_x[2] + rate_w / 2
     mid_tax   = col_x[3] + tax_w / 2
     mid_amt   = col_x[4] + (width - margin - col_x[4]) / 2
-    y_hdr_text = y_table - 14
-    c.drawCentredString(mid_sno,  y_hdr_text, "S.NO.")
-    c.drawCentredString(mid_svc,  y_hdr_text, "SERVICES")
-    c.drawCentredString(mid_qty,  y_hdr_text, "QTY.")
-    c.drawCentredString(mid_rate, y_hdr_text, "RATE")
-    c.drawCentredString(mid_tax,  y_hdr_text, "TAX")
-    c.drawCentredString(mid_amt,  y_hdr_text, "AMOUNT")
+    amt_w_avail = (width - margin) - col_x[4]
 
-    # ── Data rows ─────────────────────────────────────────────────────────
-    c.setFont("Roboto", 9)
     desc_style = ParagraphStyle(
         'InvDescStyle',
         parent=styles['Normal'],
@@ -11222,9 +11196,6 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
         leading=12,
         textColor=colors.black,
     )
-    current_y = y_table - 45
-    
-    amt_w_avail = (width - margin) - col_x[4]
 
     def _draw_scaled_right(cv, x, y, text, max_w, font="Roboto", base_size=9):
         sz = base_size
@@ -11241,49 +11212,144 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
         cv.setFont(font, sz)
         cv.drawCentredString(x, y, text)
         cv.setFont(font, base_size)
+
     display_items = list(items)
     if discount_amount > 0:
         disc_label = (f"Discount ({float(invoice.get('discount_value') or 0):g}%)"
                       if (invoice.get("discount_type") or "amount") == "percent" else "Discount")
         display_items.append({"service_description": disc_label, "qty": 1.0, "rate": -discount_amount, "_discount": True})
+
+    # Pre-measure every row so we can paginate (up to 30 descriptions)
+    measured = []
     for idx, item in enumerate(display_items):
-        item_qty = float(item.get("qty", 1.0))
-        item_rate = float(item.get("rate", 0.0))
-        item_tax = (item_qty * item_rate) * (gst_percent / 100.0)
-        item_total = (item_qty * item_rate) + item_tax
-        is_disc_row = bool(item.get("_discount"))
-
-        c.setFillColor(colors.black)
-        c.setFont("Roboto", 9)
-        text_y = current_y + 6
-        
-        # S.NO.
-        if not is_disc_row:
-            _draw_scaled_center(c, mid_sno, text_y, str(idx + 1), max_w=sno_w - 2 * mm)
-
-        # Services
         p = Paragraph(item.get("service_description", ""), desc_style)
         p.wrap(svc_w - 4 * mm, 260)
-        p.drawOn(c, margin + sno_w + 2 * mm, current_y + 13 - p.height)
+        measured.append((idx, item, p, max(max(p.height, 12) + 15, 30)))
 
-        # Quantity
-        if not is_disc_row:
-            _draw_scaled_center(c, mid_qty, text_y, f"{int(item_qty)} PCS", max_w=qty_w - 2 * mm)
-        
-        # Rate
-        _draw_scaled_right(c, col_x[3] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_rate)), max_w=rate_w - 2 * mm)
-        
-        # Tax
-        _draw_scaled_right(c, col_x[4] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_tax)), max_w=tax_w - 2 * mm)
-        c.setFillColor(BRAND_MUTED)
-        _draw_scaled_right(c, col_x[4] - 2 * mm, text_y - 12, f"({int(gst_percent)}%)", max_w=tax_w - 2 * mm, base_size=9)
+    cont_top = height - 22 * mm            # table top on continuation pages
+    floor_last = y_table_bottom_last + hdr_h + 2  # TOTAL row sits right below the last data row
+    floor_cont = margin + 12 * mm
+    pages = []
+    remaining = list(measured)
+    start_y = y_table - 45
+    while True:
+        y = start_y
+        page_rows = []
+        while remaining and (y - remaining[0][3] + 13) >= floor_cont:
+            page_rows.append(remaining.pop(0))
+            y -= page_rows[-1][3]
+        if not remaining:
+            while len(page_rows) > 1 and (y + 13) < floor_last:
+                r = page_rows.pop()
+                remaining.insert(0, r)
+                y += r[3]
+        if not page_rows and remaining:
+            page_rows.append(remaining.pop(0))
+            y -= page_rows[-1][3]
+        pages.append((page_rows, y))
+        if not remaining:
+            break
+        start_y = cont_top - 45
+    total_pages = len(pages)
+
+    def _draw_table_frame(top, bottom):
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(1.0)
+        c.rect(margin, bottom, printable_width, top - bottom, fill=0, stroke=1)
+        y_hdr_bottom = top - hdr_h
+        c.setFillColor(colors.HexColor("#CFE9FA"))
+        c.rect(margin, y_hdr_bottom, printable_width, hdr_h, fill=1, stroke=0)
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(1.0)
+        c.line(margin, y_hdr_bottom, width - margin, y_hdr_bottom)
+        for x in col_x:
+            c.line(x, bottom, x, top)
         c.setFillColor(colors.black)
-        
-        # Amount
-        _draw_scaled_right(c, width - margin - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_total)), max_w=amt_w_avail - 2 * mm)
+        c.setFont("Roboto", 9)
+        y_hdr_text = top - 14
+        c.drawCentredString(mid_sno,  y_hdr_text, "S.NO.")
+        c.drawCentredString(mid_svc,  y_hdr_text, "SERVICES")
+        c.drawCentredString(mid_qty,  y_hdr_text, "QTY.")
+        c.drawCentredString(mid_rate, y_hdr_text, "RATE")
+        c.drawCentredString(mid_tax,  y_hdr_text, "TAX")
+        c.drawCentredString(mid_amt,  y_hdr_text, "AMOUNT")
 
-        row_h = max(p.height, 12)
-        current_y -= max(row_h + 15, 30)
+    def _draw_page_no(page_no):
+        c.setFont("Roboto", 8)
+        c.setFillColor(colors.gray)
+        c.drawRightString(width - margin, height - 6.5 * mm, f"Page {page_no} of {total_pages}")
+        c.setFillColor(colors.black)
+
+    def _draw_cont_header(page_no):
+        c.setFont("Roboto-Medium", 10)
+        c.drawString(margin, height - 6.5 * mm, f"{title_str} (Contd.)")
+        _draw_page_no(page_no)
+        top = height - 10 * mm
+        box_h = 9 * mm
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(1.0)
+        c.rect(margin, top - box_h, printable_width, box_h, fill=0, stroke=1)
+        c.setFillColor(colors.HexColor("#0A6B9F"))
+        c.setFont("Roboto-Medium", 10)
+        c.drawString(margin + 2 * mm, top - 6 * mm, cd.get("name", ""))
+        c.setFillColor(colors.black)
+        meta = f"{label_no} {inv_no_display}   |   {label_date} {inv_date_str}   |   Bill To: {client_company_str or client_name_str}"
+        _draw_scaled_right(c, width - margin - 2 * mm, top - 6 * mm, meta, max_w=printable_width - 72 * mm, base_size=9)
+
+    if total_pages > 1:
+        _draw_page_no(1)
+
+    for pi, (page_rows, y_end) in enumerate(pages):
+        is_last = pi == total_pages - 1
+        if pi == 0:
+            top = y_table
+        else:
+            c.showPage()
+            _draw_cont_header(pi + 1)
+            top = cont_top
+        bottom = y_table_bottom_last if is_last else (y_end + 13 - 4)
+        _draw_table_frame(top, bottom)
+
+        c.setFont("Roboto", 9)
+        current_y = top - 45
+        for idx, item, p, adv in page_rows:
+            item_qty = float(item.get("qty", 1.0))
+            item_rate = float(item.get("rate", 0.0))
+            item_tax = (item_qty * item_rate) * (gst_percent / 100.0)
+            item_total = (item_qty * item_rate) + item_tax
+            is_disc_row = bool(item.get("_discount"))
+
+            c.setFillColor(colors.black)
+            c.setFont("Roboto", 9)
+            text_y = current_y + 6
+
+            if not is_disc_row:
+                _draw_scaled_center(c, mid_sno, text_y, str(idx + 1), max_w=sno_w - 2 * mm)
+
+            p.drawOn(c, margin + sno_w + 2 * mm, current_y + 13 - p.height)
+
+            if not is_disc_row:
+                _draw_scaled_center(c, mid_qty, text_y, f"{int(item_qty)} PCS", max_w=qty_w - 2 * mm)
+
+            _draw_scaled_right(c, col_x[3] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_rate)), max_w=rate_w - 2 * mm)
+
+            _draw_scaled_right(c, col_x[4] - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_tax)), max_w=tax_w - 2 * mm)
+            c.setFillColor(BRAND_MUTED)
+            _draw_scaled_right(c, col_x[4] - 2 * mm, text_y - 12, f"({int(gst_percent)}%)", max_w=tax_w - 2 * mm, base_size=9)
+            c.setFillColor(colors.black)
+
+            _draw_scaled_right(c, width - margin - 2 * mm, text_y, ("- " if is_disc_row else "") + _format_inr(abs(item_total)), max_w=amt_w_avail - 2 * mm)
+
+            current_y -= adv
+
+        if not is_last:
+            c.setFont("Roboto", 8)
+            c.setFillColor(colors.gray)
+            c.drawRightString(width - margin, bottom - 4 * mm, "Continued on next page…")
+            c.setFillColor(colors.black)
+
+    y_table_bottom = y_table_bottom_last
+    table_h = top - y_table_bottom
 
     # ── TOTAL row (blue background, at bottom of table) ───────────────────
     y_total_row = y_table_bottom + hdr_h
