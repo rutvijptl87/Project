@@ -77,8 +77,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 <div class="sheet">
 <section class="top">
   <div>
-    <h1>Drawing Checker <span class="nar" style="font-size:15px;font-weight:600;color:var(--mute);white-space:nowrap">Version 1.010</span></h1>
-    <p>Spelling, schedule vs plan, sizes, section references, levels, dimensions against scale and Z heights, with a marked snapshot and a fix for every error.</p>
+    <h1>Drawing Checker <span class="nar" style="font-size:15px;font-weight:600;color:var(--mute);white-space:nowrap">Version 1.020</span></h1>
+    <p>Spelling, schedule vs plan, sizes, sections vs plans, grids, one size per mark, levels, dimensions and Z heights, with a marked snapshot and a fix for every error.</p>
   </div>
   <div>
     <label class="pick"><input type="file" id="file" accept=".dwg,.dxf"><strong>Choose DWG or DXF</strong><span>The drawing stays on this device</span></label>
@@ -137,7 +137,7 @@ button,input,select,textarea{font:inherit;color:inherit}
   <div class="list">
     <div class="filters" id="filters" role="group" aria-label="Show">
       <button data-f="all" aria-pressed="true">All</button><button data-f="Critical">Critical</button><button data-f="Major">Major</button><button data-f="Minor">Minor</button>
-      <button data-f="Schedule">Schedule</button><button data-f="Section">Section</button><button data-f="Level">Levels</button><button data-f="Dimension">Dimensions</button><button data-f="Geometry">Geometry</button><button data-f="Spelling">Spelling</button><button data-f="Title block">Title block</button><button data-f="Drafting">Claude</button><button data-f="open">Open only</button>
+      <button data-f="Schedule">Schedule</button><button data-f="Section">Section</button><button data-f="Level">Levels</button><button data-f="Dimension">Dimensions</button><button data-f="Geometry">Geometry</button><button data-f="Spelling">Spelling</button><button data-f="Consistency">Consistency</button><button data-f="Grid">Grids</button><button data-f="Design">Design</button><button data-f="Title block">Title block</button><button data-f="Drafting">Claude</button><button data-f="open">Open only</button>
     </div>
     <div class="items" id="items"><p class="nar" style="color:var(--mute)">Errors will be listed here, most serious first.</p></div>
   </div>
@@ -164,7 +164,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .fix .btn.ok{background:var(--acc);border-color:var(--acc);color:#fff}
 .foot{border-top:2px solid var(--rule);padding:12px 18px;font-size:12.5px;color:var(--mute)}
 </style>
-<div class="foot nar"><b style="color:var(--ink)">Creator Consultant</b> · Drawing Checker Version 1.010 · Checks follow the office drawing-check list (Critical: wrong construction; Major: site will query; Minor: presentation). Claude review is optional and uses your Claude usage. Corrections change text only, plus setting stray Z heights to 0; the DXF keeps every layer and block. Reader: LibreDWG (GPL-3.0).</div>
+<div class="foot nar"><b style="color:var(--ink)">Creator Consultant</b> · Drawing Checker Version 1.020 · Checks follow the office drawing-check list (Critical: wrong construction; Major: site will query; Minor: presentation). Claude review is optional and uses your Claude usage. Corrections change text only, plus setting stray Z heights to 0; the DXF keeps every layer and block. Reader: LibreDWG (GPL-3.0).</div>
 </div>
 
 <style>
@@ -1578,6 +1578,181 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     });
   }
 
+
+  // ---------- one drawing, one answer: marks, plates, embedment and detail numbers must agree everywhere ----------
+  var SECTION_WORD = "(?:PL\\.?|PLATE|SHS|RHS|CHS|ISMB|ISMC|ISLB|ISJB|ISHB|ISA|ISMC|NPB|WPB|UB|UC|PIPE|TUBE|FLAT|ANGLE)";
+  var MARK_SIZE = new RegExp("\\b([A-Z]{1,4}\\d{1,3})\\b[\\s\\-:(]*(?:" + SECTION_WORD + "\\s*)?(\\d{2,4}\\s*[X×*]\\s*\\d{2,4}(?:\\s*[X×*]\\s*\\d{1,3}(?:\\.\\d+)?)?)", "gi");
+  var BOLT = /^M\d{1,2}$/i;
+  function normSize(z) { return z.toUpperCase().replace(/\s+/g, "").replace(/[×*]/g, "X").replace(/\.0+(?=X|$)/g, ""); }
+  function consistency(res, texts, strips, issues) {
+    var inStrip = function (t) { return strips.some(function (st) { return inBox(t.x, t.y, st.box); }); };
+    var tx = texts.filter(function (t) { return !inStrip(t); });
+    // 1. a mark with two different sizes
+    var sizes = {};
+    function addSize(mk, z, t) { if (BOLT.test(mk)) return; var n = normSize(z); ((sizes[mk] = sizes[mk] || {})[n] = sizes[mk][n] || []).push(t); }
+    tx.forEach(function (t) {
+      var u = t.text.toUpperCase(), m; MARK_SIZE.lastIndex = 0;
+      while ((m = MARK_SIZE.exec(u))) addSize(m[1], m[2], t);
+      var only = u.trim().match(/^([A-Z]{1,4}\d{1,3})$/);
+      if (only) { // a mark in a table, its section in the next cells
+        var r = tx.filter(function (v) { return v !== t && Math.abs(v.y - t.y) < t.th * 0.5 && v.x > t.x && v.x < t.x + t.th * 12; }).sort(function (a, c) { return a.x - c.x; });
+        for (var i = 0; i < Math.min(2, r.length); i++) { var z = r[i].text.toUpperCase().match(new RegExp("^\\s*(?:" + SECTION_WORD + "\\s*)?(\\d{2,4}\\s*[X×*]\\s*\\d{2,4}(?:\\s*[X×*]\\s*\\d{1,3}(?:\\.\\d+)?)?)\\s*$")); if (z) { addSize(only[1], z[1], t); break; } }
+      }
+    });
+    Object.keys(sizes).forEach(function (mk) {
+      var ks = Object.keys(sizes[mk]); if (ks.length < 2) return;
+      // two numbers vs three (230X450 vs 230X450X10) of the same thing are not a conflict
+      var full = ks.filter(function (k) { return !ks.some(function (o) { return o !== k && o.indexOf(k + "X") === 0; }); });
+      if (full.length < 2) return;
+      full.sort(function (a, b) { return sizes[mk][b].length - sizes[mk][a].length; });
+      var odd = sizes[mk][full[full.length - 1]][0];
+      var it = issue("Consistency", "Critical", res, odd, mk + " has " + full.length + " different sizes: " + full.map(function (k) { return k + " (" + sizes[mk][k].length + "×, sheet " + distinct(sizes[mk][k].map(function (t) { return sheetOf(res, t.x, t.y) + 1; })).join(", ") + ")"; }).join(" and ") + ".",
+        { kind: "edit", note: "Use one size for " + mk + " everywhere, or give the other one its own mark." });
+      it.h = null; issues.push(it);
+    });
+    // 2. anchor embedment for the same plate
+    var EMB = /(?:(\d{2,4})\s*(?:MM\s*)?\.?\s*(?:EMB\b\.?|EMBED(?:MENT|DED)?\b))|(?:EMBED(?:MENT|DED)?\s*(?:=|OF|:)?\s*(\d{2,4}))/i, PLATE = /\b([A-Z]{0,3}P\d{1,2})\b/g;
+    var emb = {};
+    tx.forEach(function (t) {
+      var m = t.text.toUpperCase().match(EMB); if (!m) return;
+      var v = +(m[1] || m[2]), marks = (t.text.toUpperCase().match(PLATE) || []);
+      if (!marks.length) {
+        var best = null, bd = t.th * 20;
+        tx.forEach(function (u) { if (u === t || !(u.text.toUpperCase().match(PLATE))) return; var d = Math.hypot(u.x - t.x, u.y - t.y); if (d < bd) { bd = d; best = u; } });
+        if (best) marks = best.text.toUpperCase().match(PLATE);
+      }
+      distinct(marks).forEach(function (mk) { ((emb[mk] = emb[mk] || {})[v] = emb[mk][v] || []).push(t); });
+    });
+    Object.keys(emb).forEach(function (mk) {
+      var vs = Object.keys(emb[mk]); if (vs.length < 2) return;
+      var it = issue("Consistency", "Critical", res, emb[mk][vs[vs.length - 1]][0], "Anchor embedment for " + mk + " is given as " + vs.join(" and ") + ".", { kind: "edit", note: "Give one embedment depth for " + mk + "." });
+      it.h = null; issues.push(it);
+    });
+    // 3. the same kind of plate with different thicknesses
+    var THK2 = /\b(STIFF(?:ENER)?S?|GUSSET|CAP|BASE|END|CLEAT|SHEAR|SPLICE|FIN|PACKING|BEARING|BACK)\.?\s*(?:PL(?:ATE)?S?\.?)?\s*(\d{1,2})\s*(?:MM)?\s*(?:THK|THICK)\b/i;
+    var NAME = { STIFF: "Stiffener plate", STIFFENER: "Stiffener plate", STIFFS: "Stiffener plate", STIFFENERS: "Stiffener plate", GUSSET: "Gusset plate", CAP: "Cap plate", BASE: "Base plate", END: "End plate", CLEAT: "Cleat", SHEAR: "Shear plate", SPLICE: "Splice plate", FIN: "Fin plate", PACKING: "Packing plate", BEARING: "Bearing plate", BACK: "Back plate" };
+    var thk = {};
+    tx.forEach(function (t) { var m = t.text.toUpperCase().match(THK2); if (!m) return; var n = NAME[m[1].replace(/S$/, "")] || NAME[m[1]] || m[1]; ((thk[n] = thk[n] || {})[+m[2]] = thk[n][+m[2]] || []).push(t); });
+    Object.keys(thk).forEach(function (n) {
+      var vs = Object.keys(thk[n]); if (vs.length < 2) return;
+      vs.sort(function (a, b) { return thk[n][b].length - thk[n][a].length; });
+      var it = issue("Consistency", "Major", res, thk[n][vs[vs.length - 1]][0], n + " is " + vs.map(function (v) { return v + " thick (" + thk[n][v].length + "×)"; }).join(" in some places and ") + " in others.",
+        { kind: "edit", note: "Use one thickness, or say which member each thickness belongs to." });
+      it.h = null; issues.push(it);
+    });
+    // 4. two details with the same number
+    var DT = /^(?:DETAIL\s+|DET\.?\s*)?([A-Z]{1,2}\d{1,2})\s*[-–:]\s*(.{3,})$/i, det = {};
+    tx.forEach(function (t) {
+      var m = t.text.trim().match(DT); if (!m || /^SECTION/i.test(t.text)) return;
+      if (!tx.some(function (u) { return /^SCALE\b/i.test(u.text.trim()) && u.y < t.y && u.y > t.y - t.th * 2.5 && Math.abs(u.x - t.x) < t.th * 12; })) return; // a view title has its scale under it
+      (det[m[1].toUpperCase()] = det[m[1].toUpperCase()] || []).push({ t: t, name: m[2].trim() });
+    });
+    Object.keys(det).forEach(function (k) {
+      var L = det[k]; if (L.length < 2) return;
+      var it = issue("Section", "Major", res, L[1].t, L.length + " details are numbered " + k + ": " + L.map(function (d) { return "\"" + d.name + "\" (sheet " + (sheetOf(res, d.t.x, d.t.y) + 1) + ")"; }).join(" and ") + ".",
+        { kind: "edit", note: "Renumber one of the details and its callouts." });
+      it.h = null; issues.push(it);
+    });
+  }
+  function distinct(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }); }
+
+  // ---------- grids: the same grid lines on every plan, and sections showing the columns the plan has ----------
+  function gridIssues(res, texts, strips, scheds, issues) {
+    var boxes = strips.map(function (s) { return s.box; }).concat(scheds.map(function (s) { return s.box; }));
+    var tx = texts.filter(function (t) { return !boxes.some(function (b) { return inBox(t.x, t.y, b); }); });
+    var cand = tx.filter(function (t) { return /^([A-Z]|\d{1,2})$/.test(t.text.trim()); });
+    if (cand.length < 6) return;
+    // grid bubbles: the most common height among one-letter / one-number texts
+    var hc = {}; cand.forEach(function (t) { var k = Math.round(t.th); hc[k] = (hc[k] || 0) + 1; });
+    var H = +Object.keys(hc).sort(function (a, b) { return hc[b] - hc[a]; })[0];
+    var bub = cand.filter(function (t) { return Math.abs(t.th - H) < H * 0.08; });
+    // rows (same y) and columns (same x) of three or more bubbles
+    function lines(byY) {
+      var out = [], used = {};
+      bub.forEach(function (t, i) {
+        if (used[i]) return;
+        var g = bub.filter(function (u, j) { return !used[j] && Math.abs((byY ? u.y : u.x) - (byY ? t.y : t.x)) < H * 0.6 && sheetOf(res, u.x, u.y) === sheetOf(res, t.x, t.y); });
+        if (g.length < 3) return;
+        var num = g.filter(function (u) { return /^\d/.test(u.text.trim()); }).length, lets = g.length - num;
+        if (num && lets) return;
+        g.forEach(function (u) { used[bub.indexOf(u)] = 1; });
+        g.sort(function (a, b) { return byY ? a.x - b.x : b.y - a.y; });
+        out.push({ byY: byY, nums: !!num, sheet: sheetOf(res, t.x, t.y), at: byY ? t.y : t.x, items: g.map(function (u) { return { k: u.text.trim(), p: byY ? u.x : u.y, t: u }; }) });
+      });
+      return out;
+    }
+    var rows = lines(true), cols = lines(false);
+    // a plan: a row and a column of bubbles that frame the same area
+    var plans = [];
+    rows.forEach(function (r) {
+      cols.forEach(function (c) {
+        if (r.sheet !== c.sheet || r.nums === c.nums) return;
+        var rx0 = r.items[0].p, rx1 = r.items[r.items.length - 1].p, cy0 = c.items[c.items.length - 1].p, cy1 = c.items[0].p;
+        if (c.at > rx0 - (rx1 - rx0) * 0.3 && c.at < rx0 + (rx1 - rx0) * 0.3 && r.at > cy1 - (cy1 - cy0) * 0.2 && r.at < cy1 + (cy1 - cy0) * 0.6) plans.push({ row: r, col: c, sheet: r.sheet });
+      });
+    });
+    var inPlan = {}; plans.forEach(function (p) { inPlan[rows.indexOf(p.row)] = 1; });
+    // 1. grid lines on one plan and not on another
+    if (plans.length > 1) {
+      var setOf = function (p, nums) { return (p.row.nums === nums ? p.row : p.col).items.map(function (i) { return i.k; }); };
+      [true, false].forEach(function (nums) {
+        var all = distinct([].concat.apply([], plans.map(function (p) { return setOf(p, nums); })));
+        plans.forEach(function (p) {
+          var have = setOf(p, nums), miss = all.filter(function (k) { return have.indexOf(k) < 0; });
+          if (!miss.length || miss.length > all.length / 2) return;
+          var src = plans.filter(function (q) { return q !== p && miss.some(function (k) { return setOf(q, nums).indexOf(k) >= 0; }); })[0];
+          var ln = p.row.nums === nums ? p.row : p.col, it = issue("Grid", "Major", res, ln.items[0].t,
+            "Grid" + (miss.length > 1 ? "s " : " ") + miss.join(", ") + (miss.length > 1 ? " are" : " is") + " on sheet " + (src.sheet + 1) + " but missing from the plan on sheet " + (p.sheet + 1) + ".",
+            { kind: "edit", note: "Show every grid line, with its dimension, on each plan." });
+          it.h = null; it.r = H * 4; issues.push(it);
+        });
+      });
+    }
+    if (!plans.length) return;
+    // 2. sections: columns shown at grid lines where the plans have none (or the other way round)
+    var COL = /^\(?\s*((?:SC|C|SCOL|MC|PC|LW)\d{1,3})\b/i;
+    var colTexts = tx.filter(function (t) { return COL.test(t.text.trim()); });
+    function nearest(items, v, lim) { var best = null, bd = lim; items.forEach(function (i) { var d = Math.abs(i.p - v); if (d < bd) { bd = d; best = i; } }); return best; }
+    function spacing(items) { var d = Infinity; for (var i = 1; i < items.length; i++) d = Math.min(d, Math.abs(items[i].p - items[i - 1].p)); return d; }
+    var planCols = {}; // "A/3" -> true
+    plans.forEach(function (p) {
+      var nr = p.row.nums ? p.row : p.col, lr = p.row.nums ? p.col : p.row;
+      var sx = spacing(p.row.items) * 0.45, sy = spacing(p.col.items) * 0.45;
+      colTexts.forEach(function (t) {
+        if (sheetOf(res, t.x, t.y) !== p.sheet) return;
+        var gx = nearest(p.row.items, t.x, sx), gy = nearest(p.col.items, t.y, sy); if (!gx || !gy) return;
+        var a = p.row.nums ? gx.k : gy.k, b = p.row.nums ? gy.k : gx.k; planCols[b + "/" + a] = true;
+      });
+    });
+    if (typeof process !== "undefined" && process.env && process.env.GRIDDBG) console.log("planCols", Object.keys(planCols).sort().join(" "), "plans", plans.map(function (p) { return p.sheet + ":" + p.row.items.map(function (i) { return i.k; }).join("") + "/" + p.col.items.map(function (i) { return i.k; }).join(""); }).join(" | "));
+    if (!Object.keys(planCols).length) return;
+    rows.forEach(function (r, ri) {
+      if (inPlan[ri]) return;
+      // the section's title below its bubbles: "SECTION 1-1 (ALONG GRID A)"
+      var title = tx.filter(function (t) { return /SECTION/i.test(t.text) && /GRID\s*([A-Z]|\d{1,2})\b/i.test(t.text) && sheetOf(res, t.x, t.y) === r.sheet && t.y < r.at && t.x > r.items[0].p - H * 10 && t.x < r.items[r.items.length - 1].p + H * 10; })
+        .sort(function (a, b) { return b.y - a.y; })[0];
+      if (!title) return;
+      var along = title.text.match(/GRID\s*([A-Z]|\d{1,2})\b/i)[1].toUpperCase();
+      var sp = spacing(r.items) * 0.45, shown = {};
+      colTexts.forEach(function (t) { if (sheetOf(res, t.x, t.y) !== r.sheet || t.y > r.at || t.y < title.y) return; var g = nearest(r.items, t.x, sp); if (g) shown[g.k] = t; });
+      if (typeof process !== "undefined" && process.env && process.env.GRIDDBG) console.log("section", title.text, r.items.map(function (i) { return i.k + "@" + Math.round(i.p); }).join(" "), Object.keys(shown).map(function (k) { return k + ":" + Math.round(shown[k].x); }).join(" "), "sp", Math.round(sp));
+      var key = function (k) { return /^\d/.test(along) ? k + "/" + along : along + "/" + k; };
+      var extra = Object.keys(shown).filter(function (k) { return !planCols[key(k)]; });
+      var missing = r.items.map(function (i) { return i.k; }).filter(function (k) { return planCols[key(k)] && !shown[k]; });
+      var name = title.text.trim().replace(/\s+/g, " ");
+      if (extra.length) {
+        var it = issue("Section", "Critical", res, shown[extra[0]], name + " shows columns at " + extra.map(key).join(", ") + " but no plan has a column there.",
+          { kind: "edit", note: "Remove the extra columns from the section, or add them to the column layout plan." });
+        it.h = null; issues.push(it);
+      }
+      if (missing.length) {
+        var it2 = issue("Section", "Major", res, title, name + " has no column at " + missing.map(key).join(", ") + " but the plan has one there.",
+          { kind: "edit", note: "Show the missing columns in the section." });
+        it2.h = null; issues.push(it2);
+      }
+    });
+  }
+
   // ---------- sections and details ----------
   var SEC_TITLE = /\b(?:SECTION|SEC\.?)(?![A-Z])\s*[-:]?\s*([A-Z]{1,2}\d{0,3}|\d{1,3})\s*[-–]\s*([A-Z]{1,2}\d{0,3}|\d{1,3})(?![A-Z0-9/])/i;
   var DET_TITLE = /\bDETAIL(?:\s*[-:]\s*|\s+)([A-Z]\d{0,2}|\d{1,2})\s*$/i;
@@ -1801,7 +1976,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
 
 
   // ---------- title block and notes strip: only missing data is reported there ----------
-  var TB_KW = /^(DRAWN|CHECKED|CHKD|APPROVED|APPD|CLIENT|PROJECT|DWG\.?\s*TITLE|DRG\.?\s*TITLE|DWG\.?\s*NO|DRG\.?\s*NO|DRAWING\s*NO|JOB\s*NO|REV\.?\s*NO|SCALE|STRUCTURAL\s+CONSULTANT|GENERAL\s+NOTES|SHEET\s+DETAILS|DRAWING\s+STAGE)\b/i;
+  var TB_KW = /^(DRAWN|CHECKED|CHKD|APPROVED|APPD|CLIENT|PROJECT|DWG\.?\s*TITLE|DRG\.?\s*TITLE|DWG\.?\s*NO|DRG\.?\s*NO|DRAWING\s*NO|JOB\s*NO|REV\.?\s*NO|SCALE(?!\s*[:=-]?\s*1\s*:)|STRUCTURAL\s+CONSULTANT|GENERAL\s+NOTES|SHEET\s+DETAILS|DRAWING\s+STAGE)\b/i;
   var TB_FIELDS = [
     ["Drawn by", /^DRAWN\b\.?/i], ["Checked by", /^(CHECKED|CHKD)\b\.?/i], ["Approved by", /^(APPROVED|APPD)\b\.?/i],
     ["Date", /^DATE\b\.?/i], ["Revision no.", /^REV\.?\s*NO\b\.?/i], ["Drawing no.", /^(DWG|DRG|DRAWING)\.?\s*NO\b\.?/i],
@@ -1818,7 +1993,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       var mx = fx[fx.length >> 1], my = fy[fy.length >> 1], box = null;
       segs = segs || segments(res);
       if (mx > 0.65) {
-        var left = Math.min.apply(0, kw.filter(function (t) { return (t.x - b[0]) / W > 0.5; }).map(function (t) { return t.x; })) - 1, edge = null;
+        var left = Math.min.apply(0, kw.filter(function (t) { return (t.x - b[0]) / W > 0.6; }).map(function (t) { return t.x; })) - 1, edge = null;
         segs.forEach(function (g) { if (g.hz || g.y1 - g.y0 < H * 0.5 || g.x0 > left || g.x0 < left - W * 0.12 || !inBox(g.x0, (g.y0 + g.y1) / 2, b)) return; if (edge === null || g.x0 > edge) edge = g.x0; });
         box = [edge === null ? left - W * 0.01 : edge, b[1], b[2], b[3]];
       } else if (my < 0.35) {
@@ -1839,14 +2014,16 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
         if (!f) return;
         var rest = raw.replace(f[1], "").replace(/^[\s.:\-–=]+/, "").trim();
         found[f[0]] = found[f[0]] || 0;
-        if (rest) { found[f[0]]++; return; }
+        if (rest) { found[f[0]]++; (st.vals = st.vals || {})[f[0]] = { v: rest, t: t }; return; }
         var w = Math.max(raw.length * t.th * 0.75, t.th * 3);
-        var right = tx.filter(function (u) { return u !== t && Math.abs(u.y - t.y) < t.th * 0.8 && u.x > t.x + w * 0.6 && u.x < t.x + w + t.th * 30; })
+        var right = tx.filter(function (u) { return u !== t && /[A-Z0-9]/i.test(u.text) && Math.abs(u.y - t.y) < t.th * 0.8 && u.x > t.x + w * 0.6 && u.x < t.x + w + t.th * 30; })
           .sort(function (a, c) { return a.x - c.x; })[0];
         var below = tx.filter(function (u) { return u !== t && u.y < t.y - t.th * 0.3 && u.y > t.y - t.th * 3.5 && u.x > t.x - t.th * 2 && u.x < t.x + w + t.th; })
           .sort(function (a, c) { return c.y - a.y; })[0];
-        var val = [right, below].filter(function (u) { return u && !TB_FIELDS.some(function (F) { return F[1].test(u.text.trim()); }) && /[A-Z0-9]/i.test(u.text); })[0];
-        if (val) { found[f[0]]++; return; }
+        var above = (f[0] === "Client" || f[0] === "Project") ? tx.filter(function (u) { return u !== t && /[A-Z]/i.test(u.text) && u.y > t.y + t.th * 0.3 && u.y < t.y + t.th * 2 && u.x > t.x - t.th && u.x < t.x + t.th * 30; })
+          .sort(function (a, c) { return a.y - c.y; })[0] : null;
+        var val = [right, below, above].filter(function (u) { return u && !TB_FIELDS.some(function (F) { return F[1].test(u.text.trim()); }) && /[A-Z0-9]/i.test(u.text); })[0];
+        if (val) { found[f[0]]++; (st.vals = st.vals || {})[f[0]] = { v: val.text.trim(), t: val }; return; }
         if (found["__done" + f[0]]) return; found["__done" + f[0]] = 1;
         var it0 = issue("Title block", "Major", res, t, "Title block: " + f[0] + " is not filled in.", { kind: "edit", note: "Fill in the " + f[0].toLowerCase() + " in the title block." });
         it0.h = null; it0.r = t.th * 2.5; issues.push(it0);
@@ -1858,7 +2035,19 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
         it.h = null; issues.push(it);
       });
     });
+    var seenNo = {};
+    strips.forEach(function (st) {
+      var d = st.vals && st.vals["Drawing no."]; if (!d) return;
+      var k = d.v.replace(/^[\s.:\-]+/, "").toUpperCase();
+      if (seenNo[k] !== undefined) {
+        var it = issue("Title block", "Major", res, d.t, "Sheets " + (seenNo[k] + 1) + " and " + (st.sheet + 1) + " have the same drawing number " + k + ".", { kind: "edit", note: "Give each sheet its own drawing number." });
+        it.h = null; issues.push(it);
+      } else seenNo[k] = st.sheet;
+    });
+    var jobs = strips.map(function (st) { return st.vals && st.vals["Job no."]; }).filter(Boolean);
+    jobs.forEach(function (j, i) { if (i && j.v.toUpperCase() !== jobs[0].v.toUpperCase()) { var it = issue("Title block", "Major", res, j.t, "Job no. is " + j.v + " here but " + jobs[0].v + " on another sheet.", { kind: "edit", note: "Use one job number on every sheet." }); it.h = null; issues.push(it); } });
   }
+
 
 
   // ---------- every column needs a footing: footing schedule vs foundation plan and column schedule ----------
@@ -1962,6 +2151,8 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     var strips = titleStrips(res, texts);
     footingCoverage(res, texts, scheds, strips, issues);
     levelIssues(res, texts, issues);
+    consistency(res, texts, strips, issues);
+    gridIssues(res, texts, strips, scheds, issues);
     dimIssues(res, issues);
     var d = makeDict(dictWords || []), sp = dictWords && dictWords.length ? spelling(res, texts, d) : [];
     sp.forEach(function (o) {
@@ -2365,6 +2556,22 @@ function sheetImages(maxN) {
     return { i, box: b, canvas: c, s };
   });
 }
+// every text on each sheet, as "x,y text" with x,y fractions of that sheet image from its top-left (title block left out)
+function sheetTexts(imgs) {
+  const strips = (S.out.strips || []).map(st => st.box), out = [];
+  let budget = 45000;
+  imgs.forEach((im, i) => {
+    const b = im.box, W = b[2] - b[0], H = b[3] - b[1], L = [];
+    S.out.texts.forEach(t => {
+      if (t.x < b[0] || t.x > b[2] || t.y < b[1] || t.y > b[3] || strips.some(z => t.x >= z[0] && t.x <= z[2] && t.y >= z[1] && t.y <= z[3])) return;
+      L.push(((t.x - b[0]) / W).toFixed(3) + "," + ((b[3] - t.y) / H).toFixed(3) + " " + t.text.replace(/\s+/g, " ").slice(0, 80));
+    });
+    const keep = [];
+    for (const l of L) { if (budget - l.length < 0) break; budget -= l.length + 1; keep.push(l); }
+    out.push({ sheet: i + 1, texts: keep });
+  });
+  return out;
+}
 const toBlob = c => new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
 $("bAI").onclick = async () => {
   if (!sample || !S.out) return;
@@ -2395,13 +2602,17 @@ $("bAI").onclick = async () => {
       const blobs = await Promise.all(imgs.map(x => toBlob(x.canvas)));
       const known = S.issues.filter(i => i.cat !== "Spelling").map(i => ({ sheet: i.where, msg: i.msg }));
       const facts = { schedules: S.out.schedules.map(s => ({ sheet: s.sheet, title: s.title, kind: s.kind, rows: s.rows.slice(0, 80) })),
-        plan_labels: (S.out.labels || []).slice(0, 300), already_found: known.slice(0, 60) };
+        plan_labels: (S.out.labels || []).slice(0, 300), already_found: known.slice(0, 60), sheet_texts: sheetTexts(imgs) };
       const prompt = "You are the senior checker of a structural consultancy in India. The images are the sheets of one drawing (image 1 = sheet 1, and so on), plotted black on white. " +
         "Find drafting errors a site engineer would query, focusing on: (a) section and detail references: every section cut mark on a plan has its section drawn and every drawn section has a cut mark; section/detail titles match their callouts; " +
-        "(b) members shown on plans versus the schedules: marks missing from schedules, marks with no member, and above all sizes that disagree - compare every size or thickness in plan_labels (the label and the texts beside it) with the schedule rows (beam numbers are width then depth, footing numbers are L, B, D, slab number is thickness), and on the images compare drawn column and footing outlines with the schedule sizes; (c) obvious drafting slips: missing dimensions or bar callouts in a section, overlapping text, wrong or duplicate marks. " +
+        "(b) members shown on plans versus the schedules: marks missing from schedules, marks with no member, and above all sizes that disagree - compare every size or thickness in plan_labels (the label and the texts beside it) with the schedule rows (beam numbers are width then depth, footing numbers are L, B, D, slab number is thickness), and on the images compare drawn column and footing outlines with the schedule sizes; (c) obvious drafting slips: missing dimensions or bar callouts in a section, overlapping text, wrong or duplicate marks; " +
+        "(d) engineering sense checks a senior engineer would make, using sheet_texts (every text with its position as x,y fractions from the top-left of its sheet image, dimension figures included) and the member tables: " +
+        "columns or members shown in a section or elevation at grid lines where the plan has none, or the same member drawn at different lengths or levels in different views; members clearly undersized for their span and use (a rough IS 800 / IS 456 check with the loads stated, or typical loads if none are stated - say which you assumed); " +
+        "anchor bolts too close to the column face or plate edge for the nut and washer to seat, or below the minimum edge distance; the same plate, bolt or member given two sizes, thicknesses or embedments; " +
+        "missing information a fabricator or site needs: design loads, slab or deck specification, connection references where members bear on existing work, grid lines or grid dimensions missing from one plan, duplicate detail numbers or drawing numbers. " +
         "In the title block and the general-notes strip report only data that is missing (an empty drawn, checked, approved, date, revision, drawing no., client or project field); ignore spelling, names and wording there. Do not repeat the items listed in already_found. Only report what you can actually see; skip anything you are unsure of. " +
-        "Reply with only a JSON array (at most 25 items) of {\"sheet\": number (1-based image), \"x\": number, \"y\": number, \"severity\": \"Critical\"|\"Major\"|\"Minor\", \"category\": \"Section\"|\"Schedule\"|\"Drafting\", \"error\": string, \"correction\": string}, " +
-        "where x and y are the position of the error as fractions (0 to 1) of the image width and height, measured from the top-left corner.\n\nData read from the drawing: " + JSON.stringify(facts).slice(0, 60000);
+        "Reply with only a JSON array (at most 25 items) of {\"sheet\": number (1-based image), \"x\": number, \"y\": number, \"severity\": \"Critical\"|\"Major\"|\"Minor\", \"category\": \"Section\"|\"Schedule\"|\"Drafting\"|\"Design\", \"error\": string, \"correction\": string}, " +
+        "where x and y are the position of the error as fractions (0 to 1) of the image width and height, measured from the top-left corner.\n\nData read from the drawing: " + JSON.stringify(facts).slice(0, 90000);
       const found = await sample.json(prompt, { images: blobs, modelTier: "default" });
       let added = 0;
       (Array.isArray(found) ? found : []).forEach(f => {
@@ -2412,7 +2623,7 @@ $("bAI").onclick = async () => {
         if (inStrip && !/missing|not filled|blank|empty|no /i.test(String(f.error || ""))) return; // title block: only missing data
         const sev = ["Critical", "Major", "Minor"].includes(f.severity) ? f.severity : "Major";
         const sh = S.res.sheets[im.i];
-        S.issues.push({ id: 10000 + S.issues.length, cat: ["Section", "Schedule"].includes(f.category) ? f.category : "Drafting", sev, sheet: im.i,
+        S.issues.push({ id: 10000 + S.issues.length, cat: ["Section", "Schedule", "Design"].includes(f.category) ? f.category : "Drafting", sev, sheet: im.i,
           where: sh ? "Sheet " + sh.no + (sh.name ? " (" + sh.name + ")" : "") : "Drawing", x, y, r: (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.012,
           msg: String(f.error || "").slice(0, 300), fix: { kind: "edit", note: "Suggested: " + String(f.correction || "").slice(0, 300) }, status: "open", ai: "found on the sheet image; check before acting" });
         added++;
@@ -2477,7 +2688,7 @@ $("bPdf").onclick = async () => {
     const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
     const W = 297, today = new Date(), d = today.getDate() + "-" + (today.getMonth() + 1) + "-" + today.getFullYear();
     const open = S.issues.filter(i => i.status === "open"), c = { Critical: 0, Major: 0, Minor: 0 }; open.forEach(i => c[i.sev]++);
-    const head = () => { doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(18, 20, 22); doc.text("DRAWING CHECK LIST", 12, 14); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(R.pdfSafe(S.name) + "   |   checked " + d + "   |   Creator Consultant   |   Drawing Checker Version 1.010", 12, 19.5); doc.setDrawColor(18, 20, 22); doc.setLineWidth(0.4); doc.line(12, 22, W - 12, 22); };
+    const head = () => { doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(18, 20, 22); doc.text("DRAWING CHECK LIST", 12, 14); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(R.pdfSafe(S.name) + "   |   checked " + d + "   |   Creator Consultant   |   Drawing Checker Version 1.020", 12, 19.5); doc.setDrawColor(18, 20, 22); doc.setLineWidth(0.4); doc.line(12, 22, W - 12, 22); };
     head();
     doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Verdict: " + $("verdict").textContent, 12, 30);
     doc.setFont("helvetica", "normal"); doc.setFontSize(10);
