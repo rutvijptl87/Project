@@ -1226,18 +1226,19 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
   }
   // follow the table's own lines: start from the line just under (or around) the title, then every line that touches one already taken
   function growTable(segs, seed, h) {
-    var tol = h * 0.15, maxL = h * 150, used = new Set(), queue = [];
+    var tol = h * 0.15, maxL = h * 110, used = new Set(), queue = [];
     function touch(a, b) {
       return a.x0 - tol <= b.x1 && b.x0 - tol <= a.x1 && a.y0 - tol <= b.y1 && b.y0 - tol <= a.y1;
     }
+    var top = seed[3] + h; // a schedule hangs below its title: nothing wholly above the title belongs to it
     segs.forEach(function (s, i) {
-      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL) return;
+      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL || s.y0 > top) return;
       if (s.x1 >= seed[0] && s.x0 <= seed[2] && s.y1 >= seed[1] && s.y0 <= seed[3]) { used.add(i); queue.push(i); }
     });
     // spatial grid for speed
     var cell = h * 8, grid = {};
     segs.forEach(function (s, i) {
-      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL) return;
+      if (Math.max(s.x1 - s.x0, s.y1 - s.y0) > maxL || s.y0 > top) return;
       for (var gx = Math.floor(s.x0 / cell); gx <= Math.floor(s.x1 / cell); gx++)
         for (var gy = Math.floor(s.y0 / cell); gy <= Math.floor(s.y1 / cell); gy++) (grid[gx + "," + gy] = grid[gx + "," + gy] || []).push(i);
     });
@@ -1251,6 +1252,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     }
     var lines = [], box = [Infinity, Infinity, -Infinity, -Infinity];
     used.forEach(function (i) { var l = segs[i]; lines.push(l); box = [Math.min(box[0], l.x0), Math.min(box[1], l.y0), Math.max(box[2], l.x1), Math.max(box[3], l.y1)]; });
+    box[3] = Math.min(box[3], top); // lines that run on above the title are not the table
     return { box: box, lines: lines };
   }
   function expandMarks(s) {
@@ -1286,6 +1288,9 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     var inside = texts.filter(function (t) { return t !== sc.titleText && inBox(t.x, t.y, b, h * 0.2); });
     sc.texts = inside;
     var firstColR = vx.length > 1 ? vx[1] : b[0] + (b[2] - b[0]) * 0.12;
+    // the mark column is the cell holding the left-most mark (the table may share lines with the sheet frame)
+    var mx = inside.filter(function (t) { return expandMarks(t.text).length; }).map(function (t) { return t.x; });
+    if (mx.length) { var lm = Math.min.apply(0, mx), nx = vx.filter(function (v) { return v > lm + h * 0.1; })[0]; if (nx !== undefined && nx > firstColR) firstColR = nx; }
     function rowOf(y) { for (var i = 0; i < hy.length - 1; i++) if (y >= hy[i] && y <= hy[i + 1]) return i; return -1; }
     sc.rows = [];
     function cellOf(x) { for (var i = 0; i < vx.length - 1; i++) if (x >= vx[i] - h * 0.1 && x < vx[i + 1]) return i; return -1; }
@@ -1753,6 +1758,61 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     });
   }
 
+
+  // ---------- a section shows the members its cut line crosses on the plan ----------
+  function sectionMembers(res, texts, strips, issues) {
+    var boxes = strips.map(function (s) { return s.box; });
+    var tx = texts.filter(function (t) { return !boxes.some(function (b) { return inBox(t.x, t.y, b); }); });
+    var TITLE = /SECTION\s*[-–:]?\s*([A-Z]{1,2}|\d{1,2})\s*[-–]\s*\1(?![A-Z0-9])/i;
+    var titles = tx.map(function (t) { var m = t.text.toUpperCase().match(TITLE); return m && { t: t, k: m[1].toUpperCase() }; }).filter(Boolean);
+    if (!titles.length) return;
+    var MK = /^\(?\s*([A-Z]{1,4})(\d{1,3})([A-Z]?)\s*\)?$/;
+    var beamMark = function (t) { var m = t.text.trim().toUpperCase().match(MK); if (!m) return null; var f = familyOf(m[1] + m[2]); return f === "beam" || f === "lintel" ? m[1] + m[2] + m[3] : null; };
+    var beams = tx.map(function (t) { var b = beamMark(t); return b && { t: t, mk: b }; }).filter(Boolean);
+    // each beam label in a section view belongs to the section title just below it
+    var inSec = {};
+    beams.forEach(function (b) {
+      var best = null, bd = Infinity;
+      titles.forEach(function (ti) {
+        var T = ti.t.th, dy = b.t.y - ti.t.y, dx = Math.abs(b.t.x - ti.t.x);
+        if (dy <= 0 || dy > T * 40 || dx > T * 30) return;
+        var d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = ti; }
+      });
+      if (best) { b.sec = best; (inSec[best.k] = inSec[best.k] || []).push(b); }
+    });
+    if (typeof process !== "undefined" && process.env && process.env.SECDBG) console.log("titles", titles.map(function (t) { return t.k + "@" + Math.round(t.t.x) + "," + Math.round(t.t.y); }).join(" "), "inSec", JSON.stringify(Object.keys(inSec).map(function (k) { return k + ":" + inSec[k].map(function (b) { return b.mk; }).join(","); })));
+    titles.forEach(function (ti) {
+      var shown = inSec[ti.k]; if (!shown || !shown.length) return;
+      // the cut line: two single-letter marks with the section's letter, in line with each other
+      var marks = tx.filter(function (t) { return t.text.trim().toUpperCase() === ti.k && !/GRID/i.test(t.layer || "") && !t.blk; });
+      var pair = null, pd = Infinity;
+      for (var i = 0; i < marks.length; i++) for (var j = i + 1; j < marks.length; j++) {
+        var a = marks[i], c = marks[j], th = Math.max(a.th, c.th);
+        if (Math.abs(a.th - c.th) > th * 0.2) continue;
+        var vert = Math.abs(a.x - c.x) < th, hor = Math.abs(a.y - c.y) < th;
+        if (!vert && !hor) continue;
+        var d = Math.hypot(a.x - c.x, a.y - c.y); if (d < pd) { pd = d; pair = [a, c, vert]; }
+      }
+      if (!pair) return;
+      var a = pair[0], c = pair[1], vert = pair[2], th = a.th;
+      var lo = vert ? Math.min(a.y, c.y) : Math.min(a.x, c.x), hi = vert ? Math.max(a.y, c.y) : Math.max(a.x, c.x), at = vert ? (a.x + c.x) / 2 : (a.y + c.y) / 2;
+      var cut = beams.filter(function (b) {
+        if (b.sec) return false;
+        var along = vert ? b.t.y : b.t.x, off = Math.abs((vert ? b.t.x : b.t.y) - at);
+        return along >= lo - th && along <= hi + th && off <= th * 4;
+      });
+      if (!cut.length) return;
+      var onPlan = distinct(cut.map(function (b) { return b.mk; }));
+      var wrong = shown.filter(function (b) { return onPlan.indexOf(b.mk) < 0; });
+      var seen = {};
+      wrong.forEach(function (b) {
+        if (seen[b.mk]) return; seen[b.mk] = 1;
+        var fix = onPlan.length === 1 ? { kind: "replace", from: b.t.raw || b.t.text, to: (b.t.raw || b.t.text).replace(b.mk, onPlan[0]) } : { kind: "edit", note: "The cut line crosses " + onPlan.join(", ") + " on the plan." };
+        issues.push(issue("Section", "Critical", res, b.t, "Section " + ti.k + "-" + ti.k + " shows " + b.mk + " but on the plan its cut line crosses " + onPlan.join(", ") + ".", fix));
+      });
+    });
+  }
+
   // ---------- sections and details ----------
   var SEC_TITLE = /\b(?:SECTION|SEC\.?)(?![A-Z])\s*[-:]?\s*([A-Z]{1,2}\d{0,3}|\d{1,3})\s*[-–]\s*([A-Z]{1,2}\d{0,3}|\d{1,3})(?![A-Z0-9/])/i;
   var DET_TITLE = /\bDETAIL(?:\s*[-:]\s*|\s+)([A-Z]\d{0,2}|\d{1,2})\s*$/i;
@@ -1991,15 +2051,17 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       if (kw.length < 3) return;
       var fx = kw.map(function (t) { return (t.x - b[0]) / W; }).sort(), fy = kw.map(function (t) { return (t.y - b[1]) / H; }).sort();
       var mx = fx[fx.length >> 1], my = fy[fy.length >> 1], box = null;
+      var kth = kw.map(function (t) { return t.th; }).sort(function (p, q) { return p - q; })[kw.length >> 1];
       segs = segs || segments(res);
       if (mx > 0.65) {
         var left = Math.min.apply(0, kw.filter(function (t) { return (t.x - b[0]) / W > 0.6; }).map(function (t) { return t.x; })) - 1, edge = null;
-        segs.forEach(function (g) { if (g.hz || g.y1 - g.y0 < H * 0.5 || g.x0 > left || g.x0 < left - W * 0.12 || !inBox(g.x0, (g.y0 + g.y1) / 2, b)) return; if (edge === null || g.x0 > edge) edge = g.x0; });
-        box = [edge === null ? left - W * 0.01 : edge, b[1], b[2], b[3]];
+        var near = Math.min(W * 0.12, kth * 60); // stay near the title block, even when a stray object makes the drawing huge
+        segs.forEach(function (g) { if (g.hz || g.y1 - g.y0 < Math.min(H * 0.5, kth * 80) || g.x0 > left || g.x0 < left - near || !inBox(g.x0, (g.y0 + g.y1) / 2, b)) return; if (edge === null || g.x0 > edge) edge = g.x0; });
+        box = [edge === null ? left - Math.min(W * 0.01, kth * 4) : edge, b[1], b[2], b[3]];
       } else if (my < 0.35) {
         var top = Math.max.apply(0, kw.filter(function (t) { return (t.y - b[1]) / H < 0.5; }).map(function (t) { return t.y + t.th; })) + 1, edge2 = null;
-        segs.forEach(function (g) { if (!g.hz || g.x1 - g.x0 < W * 0.5 || g.y0 < top || g.y0 > top + H * 0.12 || !inBox((g.x0 + g.x1) / 2, g.y0, b)) return; if (edge2 === null || g.y0 < edge2) edge2 = g.y0; });
-        box = [b[0], b[1], b[2], edge2 === null ? top + H * 0.01 : edge2];
+        segs.forEach(function (g) { if (!g.hz || g.x1 - g.x0 < Math.min(W * 0.5, kth * 80) || g.y0 < top || g.y0 > top + Math.min(H * 0.12, kth * 60) || !inBox((g.x0 + g.x1) / 2, g.y0, b)) return; if (edge2 === null || g.y0 < edge2) edge2 = g.y0; });
+        box = [b[0], b[1], b[2], edge2 === null ? top + Math.min(H * 0.01, kth * 4) : edge2];
       }
       if (box) out.push({ sheet: si, box: box });
     });
@@ -2153,6 +2215,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     levelIssues(res, texts, issues);
     consistency(res, texts, strips, issues);
     gridIssues(res, texts, strips, scheds, issues);
+    sectionMembers(res, texts, strips, issues);
     dimIssues(res, issues);
     var d = makeDict(dictWords || []), sp = dictWords && dictWords.length ? spelling(res, texts, d) : [];
     sp.forEach(function (o) {
@@ -2395,7 +2458,7 @@ function snapshot(it, W, H, mono) {
   W = W || 640; H = H || 360;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-  const half = Math.max(it.r * 2.6, (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.025);
+  const half = Math.max(it.r * 2.6, Math.min((S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.025, it.r * 25));
   const s = W / (2 * half), tx = W / 2 - it.x * s, ty = H / 2 + it.y * s;
   R.draw(ctx, S.res, { s, tx, ty, dpr: 1, pxPerPaperMM: 2.2, paperS: s / 2.2 }, { mono: !!mono, lw: "thin", noBg: true });
   const rr = Math.max(18, it.r * s * 1.15);
@@ -2492,7 +2555,7 @@ function fitView() {
   S.view = { s, x: (r.width - (b[2] - b[0]) * s) / 2 - b[0] * s, y: (r.height + (b[3] - b[1]) * s) / 2 + b[1] * s };
 }
 function zoomTo(it) {
-  const r = stage.getBoundingClientRect(), half = Math.max(it.r * 3, (S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.03);
+  const r = stage.getBoundingClientRect(), half = Math.max(it.r * 3, Math.min((S.res.bbox.all[2] - S.res.bbox.all[0]) * 0.03, it.r * 30));
   const s = Math.min(r.width, r.height) / (2 * half);
   S.view = { s, x: r.width / 2 - it.x * s, y: r.height / 2 + it.y * s }; render();
 }
