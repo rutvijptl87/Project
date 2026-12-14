@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Read version
+        run: echo "APP_VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
+
       - name: Build signed APK
         env:
           BUILD_NUMBER: ${{ github.run_number }}
@@ -31,7 +34,7 @@ jobs:
       - name: Name the APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/CreatorDrawingTools-2.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/CreatorDrawingTools-${{ env.APP_VERSION }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -41,10 +44,10 @@ jobs:
       - name: Publish as a release (direct download link)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: tools-app-v2.0.${{ github.run_number }}
-          name: Creator Drawing Tools 2.0.${{ github.run_number }}
+          tag_name: tools-app-v${{ env.APP_VERSION }}
+          name: Creator Drawing Tools ${{ env.APP_VERSION }}
           target_commitish: ${{ github.sha }}
           files: out/*.apk
           body: |
-            Creator Drawing Tools - Schedule to DXF, DWG to DXF + PDF and Drawing Checker 1.010, for Android 10 and later.
+            Creator Drawing Tools - Schedule to DXF, DWG to DXF + PDF and Drawing Checker 1.020, for Android 10 and later.
             Download the .apk on your phone, open it, and allow "Install unknown apps" for your browser when asked.

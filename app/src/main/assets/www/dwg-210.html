@@ -1154,11 +1154,30 @@ button,select,input{font:inherit;color:inherit}
   // DXF from AutoCAD 2018+ adds an "Embedded Object" part to MTEXT (column data) that repeats codes 10, 11, 40...
   // The DWG reader takes those values as the text's own, so titles come out huge, rotated and in the wrong place.
   // Drop that part before reading (AutoCAD rebuilds it; nothing visible is lost).
+  // Tables (ACAD_TABLE) are read without their position or their block, so they go missing or land at 0,0:
+  // turn each into an INSERT of its own *T block at the table's insertion point, as AutoCAD shows it.
   function cleanDXF(src) {
-    if (src.indexOf("Embedded Object") < 0) return src;
+    if (src.indexOf("Embedded Object") < 0 && src.indexOf("ACAD_TABLE") < 0) return src;
     var nl = src.indexOf("\r\n") >= 0 ? "\r\n" : "\n", L = src.split(/\r?\n/), out = [], inM = false, skip = false;
     for (var i = 0; i + 1 < L.length; i += 2) {
       var c = L[i].trim(), v = L[i + 1];
+      if (c === "0" && v.trim() === "ACAD_TABLE") {
+        var j = i + 2, f = {}, sub = "";
+        while (j + 1 < L.length && L[j].trim() !== "0") {
+          var cc = L[j].trim(), vv = L[j + 1].trim();
+          if (cc === "100") sub = vv;
+          else if (cc === "5" || cc === "330" || cc === "8") { if (f[cc] === undefined) f[cc] = vv; }
+          else if (sub === "AcDbBlockReference" && (cc === "2" || cc === "10" || cc === "20" || cc === "30")) { if (f[cc] === undefined) f[cc] = vv; }
+          else if (sub === "AcDbTable" && (cc === "11" || cc === "21")) { if (f["d" + cc] === undefined) f["d" + cc] = vv; }
+          j += 2;
+        }
+        if (f["2"] && f["10"] !== undefined) {
+          var rot = Math.atan2(+(f.d21 || 0), +(f.d11 || 1)) * 180 / Math.PI;
+          out.push("  0", "INSERT", "  5", f["5"] || "0", "330", f["330"] || "1F", "100", "AcDbEntity", "  8", f["8"] || "0", "100", "AcDbBlockReference",
+            "  2", f["2"], " 10", f["10"], " 20", f["20"] || "0", " 30", f["30"] || "0", " 50", String(rot || 0));
+          i = j - 2; continue;
+        }
+      }
       if (c === "0") { inM = v.trim() === "MTEXT"; skip = false; }
       else if (inM && c === "101" && v.trim() === "Embedded Object") skip = true;
       if (!skip) out.push(L[i], v);
