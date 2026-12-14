@@ -814,7 +814,12 @@ button,select,input{font:inherit;color:inherit}
     var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null };
     var ents = db.entities && db.entities.length ? db.entities : ((blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"] || {}).entities || []);
     var tops = [];
-    ents.forEach(function (e) { if (e.isInPaperSpace) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
+    // only model space: title blocks and viewports placed on layout sheets are not part of the drawing
+    var ms = blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"], msH = ms && (ms.handle || (ms.blockRecord && ms.blockRecord.handle));
+    if (!msH && db.tables && db.tables.BLOCK_RECORD) (db.tables.BLOCK_RECORD.entries || []).forEach(function (r) { if (/^\*model_space$/i.test(r.name || "")) msH = r.handle; });
+    var own = function (e) { var o = e.ownerBlockRecordSoftId; return !msH || o === undefined || o === null || o === "0" || o === 0 || String(o).toUpperCase() === String(msH).toUpperCase(); };
+    if (msH && !ents.some(own)) own = function () { return true; }; // unknown owner ids: keep everything
+    ents.forEach(function (e) { if (e.isInPaperSpace || !own(e)) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
     var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
     out.sheets = findSheets(prims, tops);
     return out;
@@ -879,6 +884,9 @@ button,select,input{font:inherit;color:inherit}
   function findSheets(prims, tops) {
     var cands = [], all = extents(prims).all, AW = all[2] - all[0], AH = all[3] - all[1];
     var minSide = Math.max(AW, AH) * 0.04;
+    // objects far away from the sheets make the drawing look huge: a sheet is also anything 60 text heights across
+    var ths = prims.filter(function (p) { return p.k === 3 && p.h > 0; }).map(function (p) { return p.h; }).sort(function (a, c) { return a - c; });
+    if (ths.length > 20) minSide = Math.min(minSide, ths[ths.length >> 1] * 60);
     function addBox(bb) {
       var w = bb[2] - bb[0], h = bb[3] - bb[1];
       if (!(w > 0 && h > 0) || Math.min(w, h) < minSide) return;
@@ -1143,7 +1151,22 @@ button,select,input{font:inherit;color:inherit}
     ctx.setLineDash([]);
   }
 
-  var API = { pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  // DXF from AutoCAD 2018+ adds an "Embedded Object" part to MTEXT (column data) that repeats codes 10, 11, 40...
+  // The DWG reader takes those values as the text's own, so titles come out huge, rotated and in the wrong place.
+  // Drop that part before reading (AutoCAD rebuilds it; nothing visible is lost).
+  function cleanDXF(src) {
+    if (src.indexOf("Embedded Object") < 0) return src;
+    var nl = src.indexOf("\r\n") >= 0 ? "\r\n" : "\n", L = src.split(/\r?\n/), out = [], inM = false, skip = false;
+    for (var i = 0; i + 1 < L.length; i += 2) {
+      var c = L[i].trim(), v = L[i + 1];
+      if (c === "0") { inM = v.trim() === "MTEXT"; skip = false; }
+      else if (inM && c === "101" && v.trim() === "Embedded Object") skip = true;
+      if (!skip) out.push(L[i], v);
+    }
+    if (L.length % 2) out.push(L[L.length - 1]);
+    return out.join(nl);
+  }
+  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 </script>
@@ -1230,7 +1253,7 @@ async function handle(file) {
     bar(0.65); step(1, "run"); await tick();
     const W = lib.wasmInstance;
     let ptr;
-    if (S.isDxf) ptr = lib.dwg_read_data(new TextDecoder("utf-8").decode(buf), S.mod.Dwg_File_Type.DXF);
+    if (S.isDxf) ptr = lib.dwg_read_data(R.cleanDXF(new TextDecoder("utf-8").decode(buf)), S.mod.Dwg_File_Type.DXF);
     else ptr = lib.dwg_read_data(buf.slice(0), S.mod.Dwg_File_Type.DWG);
     if (!ptr) throw new Error("This file could not be read as a drawing.");
     let ver = "";
