@@ -25,7 +25,12 @@ export default function RevenueStatementButton() {
       toast.success('Revenue statement downloaded');
     } catch (e) {
       let msg = 'Download failed';
-      try { msg = JSON.parse(await e?.response?.data?.text())?.detail || msg; } catch { /* ignore */ }
+      try {
+        const data = e?.response?.data;
+        const txt = data instanceof Blob ? await data.text() : (typeof data === 'string' ? data : JSON.stringify(data || {}));
+        msg = JSON.parse(txt)?.detail || msg;
+      } catch { /* ignore */ }
+      if (e?.response?.status) msg = `${msg} (HTTP ${e.response.status})`;
       toast.error(msg);
     } finally { setBusy(false); }
   };
