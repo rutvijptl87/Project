@@ -5448,6 +5448,8 @@ async def revenue_statement_excel(from_month: str, to_month: str):
             d = datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
         except Exception:
             return None, None
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
         return f"{d.year:04d}-{d.month:02d}", d
 
     def dash(v):
