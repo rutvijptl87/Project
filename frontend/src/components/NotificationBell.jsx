@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { Bell, Check, BellOff, BellRing, Send, AlertTriangle } from 'lucide-react';
 import { usePushSubscription } from '../lib/usePushSubscription';
-import { formatActivityDay } from '../lib/format';
+import { formatDateTime } from '../lib/format';
 
 const POLL_INTERVAL_MS = 30_000;
 
 const relTime = (iso) => {
-  return formatActivityDay(iso);
+  return formatDateTime(iso);
 };
 
 const NotificationBell = () => {

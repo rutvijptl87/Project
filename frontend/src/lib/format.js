@@ -26,6 +26,20 @@ export const formatDate = (iso) => {
   }
 };
 
+// Date + time for notifications, e.g. "17 Dec 2026, 2:15 pm"
+export const formatDateTime = (iso) => {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    const date = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+    return `${date}, ${time}`;
+  } catch {
+    return iso;
+  }
+};
+
 export const formatActivityDay = (iso) => {
   if (!iso) return '—';
   try {
