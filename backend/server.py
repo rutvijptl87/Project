@@ -11096,7 +11096,7 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     c.setFont("Roboto", 9)
     c.drawString(bx, y_billto - 3.5 * mm, "BILL TO")
 
-    c.setFont("Roboto", 8.5)
+    c.setFont("Roboto-Bold", 8.5)   # client / company name in bold
     if client_company_str and client_company_str != client_name_str:
         c.drawString(bx, y_pos, client_company_str)
     else:
