@@ -507,6 +507,58 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       stats.drawn++; stats.texts = (stats.texts || 0) + 1;
     }
 
+    // A label written as MTEXT and pointed at by a LEADER: AutoCAD draws it right next to the leader end. Our font is
+    // not the drawing's font, so a centred or right-attached label can end up with a wide gap or run over the leader.
+    // Keep the label's near edge a small gap from the leader end, as in the drawing.
+    var ldEnds = [], mtGroups = [];
+    function fitLeaderTexts() {
+      if (!ldEnds.length || !mtGroups.length) return;
+      var G = [];
+      mtGroups.forEach(function (g) {
+        var ps = prims.slice(g.a, g.b).filter(function (p) { return p.k === 3; });
+        if (!ps.length || ps.some(function (p) { return Math.abs(p.a) > 0.01; })) return;
+        var h = ps[0].h, L = Infinity, Rr = -Infinity, y0 = Infinity, y1 = -Infinity;
+        ps.forEach(function (p) {
+          var w = measure(p.s) * p.h * (p.wf || 1), x = p.ha === "C" ? p.x - w / 2 : p.ha === "R" ? p.x - w : p.x;
+          L = Math.min(L, x); Rr = Math.max(Rr, x + w); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y + p.h);
+        });
+        G.push({ ps: ps, col: g.col, h: h, L: L, R: Rr, y0: y0, y1: y1, cx: (L + Rr) / 2, cy: (y0 + y1) / 2, dx: null });
+      });
+      // each leader end belongs to the one label whose lines it points at
+      ldEnds.forEach(function (q) {
+        var best = null, bd = Infinity;
+        G.forEach(function (g) {
+          var h = g.h;
+          if (q[1] < g.y0 - h * 1.2 || q[1] > g.y1 + h * 1.2) return;
+          var fromLeft = q[2] < q[0], d = fromLeft ? g.L - q[0] : q[0] - g.R;
+          if (d < -h * 1.5 || d > h * 6) return;
+          var score = Math.abs(q[1] - g.cy) + Math.abs(d) * 0.25;
+          if (score < bd) { bd = score; best = { g: g, fromLeft: fromLeft }; }
+        });
+        if (!best || best.g.dx !== null) return;
+        var g = best.g, gap = g.h * 0.5;
+        if (best.fromLeft && g.col === 0) { g.dx = 0; return; }   // left-attached: the drawing's insertion point is already right
+        if (!best.fromLeft && g.col === 2) { g.dx = 0; return; }
+        var cur = best.fromLeft ? g.L - q[0] : q[0] - g.R;           // gap as we would draw it
+        if (cur <= g.h * 1.0 && cur >= -g.h * 0.3) { g.dx = 0; return; } // already close enough
+        g.dx = best.fromLeft ? (q[0] + gap) - g.L : (q[0] - gap) - g.R;
+        if (Math.abs(g.dx) > g.h * 3) g.dx = 0;
+      });
+      // a second label stacked under or over a moved one, overlapping it (e.g. "(8.8)" under "4-M16 BOLT"), moves with it
+      G.forEach(function (g) {
+        if (g.dx === null || !g.dx) return;
+        G.forEach(function (o) {
+          if (o.dx !== null) return;
+          var vg = Math.max(o.y0 - g.y1, g.y0 - o.y1);
+          if (vg < g.h * 2.5 && o.L < g.R && o.R > g.L && Math.abs(o.h - g.h) < g.h * 0.3) o.dx = g.dx;
+        });
+      });
+      G.forEach(function (g) {
+        if (!g.dx || Math.abs(g.dx) < g.h * 0.15) return;
+        g.ps.forEach(function (p) { p.x += g.dx; delete p.bb; });
+        stats.leaderFit = (stats.leaderFit || 0) + 1;
+      });
+    }
     var dimstyles = {};
     (db.tables.DIMSTYLE && db.tables.DIMSTYLE.entries || []).forEach(function (d) { dimstyles[(d.name || "").toUpperCase()] = d; });
     function dimArrow(name) {
@@ -596,11 +648,12 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
             var total = (lines.length - 1) * ls + h;
             var y0;
             if (row === 0) y0 = -h; else if (row === 1) y0 = (total / 2) - h; else y0 = (lines.length - 1) * ls;
-            var cs = Math.cos(rot), sn = Math.sin(rot);
+            var cs = Math.cos(rot), sn = Math.sin(rot), mt0 = prims.length;
             lines.forEach(function (ln, i) {
               var oy = y0 - i * ls;
               emitText(mm, null, e.insertionPoint.x - sn * oy, e.insertionPoint.y + cs * oy, h, rot, HA2, "BL", pr, mwf, ln);
             });
+            if (prims.length > mt0) mtGroups.push({ a: mt0, b: prims.length, col: col });
             break;
           }
           case "INSERT": {
@@ -642,6 +695,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
             pr = props(e, ctx); var lv = e.vertices || [];
             emitPl(m, [].concat.apply([], lv.map(function (v) { return [v.x, v.y]; })), false, pr);
             if (e.isArrowheadEnabled !== false && lv.length > 1) arrow(m, lv[1], lv[0], dimArrow(e.styleName), pr);
+            if (lv.length > 1) { var le1 = ap(m, lv[lv.length - 1].x, lv[lv.length - 1].y), le0 = ap(m, lv[lv.length - 2].x, lv[lv.length - 2].y); ldEnds.push([le1[0], le1[1], le0[0], le0[1]]); }
             break;
           }
           case "MULTILEADER": {
@@ -754,6 +808,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     var own = function (e) { var o = e.ownerBlockRecordSoftId; return !msH || o === undefined || o === null || o === "0" || o === 0 || String(o).toUpperCase() === String(msH).toUpperCase(); };
     if (msH && !ents.some(own)) own = function () { return true; }; // unknown owner ids: keep everything
     ents.forEach(function (e) { if (e.isInPaperSpace || !own(e)) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
+    fitLeaderTexts();
     var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
     out.sheets = findSheets(prims, tops);
     return out;
