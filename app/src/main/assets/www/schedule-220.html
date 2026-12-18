@@ -77,6 +77,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
 .msg.err{color:var(--warn)}
 .lay{border:1px solid color-mix(in srgb,var(--rule) 35%,transparent);margin-bottom:8px}
 .lay summary{cursor:pointer;padding:10px 12px;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.3;margin-bottom:10px;cursor:pointer}.chk input{width:20px;height:20px;flex:none;margin:0}
+#shBox .lgrid,#shFirm .lgrid{grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr)}#shBox label,#shFirm label{font-size:13px}
 .lgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;padding:0 12px 12px}
 .lgrid label{font-size:13px;color:var(--mute)}
 .lgrid .txt{height:38px;font-size:15px}
@@ -113,6 +115,43 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       <div><label class="lab nar" for="arr">Arrange</label>
         <select id="arr"><option value="wide" selected>Two columns</option><option value="stack">One column</option></select></div>
     </div>
+  </section>
+
+  <section>
+    <p class="lab">Company sheet</p>
+    <label class="chk"><input type="checkbox" id="shOn"> Put the drawing on the company A1 sheet (border, general notes, title block)</label>
+    <details class="lay" id="shBox" open>
+      <summary>Title block</summary>
+      <div class="lgrid">
+        <label for="sh_client">Client</label><input class="txt" id="sh_client" autocomplete="off" spellcheck="false">
+        <label for="sh_project">Project</label><input class="txt" id="sh_project" autocomplete="off" spellcheck="false">
+        <label for="sh_title">Drawing title</label><input class="txt" id="sh_title" autocomplete="off" spellcheck="false">
+        <label for="sh_job">Job no.</label><input class="txt" id="sh_job" autocomplete="off" spellcheck="false">
+        <label for="sh_dwg">Drawing no.</label><input class="txt" id="sh_dwg" autocomplete="off" spellcheck="false">
+        <label for="sh_rev">Rev. no.</label><input class="txt" id="sh_rev" autocomplete="off" spellcheck="false">
+        <label for="sh_date">Date</label><input class="txt" id="sh_date" autocomplete="off" spellcheck="false">
+        <label for="sh_drawn">Drawn</label><input class="txt" id="sh_drawn" autocomplete="off" spellcheck="false">
+        <label for="sh_checked">Checked</label><input class="txt" id="sh_checked" autocomplete="off" spellcheck="false">
+        <label for="sh_approved">Approved</label><input class="txt" id="sh_approved" autocomplete="off" spellcheck="false">
+        <label for="sh_stage">Drawing stage</label><input class="txt" id="sh_stage" autocomplete="off" spellcheck="false">
+        <label for="sh_structure">Structure designed for</label><input class="txt" id="sh_structure" autocomplete="off" spellcheck="false">
+        <label for="sh_live">Live load</label><input class="txt" id="sh_live" autocomplete="off" spellcheck="false">
+        <label for="sh_dead">Superimposed dead load</label><input class="txt" id="sh_dead" autocomplete="off" spellcheck="false">
+        <label for="sh_concrete">Grade of concrete</label><input class="txt" id="sh_concrete" autocomplete="off" spellcheck="false">
+        <label for="sh_steel">Grade of steel</label><input class="txt" id="sh_steel" autocomplete="off" spellcheck="false">
+        <label for="sh_sbc">S.B.C.</label><input class="txt" id="sh_sbc" autocomplete="off" spellcheck="false">
+      </div>
+    </details>
+    <details class="lay" id="shFirm">
+      <summary>Office address on the sheet</summary>
+      <div class="lgrid">
+        <label for="sh_firm1">Line 1</label><input class="txt" id="sh_firm1" autocomplete="off" spellcheck="false">
+        <label for="sh_firm2">Line 2</label><input class="txt" id="sh_firm2" autocomplete="off" spellcheck="false">
+        <label for="sh_firm3">Line 3</label><input class="txt" id="sh_firm3" autocomplete="off" spellcheck="false">
+        <label for="sh_firm4">Phone</label><input class="txt" id="sh_firm4" autocomplete="off" spellcheck="false">
+        <label for="sh_firm5">Email</label><input class="txt" id="sh_firm5" autocomplete="off" spellcheck="false">
+      </div>
+    </details>
   </section>
 
   <section>
@@ -425,7 +464,13 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return { a: a, b: b, Lc: Lc, Bc: Bc, s: s, top: top, bot: bot, lft: lft, rgt: rgt, bars: bars, dias: dias, n: n };
   }
   function addPl(P, pts, closed, ly, col) { P.plines.push({ pts: pts, c: !!closed, ly: ly, col: col }); }
+  // a stacked ring detail table: one band per level, each column type keeps its own column in every band
   function layoutRings(T, ox, oy, P) {
+    var y = oy, w = 0;
+    T.bands.forEach(function (b, i) { var r = ringBand(b, ox, y, P, T.colW, i === T.bands.length - 1); y += r.h; w = Math.max(w, r.w); });
+    return { w: w, h: y - oy };
+  }
+  function ringBand(T, ox, oy, P, colW, showMarks) {
     var L = LAYERS.fc, Ly = { link: "Link", bar: "Reinforcement", col: "COLUMN", dim: "DIM-STRUCTURAL", txt: "tex1" };
     var S = 1 / 25, R0 = 0.8, firstLine = P.lines.length;
     // local y-up coordinates (row top = 0) -> P (y down)
@@ -435,11 +480,14 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     function line(x0, y0, x1, y1, ly) { var n = P.lines.length; P.seg(X(x0), Y(y0), X(x1), Y(y1)); if (ly) for (var i = n; i < P.lines.length; i++) P.lines[i].ly = ly; }
     function txt(s, x, y, h, al, st, ly, rot) { P.texts.push({ s: s, x: X(x), y: Y(y), h: h, wf: 1, al: al, rot: rot || 0, st: st, ly: ly }); }
     var LEFTW = 47.29, x = LEFTW, Hd = 30.43, Hs = 27.17, HST = 6.0, HMK = 8.2;
-    T.panels.forEach(function (p) { var c = p.sec, Db = c.Bc * S; Hd = Math.max(Hd, 9.85 + Db + (c.s >= 2 ? 1.2 + 6 : 6.34 + 7)); Hs = Math.max(Hs, 8.99 + c.b * S + 6.2); HMK = Math.max(HMK, p.marks.length * 3.6 + 2); });
+    T.panels.forEach(function (p) { if (!p) return; var c = p.sec, Db = c.Bc * S; Hd = Math.max(Hd, 9.85 + Db + (c.s >= 2 ? 1.2 + 6 : 6.34 + 7)); Hs = Math.max(Hs, 8.99 + c.b * S + 6.2); if (showMarks) HMK = Math.max(HMK, p.marks.length * 3.6 + 2); });
     var H = Hd + Hs + HST + HMK;
-    T.panels.forEach(function (p) {
-      var c = p.sec, Ws = c.a * S, Ds = c.b * S, pw = Math.max(70, 11.45 + Ws + 16.47);
-      var rx0 = x + 11.45, rcx = rx0 + Ws / 2, rTop = -(Hd + 8.99), rcy = rTop - Ds / 2;
+    T.panels.forEach(function (p, k) {
+      var pw = colW[k];
+      line(x, 0, x, -H); line(x, -Hd, x + pw, -Hd); line(x, -(Hd + Hs), x + pw, -(Hd + Hs)); line(x, -(Hd + Hs + HST), x + pw, -(Hd + Hs + HST));
+      if (!p) { x += pw; return; }
+      var c = p.sec, Ws = c.a * S, Ds = c.b * S;
+      var rx0 = x + (pw - (Ws + 27.92)) / 2 + 11.45, rcx = rx0 + Ws / 2, rTop = -(Hd + 8.99), rcy = rTop - Ds / 2;
       var bx = function (b) { return rcx + b.x * S; }, by = function (b, dy) { return rcy + b.y * S + (dy || 0); };
       // header text, section outline, bars
       txt(T.grade ? T.grade + ",COVER=" + p.cover + "mm" : "COVER=" + p.cover + "mm", x + 0.75, -4.85 + 1.5, 3, "L", "SC-COL2", L.head);
@@ -522,9 +570,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       });
       // steel and marks
       txt(p.steel, x + pw / 2, -(Hd + Hs + HST / 2), 2.5, "C", "romand", Ly.txt);
-      p.marks.forEach(function (m, i) { txt(m, x + pw / 2, -(Hd + Hs + HST + HMK / 2) + (p.marks.length - 1) * 1.8 - i * 3.6, 2.5, "C", "romand", Ly.txt); });
-      // cell lines
-      line(x, 0, x, -H); line(x, -Hd, x + pw, -Hd); line(x, -(Hd + Hs), x + pw, -(Hd + Hs)); line(x, -(Hd + Hs + HST), x + pw, -(Hd + Hs + HST));
+      if (showMarks) p.marks.forEach(function (m, i) { txt(m, x + pw / 2, -(Hd + Hs + HST + HMK / 2) + (p.marks.length - 1) * 1.8 - i * 3.6, 2.5, "C", "romand", Ly.txt); });
       x += pw;
     });
     // left column and frame
@@ -542,29 +588,31 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return { w: x, h: H };
   }
   function ringTables(t) {
-    var levels = [], grade = {}, rows = {};
+    var levels = [], grade = {}, groups = [], cell = {};
     t.rows.forEach(function (r) {
       var Lv = r[0].toUpperCase(), G = r[2];
       if (!Lv || !G) return;
-      if (levels.indexOf(Lv) < 0) { levels.push(Lv); rows[Lv] = []; }
+      if (levels.indexOf(Lv) < 0) levels.push(Lv);
       if (r[1] && !grade[Lv]) grade[Lv] = gradeText(r[1]);
-      rows[Lv].push(r);
+      var sz = parseSize(r[3]), cov = +(clean(r[6]).replace(/[^\d.]/g, "")) || 40;
+      if (!sz) return;
+      var sec = columnSection(sz, r[4], cov);
+      if (!sec) return;
+      if (groups.indexOf(G) < 0) groups.push(G);
+      cell[Lv + "|" + G] = { sec: sec, steel: colSteel(r[4]), marks: wrapMarks(G.toUpperCase(), 30), cover: cov, w: Math.max(70, 11.45 + sec.a / 25 + 16.47) };
     });
-    var out = [], MAXW = 600;
-    levels.forEach(function (Lv) {
-      var panels = [];
-      rows[Lv].forEach(function (r) {
-        var sz = parseSize(r[3]), cov = +(clean(r[6]).replace(/[^\d.]/g, "")) || 40;
-        if (!sz) return;
-        var sec = columnSection(sz, r[4], cov);
-        if (!sec) return;
-        panels.push({ sec: sec, steel: colSteel(r[4]), marks: wrapMarks(r[2].toUpperCase(), 30), cover: cov, w: Math.max(70, 11.45 + sec.a / 25 + 16.47) });
-      });
-      var part = [], w = 47.29, k = 0;
-      function flush() { if (!part.length) return; k++; out.push({ key: "RINGS " + Lv + (k > 1 ? " " + k : ""), t: { fam: "fc", kind: "rings", title: "COLUMN RING DETAILS - " + Lv + (k > 1 ? " (" + k + ")" : ""), level: Lv, grade: grade[Lv] || "", panels: part, data: part } }); part = []; w = 47.29; }
-      panels.forEach(function (p) { if (part.length && w + p.w > MAXW) flush(); part.push(p); w += p.w; });
-      flush();
-    });
+    var lvUsed = levels.filter(function (Lv) { return groups.some(function (G) { return cell[Lv + "|" + G]; }); });
+    var width = groups.map(function (G) { return Math.max.apply(null, lvUsed.map(function (Lv) { var c = cell[Lv + "|" + G]; return c ? c.w : 70; })); });
+    // columns that fit across the sheet go in one table; the levels stack under each other
+    var out = [], MAXW = 610, part = [], w = 47.29;
+    function flush() {
+      if (!part.length) return;
+      var k = out.length + 1, bands = lvUsed.map(function (Lv) { return { level: Lv, grade: grade[Lv] || "", panels: part.map(function (gi) { return cell[Lv + "|" + groups[gi]] || null; }) }; });
+      out.push({ key: "RINGS " + k, t: { fam: "fc", kind: "rings", title: "COLUMN RING DETAILS" + (k > 1 ? " (" + k + ")" : ""), bands: bands, colW: part.map(function (gi) { return width[gi]; }), data: part, level: lvUsed.join(" / ") } });
+      part = []; w = 47.29;
+    }
+    groups.forEach(function (G, gi) { if (part.length && w + width[gi] > MAXW) flush(); part.push(gi); w += width[gi]; });
+    flush();
     return out;
   }
 
@@ -812,7 +860,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
 
   function makePrims() {
     var seen = {};
-    var P = { lines: [], texts: [], plines: [], circles: [] };
+    var P = { lines: [], texts: [], plines: [], circles: [], fills: [] };
     P.seg = function (x0, y0, x1, y1) {
       var r = function (v) { return Math.round(v * 1000) / 1000; };
       x0 = r(x0); y0 = r(y0); x1 = r(x1); y1 = r(y1);
@@ -824,9 +872,52 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return P;
   }
 
+  // ---------------- company sheet (border, general notes and title block of the office A1 sheet) ----------------
+  var SHEET = {"fills":[{"r":[[[708.342,471.148],[707.715,471.148],[707.715,488.589],[708.342,488.589]]],"ly":"TITLE","col":null},{"r":[[[709.607,472.545],[708.98,472.545],[708.98,488.589],[709.607,488.589]]],"ly":"TITLE","col":null},{"r":[[[710.9,471.474],[710.272,471.398],[710.272,488.589],[710.9,488.589]]],"ly":"TITLE","col":null},{"r":[[[712.508,472.134],[711.881,472.134],[711.881,488.589],[712.508,488.589]]],"ly":"TITLE","col":null},{"r":[[[713.977,471.566],[713.349,471.773],[713.349,488.589],[713.977,488.589]]],"ly":"TITLE","col":null},{"r":[[[715.496,471.875],[714.869,471.875],[714.869,488.589],[715.496,488.589]]],"ly":"TITLE","col":null}],"w":866.61,"h":609.86,"strip":687.64,"lines":[[751.222,607.081,751.222,593.48,"BDR02",null],[715.491,574.309,715.491,593.48,"BDR02",null],[826.207,593.48,826.207,607.081,"BDR02",null],[751.222,574.309,751.222,593.48,"BDR02",null],[786.952,574.309,786.952,593.48,"BDR02",null],[826.207,574.309,826.207,593.48,"BDR02",null],[704.233,517.966,715.379,515.308,"TITLE",3],[704.233,517.966,698.47,514.614,"TITLE",3],[698.47,514.614,698.47,480.059,"TITLE",3],[699.79,515.382,699.79,476.988,"TITLE",3],[702.012,516.674,702.012,475.379,"TITLE",3],[704.233,517.966,704.233,474.959,"TITLE",3],[715.379,515.308,715.379,488.937,"TITLE",3],[712.515,515.991,712.515,488.937,"TITLE",3],[709.65,516.674,709.65,488.937,"TITLE",3],[706.785,488.937,706.785,475.441,"TITLE",3],[698.47,480.059,699.79,479.775,"TITLE",3],[699.79,479.775,699.79,476.988,"TITLE",3],[702.012,476.568,702.012,475.379,"TITLE",3],[702.012,475.379,704.233,474.959,"TITLE",3],[699.79,476.988,702.012,476.568,"TITLE",3],[706.785,475.441,704.233,474.959,"TITLE",3],[715.379,488.937,706.785,488.937,"TITLE",3],[706.785,517.357,706.785,488.937,"TITLE",3],[705.316,394.14,705.316,454.995,"BDR02",null],[844.616,394.14,844.616,454.995,"BDR02",null],[825.376,394.14,825.376,454.995,"BDR02",null],[802.666,394.14,802.666,454.995,"BDR02",null],[775.574,394.14,775.574,454.995,"BDR02",null],[687.807,394.14,863.831,394.14,"BDR02",null],[687.807,405.987,863.831,405.987,"BDR02",null],[687.807,414.155,863.831,414.155,"BDR02",null],[687.807,422.323,863.831,422.323,"BDR02",null],[687.807,430.491,863.831,430.491,"BDR02",null],[687.807,438.659,863.831,438.659,"BDR02",null],[687.807,446.827,863.831,446.827,"BDR02",null],[863.831,394.14,687.807,394.14,"BDR02",null],[687.807,357.622,773.007,357.622,"BDR02",null],[863.178,357.622,773.007,357.622,"BDR02",null],[773.007,367.218,687.807,367.218,"BDR02",null],[763.585,376.815,763.585,348.025,"BDR02",null],[863.831,367.218,773.007,367.218,"BDR02",null],[687.807,10.641,863.831,10.606,"BDR02",null],[789.615,325.511,793.244,325.511,"TITLE",null],[789.615,320.544,793.244,320.544,"TITLE",null],[789.615,314.35,793.244,314.35,"TITLE",null],[789.615,309.214,793.244,309.214,"TITLE",null],[789.615,331.88,793.244,331.88,"TITLE",null]],"plines":[{"pts":[[0.17,0.169,-0.0],[866.441,0.169,-0.0],[866.441,609.69,-0.0],[0.17,609.69,-0.0]],"c":true,"ly":"BDR02","col":null},{"pts":[[863.831,0.169,-0.0],[863.831,607.081,-0.0],[687.807,607.081,-0.0],[687.807,2.778,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,593.48,-0.0],[863.831,593.48,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,574.309,-0.0],[863.831,574.309,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,583.895,-0.0],[863.831,583.895,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,523.121,-0.0],[863.831,523.121,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,454.995,-0.0],[863.831,454.995,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[707.715,471.148,-0.0],[708.342,471.148,-0.0],[708.342,488.589,-0.0],[707.715,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[708.98,472.545,-0.0],[709.607,472.545,-0.0],[709.607,488.589,-0.0],[708.98,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[710.272,471.398,-0.0],[710.9,471.474,-0.0],[710.9,488.589,-0.0],[710.272,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[711.881,472.134,-0.0],[712.508,472.134,-0.0],[712.508,488.589,-0.0],[711.881,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[713.349,471.773,-0.0],[713.977,471.566,-0.0],[713.977,488.589,-0.0],[713.349,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[714.869,471.875,-0.0],[715.496,471.875,-0.0],[715.496,488.589,-0.0],[714.869,488.589,-0.0]],"c":true,"ly":"TITLE","col":null},{"pts":[[687.807,394.14,-0.0],[863.831,394.14,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,405.987,-0.0],[863.831,405.987,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.38,394.14,-0.0],[863.831,394.14,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,348.025,-0.0],[863.831,348.025,-0.0],[863.831,376.815,-0.0],[687.807,376.815,-0.0]],"c":true,"ly":"BDR02","col":null},{"pts":[[855.898,389.785,-0.0],[771.528,389.867,0.414213562373],[769.44,387.779,-0.0],[769.44,382.997,0.414213562373],[771.528,380.909,-0.0],[855.898,380.828,0.414213562373],[857.985,382.915,-0.0],[857.985,387.698,0.414213562373]],"c":true,"ly":"IG_TITLE1","col":1},{"pts":[[855.898,389.785,-0.0],[771.528,389.867,0.414213562373],[769.44,387.779,-0.0],[769.44,382.997,0.414213562373],[771.528,380.909,-0.0],[855.898,380.828,0.414213562373],[857.985,382.915,-0.0],[857.985,387.698,0.414213562373]],"c":true,"ly":"IG_TITLE1","col":1},{"pts":[[687.807,557.86,-0.0],[863.831,557.86,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[687.807,539.718,-0.0],[863.831,539.718,-0.0]],"c":false,"ly":"BDR02","col":null},{"pts":[[2.779,2.778,-0.0],[863.831,2.778,-0.0],[863.831,607.081,-0.0],[2.779,607.081,-0.0]],"c":true,"ly":"BDR02","col":null}],"circles":[],"texts":[{"s":"","x":760.261,"y":602.662,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1,"f":"dwg","fmt":"DWG.NO- {v}"},{"s":"SHEET DETAILS","x":827.937,"y":598.866,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"DRAWN","x":690.538,"y":580.932,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":728.814,"y":591.292,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"checked","fmt":"{v}"},{"s":"","x":697.897,"y":591.292,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"drawn","fmt":"{v}"},{"s":"","x":790.694,"y":591.292,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"date","fmt":"{v}"},{"s":"","x":763.465,"y":591.292,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"approved","fmt":"{v}"},{"s":"REV.NO","x":831.74,"y":582.168,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":835.887,"y":604.775,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"sheet","fmt":"{v}"},{"s":"","x":839.653,"y":590.226,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"rev","fmt":"{v}"},{"s":"DWG.TITLE :- ","x":691.47,"y":566.567,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"PROJECT :- ","x":691.47,"y":547.154,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"CLIENT :-","x":691.47,"y":533.208,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"CHECKED","x":721.772,"y":580.932,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"APPROVED","x":755.339,"y":580.932,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"DATE","x":797.382,"y":580.932,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":692.421,"y":602.662,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1,"f":"job","fmt":"JOB NO-{v}"},{"s":"%%USTRUCTURAL CONSULTANT","x":691.47,"y":465.197,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"%%UCREATOR   CONSULTANT","x":728.528,"y":478.389,"h":4.912,"rot":0.0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":728.528,"y":487.699,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"firm1","fmt":"{v}"},{"s":"","x":728.528,"y":495.088,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"firm2","fmt":"{v}"},{"s":"","x":728.528,"y":509.892,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"firm4","fmt":"{v}"},{"s":"","x":728.528,"y":502.795,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"firm3","fmt":"{v}"},{"s":"","x":728.528,"y":516.781,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"firm5","fmt":"{v}"},{"s":"NO","x":691.657,"y":404.52,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"DESCRIPTION.","x":722.814,"y":401.598,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"APPD.","x":846.006,"y":401.185,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"CHKD.","x":828.027,"y":401.633,"h":4.175,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"DRAWN.","x":804.812,"y":401.633,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"DATE","x":782.54,"y":401.633,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":715.374,"y":411.256,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"stage","fmt":"{v}"},{"s":"R0","x":691.844,"y":411.566,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"","x":847.676,"y":410.981,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"approved","fmt":"{v}"},{"s":"","x":831.158,"y":411.243,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"checked","fmt":"{v}"},{"s":"","x":810.495,"y":411.243,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"drawn","fmt":"{v}"},{"s":"","x":777.692,"y":411.243,"h":3.131,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"date","fmt":"{v}"},{"s":"REV.","x":691.657,"y":399.093,"h":3.653,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"R1","x":691.844,"y":419.734,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"R2","x":691.844,"y":427.902,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"R3","x":691.844,"y":436.07,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"R4","x":691.844,"y":444.238,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"R5","x":691.844,"y":452.407,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"REV.CLOUD","col":null,"wf":1},{"s":"DESIGN LIVE LOAD :-","x":690.036,"y":362.081,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"SUPERIMPOSED","x":690.036,"y":371.266,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"(UNLESS SPECIFIED)","x":690.036,"y":365.506,"h":1.958,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"GRADE OF CONCRETE :-","x":769.476,"y":353.751,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"GRADE OF STEEL :-","x":769.476,"y":363.348,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"STRUCTURE IS DESIGN FOR","x":690.112,"y":352.262,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"","x":690.112,"y":356.315,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"structure","fmt":"{v}"},{"s":"DEAD LOAD :-","x":690.036,"y":375.356,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"S.B.C. :-","x":769.476,"y":372.944,"h":2.798,"rot":0,"al":"L","va":"B","st":"new3","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"","x":727.958,"y":373.533,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"dead","fmt":"{v}"},{"s":"","x":824.666,"y":353.841,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"concrete","fmt":"{v}"},{"s":"","x":810.08,"y":363.76,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"steel","fmt":"{v}"},{"s":"","x":774.303,"y":387.338,"h":3.922,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_TITLE1","col":1,"wf":1,"f":"stage","fmt":"{v}"},{"s":"%%UDRAWING STAGE","x":690.688,"y":387.604,"h":4.697,"rot":0,"al":"L","va":"B","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"2. ALL DIMENSIONS ARE IN MILLIMETERS,LEVELS AND ","x":692.845,"y":27.562,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"  CO-ORDINATES ARE IN METERS UNLESS NOTED OTHERWISE.","x":692.845,"y":32.888,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"4. USE MIN.GRADE OF CONCRETE M25 UNLESS NOTED OTHERWISE. ","x":693.133,"y":51.652,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"5. REINFORCEMENT SHALL BE HYSD BARS OF FE 500/550 GRADE CONFORMING ","x":693.133,"y":58.289,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"  BE USED.","x":694.301,"y":44.386,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"  TO IS:1786","x":693.291,"y":62.727,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"6. DO NOT CAST ANY R.C.C. WORK UNLESS IT IS CHECKED AND CONFIRMED ","x":693.133,"y":69.612,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"   ACCORDING R.C.C. DRAWING BY RESPONSIBLE ENGINEER.","x":693.133,"y":74.634,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"7. DO NOT SCALE THE DRAWING PLEASE REFER TO WITH DIMENSION ONLY. ","x":693.133,"y":80.435,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"8. WE SHALL NOT REMAIN RESPONSIBLE FOR.","x":693.133,"y":87.275,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"(A) CONCRETE MIX, QUALITY, SHUTTERING, CURING, SUBSTANDARD ","x":695.392,"y":93.202,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"(B) SAFETY OF OLD STRUCTURE DURING DEMOLITION AND SAFETY OF ABATING ","x":695.088,"y":98.815,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"STRUCTURE / BUILDING ANY ACCIDENT OCCURRING DUE TO CONSTRUCTION","x":694.968,"y":103.837,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"OF ELEMENT OF BUILDING NOT DESIGNED BY US.","x":700.382,"y":108.648,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"9. COVER FOR REINFORCEMENT","x":692.963,"y":114.707,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"3. FOR BACKFILLING NON-EXPANSIVE AND NON SHRINKABLE SOILS ONLY SHALL","x":693.133,"y":39.846,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"10. DEVELOPMENT LENGTH (LD) FOR REINFORCEMENT BARS PROVIDED SHALL","x":692.963,"y":205.3,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"BE EQUAL TO 50 TIMES BAR DAI.","x":700.818,"y":211.117,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"18. DESHUTTERING PERIOD SHALL NOT BE LESS THAN SPECIFIED BELOW","x":692.963,"y":305.821,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"    BEFORE DESHUTTERING, DUE CARE SHOULD BE TAKEN TO ASCERTAIN THAT","x":695.684,"y":339.178,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"    REQUISITE STRENGTH OF CONCRETE IS GAINED.","x":695.779,"y":344.844,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"50","x":850.087,"y":122.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Severe","x":845.683,"y":116.166,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Moderate","x":823.002,"y":116.166,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"50","x":829.651,"y":122.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Mild","x":807.12,"y":116.166,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"50","x":808.058,"y":122.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"I","x":696.7,"y":122.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"17. Fire rating considered:- 2 Hour.","x":692.604,"y":299.454,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"45","x":850.087,"y":128.788,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"45","x":850.087,"y":176.433,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"45","x":850.087,"y":170.121,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"45","x":850.087,"y":187.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":829.651,"y":128.788,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":829.651,"y":187.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"30","x":829.651,"y":176.433,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"30","x":829.651,"y":170.121,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":808.058,"y":128.788,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":808.058,"y":187.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"20","x":808.058,"y":170.121,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"25","x":808.058,"y":176.433,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"14. Design is valid for number of floors as indicated in the drawing","x":692.963,"y":271.457,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"15. At any level where column size gets reduced in either dimension","x":692.604,"y":277.796,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"16. For cantilevers, top bars to be anchored behind from external face of support for ","x":692.604,"y":288.664,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"II","x":696.7,"y":128.788,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"VII","x":696.7,"y":187.693,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Slabs","x":705.13,"y":170.121,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"V","x":696.7,"y":170.238,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"VI","x":696.7,"y":176.731,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Columns & walls >200mm width","x":705.13,"y":128.788,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Lift walls","x":705.13,"y":187.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"(to stirrups of beam)","x":705.13,"y":181.166,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Beams","x":705.13,"y":176.433,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"11. Beams with depth more than 750mm, provide side-face reinforcement. ","x":692.963,"y":216.823,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Footings","x":705.13,"y":122.477,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":" 12. Minimum clear spacing between any two longitudinal bars in beam= 50mm.","x":691.887,"y":223.038,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"13. %%UAll laps%%U (Ld) shall be staggered & not more than 50%%% bars to be lapped ","x":693.159,"y":228.287,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"45","x":850.087,"y":139.188,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":829.651,"y":139.188,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"40","x":808.058,"y":139.188,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"III","x":696.7,"y":139.188,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Columns & walls with width of 200mm & below","x":705.13,"y":139.188,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"(to links of column)","x":705.13,"y":148.156,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"45","x":850.087,"y":154.879,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"30","x":829.651,"y":154.879,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"25","x":808.058,"y":154.879,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"IV","x":696.7,"y":154.879,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Columns & walls with width of 200mm & below","x":705.13,"y":154.879,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"having reinf. of dia. 12mm.","x":705.13,"y":159.612,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"(to links of column)","x":705.13,"y":133.521,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"having reinf. of dia. 16mm & above.","x":705.13,"y":143.666,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"(to links of column)","x":705.13,"y":163.847,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"- Ld or span of cantilever - whichever is greater.","x":701.698,"y":293.892,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":" tie beams/plinth beams are essential.","x":699.848,"y":283.234,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"at any given section.","x":697.466,"y":233.895,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"For main reinf. up to 12mm dia. bar for mild exposure the nominal cover","x":707.651,"y":193.827,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"may be reduced by 5mm for slabs & beams only.","x":707.651,"y":199.088,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UM35","x":801.405,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UM30","x":781.546,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UM20","x":743.13,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UM25","x":762.284,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UM40 & ABOVE","x":817.706,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"34 X D","x":798.906,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"38 X D","x":778.585,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"48 X D","x":740.019,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"Fe500","x":701.271,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"41 X D","x":759.209,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"30 X D","x":824.827,"y":248.337,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"44 X D","x":798.906,"y":253.072,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"50 X D","x":778.585,"y":253.072,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"61 X D","x":740.019,"y":253.072,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"Fe550D","x":701.33,"y":253.072,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"53 X D","x":759.209,"y":253.072,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"40 X D","x":824.827,"y":253.072,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"%%UGRADE OF REINF.","x":697.2,"y":240.896,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"    For bundled bars, Ld shall be increased by 10%%% for 2 bars in contact, ","x":693.024,"y":260.088,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"    20%%% for 3 bars in contact and 33%%% for 4 bars in contact.","x":693.024,"y":265.845,"h":3.084,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"IS456: 2000, IS1893(Part1).","x":698.192,"y":22.132,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"1. %%UBasic reference codes:","x":693.154,"y":15.843,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":null,"wf":1},{"s":"GENERAL NOTES :-","x":692.286,"y":6.842,"h":4.697,"rot":0,"al":"L","va":"M","st":"STYLE-ARIAL","ly":"IG_Templet1","col":0,"wf":1},{"s":"24 hrs.","x":798.263,"y":310.221,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"14 days","x":797.656,"y":322.148,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"7 days","x":800.828,"y":316.185,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"14 days","x":797.673,"y":327.168,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"21 days","x":797.808,"y":333.131,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"b)","x":701.102,"y":317.445,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"a)","x":701.102,"y":311.481,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"SLABS","x":714.192,"y":317.445,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"II)","x":735.21,"y":322.85,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"I)","x":735.21,"y":316.886,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"c)","x":701.102,"y":328.428,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"BEAMS","x":714.192,"y":328.428,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"II)","x":735.21,"y":333.833,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"I)","x":735.21,"y":327.869,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"VERITCAL FACES OF COLUMN, BEAMS, & WALL","x":714.192,"y":311.481,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"SPANNING UPTO 4.5M.","x":743.175,"y":316.886,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"SPANNING OVER 6.0M.","x":743.175,"y":333.833,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"SPANNING UPTO 6.0M.","x":743.175,"y":327.869,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"SPANNING OVER 4.5M.","x":743.175,"y":322.85,"h":2.467,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1},{"s":"","x":735.588,"y":547.19,"h":3.79,"rot":0,"al":"L","va":"B","st":"DUTCH","ly":"HSA-A-TEXT","col":7,"wf":1,"f":"project1","fmt":"{v}"},{"s":"","x":725.009,"y":532.762,"h":3.79,"rot":0,"al":"L","va":"B","st":"DUTCH","ly":"HSA-A-TEXT","col":7,"wf":1,"f":"client","fmt":"{v}"},{"s":"","x":731.826,"y":363.02,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"live","fmt":"{v}"},{"s":"","x":738.01,"y":567.705,"h":4.371,"rot":0,"al":"L","va":"B","st":"01 Salt Std.Text","ly":"TITLE","col":null,"wf":1,"f":"title","fmt":"{v}"},{"s":"","x":786.914,"y":373.217,"h":3.156,"rot":0,"al":"L","va":"B","st":"new1","ly":"JW_  TEMPLATE","col":1,"wf":1,"f":"sbc","fmt":"{v}"},{"s":"","x":735.588,"y":553.065,"h":3.79,"rot":0,"al":"L","va":"B","st":"DUTCH","ly":"HSA-A-TEXT","col":7,"wf":1,"f":"project2","fmt":"{v}"}],"layers":{"JW_  TEMPLATE":[7,0],"TITLE":[7,9],"IG_Templet1":[1,-3],"HSA-A-TEXT":[4,35],"IG_TITLE1":[6,-3],"BDR02":[252,-3],"REV.CLOUD":[1,-3]},"styles":{"new1":"micross.ttf","01 Salt Std.Text":"calibri.ttf","STYLE-ARIAL":"arial.ttf","DUTCH":"dutcheb.ttf","new3":"micross.ttf"},"firm":{}};
+  function splitLine(v, n) { v = clean(v); if (v.indexOf("\n") >= 0) return v.split("\n"); if (v.length <= n) return [v, ""]; var i = v.lastIndexOf(" ", n); if (i < 10) i = n; return [v.slice(0, i).trim(), v.slice(i).trim()]; }
+  function drawSheet(P, ox, oy, f) {
+    var pr = splitLine(f.project || "", 34);
+    var val = function (k) {
+      if (k === "project1") return pr[0] || ""; if (k === "project2") return pr[1] || "";
+      if (/^firm/.test(k)) return clean(f[k] || (SHEET.firm || {})[k] || ""); // office address: as typed
+      return clean(f[k] || "").toUpperCase();
+    };
+    SHEET.lines.forEach(function (l) { P.lines.push(Object.assign([ox + l[0], oy + l[1], ox + l[2], oy + l[3]], { ly: l[4], col: l[5] || undefined })); });
+    SHEET.plines.forEach(function (l) { P.plines.push({ pts: l.pts.map(function (q) { return [ox + q[0], oy + q[1], q[2]]; }), c: l.c, ly: l.ly, col: l.col || undefined }); });
+    (SHEET.fills || []).forEach(function (fl) { P.fills.push({ r: fl.r.map(function (r) { return r.map(function (q) { return [ox + q[0], oy + q[1]]; }); }), ly: fl.ly, col: fl.col || undefined }); });
+    SHEET.circles.forEach(function (c) { P.circles.push({ x: ox + c[0], y: oy + c[1], r: c[2], ly: c[3], col: c[4] || undefined }); });
+    SHEET.texts.forEach(function (t) {
+      var s = t.f ? (val(t.f) ? t.fmt.replace("{v}", val(t.f)) : "") : t.s;
+      if (!s || !s.trim()) return;
+      P.texts.push({ s: s, x: ox + t.x, y: oy + t.y, h: t.h, wf: t.wf || 1, al: t.al, va: t.va, rot: t.rot || 0, st: t.st, ly: t.ly, col: t.col || undefined });
+    });
+  }
+  // tables placed row by row inside the drawing area of the sheet; a new sheet when the area is full
+  function layoutOnSheets(tables, opt) {
+    var P = makePrims(), f = opt.sheet || {}, M = 14, AW = SHEET.strip - 2 * M, AH = SHEET.h - 2 * M, gapX = 14, gapY = 12;
+    var sheets = [[]], x = 0, y = 0, rowH = 0;
+    tables.forEach(function (tb) {
+      var lay = tb.t.kind === "rings" ? layoutRings : layoutTable;
+      var sz = lay(tb.t, 0, 0, makePrims());
+      if (x > 0 && x + sz.w > AW) { x = 0; y += rowH + gapY; rowH = 0; }
+      if (y > 0 && y + sz.h > AH) { sheets.push([]); x = 0; y = 0; rowH = 0; }
+      sheets[sheets.length - 1].push({ tb: tb, lay: lay, x: x, y: y });
+      x += sz.w + gapX; rowH = Math.max(rowH, sz.h);
+    });
+    var SW = SHEET.w + 60, n = sheets.length;
+    sheets.forEach(function (list, k) {
+      var ox = k * SW;
+      list.forEach(function (it) { it.lay(it.tb.t, ox + M + it.x, M + it.y + (it.tb.t.titleInside === false ? 0 : 0), P); });
+      drawSheet(P, ox, 0, Object.assign({}, f, { sheet: (k + 1) + " OF " + n }));
+    });
+    P.w = n * SW - 60; P.h = SHEET.h; P.sheets = n; P.layerProps = SHEET.layers; P.fonts = SHEET.styles;
+    return P;
+  }
+
   // arrange: "stack" (one column) or "wide" (two columns)
   function layoutAll(tables, opt) {
     opt = opt || {};
+    if (opt.sheet) return layoutOnSheets(tables, opt);
     var P = makePrims(), gap = 18;
     var x = 0, y = 0, colW = 0, maxW = 0, maxH = 0;
     var limitH = opt.arrange === "wide" ? 420 : 1e9;
@@ -859,12 +950,13 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     P.texts.forEach(function (t) { lay[t.ly || "0"] = 1; sty[t.st || "Standard"] = 1; });
     (P.plines || []).forEach(function (l) { lay[l.ly || "0"] = 1; });
     (P.circles || []).forEach(function (c) { lay[c.ly || "0"] = 1; });
+    (P.fills || []).forEach(function (c) { lay[c.ly || "0"] = 1; });
     delete lay["0"]; delete lay["Defpoints"]; delete sty["Standard"];
     var layerOut = [];
     Object.keys(lay).forEach(function (name) {
       o = [];
       g(0, "LAYER"); g(5, H()); g(330, "1"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbLayerTableRecord");
-      var lp = LAYER_PROPS[name] || [7, -3];
+      var lp = LAYER_PROPS[name] || (P.layerProps && P.layerProps[name]) || [7, -3];
       g(2, clean(name)); g(70, 0); g(62, colors[name] || lp[0]); g(6, "Continuous"); g(370, lp[1]); g(390, "13");
       layerOut.push(o.join("\n") + "\n");
     });
@@ -873,7 +965,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       o = [];
       g(0, "STYLE"); g(5, H()); g(330, "5"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbTextStyleTableRecord");
       g(2, clean(name)); g(70, 0); g(40, "0.0"); g(41, "1.0"); g(50, "0.0"); g(71, 0); g(42, "2.5");
-      g(3, FONTS[name.toUpperCase()] || (/\.(ttf|shx)$/i.test(name) ? name : name.toLowerCase() + ".ttf")); g(4, "");
+      g(3, FONTS[name.toUpperCase()] || (P.fonts && P.fonts[name]) || (/\.(ttf|shx)$/i.test(name) ? name : name.toLowerCase() + ".ttf")); g(4, "");
       styleOut.push(o.join("\n") + "\n");
     });
     o = [];
@@ -887,6 +979,12 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       g(90, l.pts.length); g(70, l.c ? 1 : 0); g(43, "0.0");
       l.pts.forEach(function (q) { g(10, n(q[0] * scale)); g(20, n(-q[1] * scale)); if (q[2]) g(42, n(-q[2])); });
     });
+    (P.fills || []).forEach(function (fl) {
+      g(0, "HATCH"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(fl.ly || "0")); if (fl.col) g(62, fl.col); g(100, "AcDbHatch");
+      g(10, "0.0"); g(20, "0.0"); g(30, "0.0"); g(210, "0.0"); g(220, "0.0"); g(230, "1.0"); g(2, "SOLID"); g(70, 1); g(71, 0); g(91, fl.r.length);
+      fl.r.forEach(function (r) { g(92, 3); g(72, 0); g(73, 1); g(93, r.length); r.forEach(function (q) { g(10, n(q[0] * scale)); g(20, n(-q[1] * scale)); }); g(97, 0); });
+      g(75, 0); g(76, 1); g(98, 0);
+    });
     (P.circles || []).forEach(function (c) {
       g(0, "CIRCLE"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(c.ly || "0")); if (c.col) g(62, c.col); g(100, "AcDbCircle");
       g(10, n(c.x * scale)); g(20, n(-c.y * scale)); g(30, 0); g(40, n(c.r * scale));
@@ -898,9 +996,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       if (t.rot) g(50, t.rot);
       if (Math.abs(t.wf - 1) > 0.001) g(41, n(t.wf));
       g(7, clean(t.st || "Standard"));
-      g(72, t.al === "L" ? 0 : 1);
+      g(72, t.al === "L" ? 0 : t.al === "R" ? 2 : 1);
       g(11, X); g(21, Y); g(31, 0);
-      g(100, "AcDbText"); g(73, 2);
+      g(100, "AcDbText"); g(73, t.va === "B" ? 0 : t.va === "D" ? 1 : t.va === "T" ? 3 : 2);
     });
     var ents = o.length ? o.join("\n") + "\n" : "";
     return DXF_TPL.replace("@@HANDSEED@@", (handle + 1).toString(16).toUpperCase())
@@ -927,20 +1025,21 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       if (l.c) d += "Z";
       s.push('<path d="' + d + '" stroke-width="0.12"/>');
     });
+    (P.fills || []).forEach(function (fl) { s.push('<path fill="currentColor" stroke="none" fill-rule="evenodd" d="' + fl.r.map(function (r) { return "M" + r.map(function (q) { return q[0].toFixed(3) + " " + q[1].toFixed(3); }).join("L") + "Z"; }).join("") + '"/>'); });
     (P.circles || []).forEach(function (c) { s.push('<circle cx="' + c.x + '" cy="' + c.y + '" r="' + c.r + '" stroke-width="0.12"/>'); });
     s.push('</g><g fill="currentColor" font-family="\'Arial Narrow\',Arial,sans-serif">');
     P.texts.forEach(function (t) {
-      var anchor = t.al === "L" ? "start" : "middle";
+      var anchor = t.al === "L" ? "start" : t.al === "R" ? "end" : "middle";
       var tr = t.rot ? ' transform="rotate(-90 ' + t.x + ' ' + t.y + ')"' : "";
       var len = t.s.length * t.h * CW * t.wf;
-      s.push('<text x="' + t.x + '" y="' + t.y + '" font-size="' + (t.h * 1.25) + '" dominant-baseline="central" text-anchor="' + anchor + '" textLength="' + len.toFixed(2) + '" lengthAdjust="spacingAndGlyphs"' + tr + '>' + esc(t.s) + '</text>');
+      s.push('<text x="' + t.x + '" y="' + t.y + '" font-size="' + (t.h * 1.25) + '" dominant-baseline="' + (t.va === "B" ? "alphabetic" : t.va === "T" ? "hanging" : t.va === "D" ? "text-after-edge" : "central") + '" text-anchor="' + anchor + '" textLength="' + len.toFixed(2) + '" lengthAdjust="spacingAndGlyphs"' + tr + '>' + esc(t.s.replace(/%%[uUoO]/g, "")) + '</text>');
       if (t.u) { var ux = anchor === "start" ? t.x : t.x - len / 2, uy = t.y + t.h * 0.75; s.push('<line x1="' + ux + '" y1="' + uy + '" x2="' + (ux + len) + '" y2="' + uy + '" stroke="currentColor" stroke-width="0.2"/>'); }
     });
     s.push('</g></svg>');
     return s.join("");
   }
 
-  var API = { scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  var API = { sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
 })(this);
 
@@ -2097,6 +2196,37 @@ function b64ToBuf(b) { const s = atob(b), u = new Uint8Array(s.length); for (let
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function msg(t, err) { const m = $("msg"); m.textContent = t; m.className = "msg" + (err ? " err" : ""); }
 
+// ---------- company sheet title block ----------
+const SHF = ["client","project","title","job","dwg","rev","date","drawn","checked","approved","stage","structure","live","dead","concrete","steel","sbc","firm1","firm2","firm3","firm4","firm5"];
+let shSaved = {};
+try { shSaved = JSON.parse(localStorage.getItem("cc-sheet-fields") || "{}"); } catch (e) {}
+function sheetFields(sel) {
+  const f = {};
+  SHF.forEach(k => f[k] = $("sh_" + k).value.trim());
+  // grade from the schedule when left empty
+  const b = sel.map(t => t.t.bands ? t.t.bands[0] : null).find(Boolean), g = b && b.grade ? b.grade.split(":") : [];
+  if (!f.concrete && g[0]) f.concrete = g[0];
+  if (!f.steel && g[1]) f.steel = g[1].toUpperCase();
+  if (!f.title) f.title = sel.every(t => t.t.kind === "rings") ? "COLUMN RING DETAILS" : "SCHEDULES";
+  return f;
+}
+(() => {
+  const d = new Date(), today = String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear();
+  const def = Object.assign({ rev: "R0", date: today }, C.sheetFirm());
+  SHF.forEach(k => {
+    const el = document.getElementById("sh_" + k);
+    el.value = shSaved[k] !== undefined && k !== "date" ? shSaved[k] : (def[k] || "");
+    el.addEventListener("change", () => { const o = {}; SHF.forEach(j => o[j] = document.getElementById("sh_" + j).value); try { localStorage.setItem("cc-sheet-fields", JSON.stringify(o)); } catch (e) {} render(); });
+  });
+  document.getElementById("sh_title").placeholder = "COLUMN RING DETAILS";
+  document.getElementById("sh_concrete").placeholder = "from the schedule";
+  document.getElementById("sh_steel").placeholder = "from the schedule";
+  const on = document.getElementById("shOn");
+  on.checked = location.hash === "#rings";
+  const showBoxes = () => { document.getElementById("shBox").hidden = document.getElementById("shFirm").hidden = !on.checked; };
+  showBoxes(); if (!C.sheetFirm().firm1) document.getElementById("shFirm").open = true;
+  on.addEventListener("change", () => { showBoxes(); render(); });
+})();
 // opened from the "Column Ring Details" menu item: same tool, ring details switched on and the schedules off
 const RINGS = location.hash === "#rings";
 if (RINGS) {
@@ -2141,7 +2271,7 @@ function renderList() {
   let html = plain.map((t, i) =>
     `<li><input type="checkbox" id="t${i}" ${state.on[t.key] ? "checked" : ""}><label for="t${i}">${esc(t.name)}</label><span class="n">${t.count} rows</span></li>`).join("");
   if (rings.length) {
-    const lv = new Set(rings.map(t => t.t.level)).size, n = rings.reduce((a, t) => a + t.count, 0);
+    const lv = Math.max(...rings.map(t => (t.t.bands || [1]).length)), n = rings.reduce((a, t) => a + t.count, 0);
     html += `<li class="ring"><input type="checkbox" id="tRing" ${rings.some(t => state.on[t.key]) ? "checked" : ""}><label for="tRing">COLUMN RING DETAILS<small>Section, bars and rings for each column, from the COLUMN sheet</small></label><span class="n">${n} sections · ${lv} level${lv > 1 ? "s" : ""}</span></li>`;
   }
   $("list").innerHTML = html || "<li><label>No schedules found</label></li>";
@@ -2155,14 +2285,14 @@ function render() {
   $("dl").disabled = !ok; $("cp").disabled = !ok;
   if (!ok) { $("cv").innerHTML = ""; $("pvinfo").textContent = state.tables.length ? "Nothing selected" : "No file loaded"; state.dxf = ""; return; }
   C.setLayers(readLayers());
-  const P = C.layoutAll(sel, { arrange: $("arr").value });
+  const P = C.layoutAll(sel, { arrange: $("arr").value, sheet: $("shOn").checked ? sheetFields(sel) : null });
   const sc = +$("scale").value;
   state.dxf = C.toDXF(P, sc);
   $("cv").innerHTML = C.toSVG(P);
   state.svgW = P.w + 12;
   applyZoom();
   $("pvtitle").textContent = state.file;
-  $("pvinfo").textContent = `${sel.length} tables · ${P.lines.length} lines · ${P.texts.length} texts · ${Math.round(P.w * sc)} × ${Math.round(P.h * sc)} drawing units`;
+  $("pvinfo").textContent = (P.sheets ? `${P.sheets} sheet${P.sheets > 1 ? "s" : ""} · ` : "") + `${sel.length} tables · ${P.lines.length} lines · ${P.texts.length} texts · ${Math.round(P.w * sc)} × ${Math.round(P.h * sc)} drawing units`;
 }
 
 function applyZoom() {
