@@ -1280,6 +1280,23 @@ button,select,input{font:inherit;color:inherit}
   }
   // Stamp the same diagonal watermark on every page of an existing PDF (pdf-lib). Works on the page as it is
   // shown, so rotated pages get the watermark bottom-left to top-right too.
+  // texts (centre points) and straight line pieces of a built drawing, for reading tables out of it
+  function textsAndLines(res) {
+    var texts = [], segs = [];
+    res.prims.forEach(function (p) {
+      if (p.k === 3) {
+        var w = measure(p.s) * p.h * (p.wf || 1), cs = Math.cos(p.a || 0), sn = Math.sin(p.a || 0);
+        var dx = p.ha === "C" ? 0 : p.ha === "R" ? -w / 2 : w / 2;
+        var dy = p.va === "M" ? 0 : p.va === "T" ? -p.h / 2 : p.h / 2;
+        texts.push({ s: p.s, cx: p.x + dx * cs - dy * sn, cy: p.y + dx * sn + dy * cs, h: p.h, rot: p.a || 0 });
+      } else if (p.k === 1) {
+        var q = p.p, n = q.length;
+        for (var i = 0; i + 3 < n; i += 2) segs.push([q[i], q[i + 1], q[i + 2], q[i + 3]]);
+        if (p.c && n >= 4) segs.push([q[n - 2], q[n - 1], q[0], q[1]]);
+      }
+    });
+    return { texts: texts, segs: segs };
+  }
   async function stampPDF(L, bytes, text) {
     text = pdfSafe(text).trim();
     var doc = await L.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
@@ -1394,7 +1411,7 @@ button,select,input{font:inherit;color:inherit}
     if (L.length % 2) out.push(L[L.length - 1]);
     return out.join(nl);
   }
-  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, textsAndLines: textsAndLines, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 </script>
