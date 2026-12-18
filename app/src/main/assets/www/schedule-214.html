@@ -214,11 +214,11 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   // from the office drawing office foundation drawing: layer colour + lineweight, text style fonts, entity colours, text heights (mm at plot)
   var LAYER_PROPS = { "Schedule Border": [60, -3], "Schedule Line": [60, -3], "Lables": [4, -3], "Schedule Header": [4, -3], "text sh.": [3, -3],
     "N-SHCE-BOX-BORDER": [211, 13], "TITLE": [7, 9], "N-TEXT": [3, 13] };
-  var FONTS = { "SC-FTG1": "SANSS___.TTF", "SC-FGT2": "SANSS___.TTF", "SC-COL1": "swissl.ttf", "ROMAND": "romand.shx", "RS": "romans.shx", "RO": "romans.shx",
+  var FONTS = { "SC-FTG1": "SANSS___.TTF", "SC-FGT2": "SANSS___.TTF", "SC-COL1": "swissl.ttf", "SC-COL2": "swissl.ttf", "ROMAND": "romand.shx", "RS": "romans.shx", "RO": "romans.shx",
     "SANSSERIF": "SANSS___.TTF", "ARIAL": "arial.ttf", "ROMANS": "romans.shx", "STANDARD": "txt" };
   var LOOK = {
     footing: { lineCol: 171, titleH: 4.07, headH: 2.88, title: "SC-FTG1", head: "SC-FTG1", data: "SC-FGT2", underline: true },
-    column:  { lineCol: 161, titleH: 4.33, headH: 2.88, title: "SC-FTG1", head: "SC-FTG1", data: "SC-FGT2", grade: "SC-COL1", gradeH: 1.81, underline: true },
+    column:  { titleH: 4.0, headH: 3.0, title: "SC-FTG1", head: "SC-COL2", data: "SC-FGT2", grade: "SC-COL1", gradeH: 2.0, underline: true },
     beam:    { textCol: 4, titleH: 4.0, headH: 3.0, title: "romand", head: "romand", data: "RS", mark: "RO", dashWF: 0.7 },
     slab:    { textCol: 4, titleH: 4.0, headH: 3.0, title: "romand", head: "romand", data: "RO" }
   };
@@ -318,54 +318,69 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return { fam: "fc", kind: "footing", title: t.title || "FOOTING SCHEDULE", titleInside: false, cols: cols, hdrRows: [7, 7, 7], hdr: hdr, data: data, rowH: 9 };
   }
 
-  function columnTable(t) {
+  // Column schedule in the office format (drawing 001 - COLUMN SCHEDULE RING DETAIL):
+  // level bands of three 6.67 mm rows (SIZE, STEEL, blank or TIES), grade written upright beside them,
+  // a COLUMN MARKED row at the foot, and the table split so no part is wider than about 490 mm.
+  function gradeText(g) { var m = clean(g).match(/^(M\s*\d+)\s*[:\s,\/-]\s*(FE\s*\d+\s*D?)$/i); return m ? m[1].replace(/\s+/g, "").toUpperCase() + ":Fe" + m[2].replace(/^fe\s*/i, "").replace(/\s+/g, "").toUpperCase() : clean(g); }
+  function sizeText(v) { v = dash(v).toUpperCase(); var m = v.match(/^(\d+(?:\.\d+)?)\s*[X*]\s*(\d+(?:\.\d+)?)$/); return m ? m[1] + "X" + m[2] : v; }
+  function wrapMarks(G, maxCh) {
+    var out = [];
+    G.split(/\n|;/).forEach(function (part) {
+      part = part.trim(); if (!part) return;
+      var line = "";
+      part.split(/(?<=,)/).forEach(function (w) { if (line && (line + w).length > maxCh) { out.push(line); line = w.trim(); } else line += line ? w.replace(/^\s+/, line.slice(-1) === "," ? "" : " ") : w.trim(); });
+      if (line) out.push(line);
+    });
+    return out;
+  }
+  function columnTables(t) {
     var levels = [], groups = [], grade = {}, cell = {};
     t.rows.forEach(function (r) {
       var L = r[0].toUpperCase(), G = r[2];
       if (!L || !G) return;
       if (levels.indexOf(L) < 0) levels.push(L);
       if (groups.indexOf(G) < 0) groups.push(G);
-      if (r[1] && !grade[L]) grade[L] = r[1];
+      if (r[1] && !grade[L]) grade[L] = gradeText(r[1]);
       cell[L + "|" + G] = r;
     });
-    var gw = groups.map(function (g) {
-      var mx = 10;
-      t.rows.forEach(function (r) { if (r[2] === g) [r[3], r[4], r[5]].forEach(function (x) { mx = Math.max(mx, x.length); }); });
-      g.split(/\n|;/).forEach(function (x) { mx = Math.max(mx, x.trim().length); });
-      return Math.max(28, Math.round(mx * 2.5 * 0.8 + 6));
-    });
-    var cols = [26, 7, 18].concat(gw);
+    if (!groups.length) return [];
+    var grades = levels.map(function (L) { return grade[L] || ""; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; });
+    var title = t.title && !/^column schedule$/i.test(t.title.trim()) ? t.title : "COLUMN SCHEDULE" + (grades.length === 1 ? "- (" + grades[0] + ")" : "");
     var anyTies = t.rows.some(function (r) { return r[5] !== ""; });
-    var data = [];
-    levels.forEach(function (L) {
-      var lv = L.split(/\s+TO\s+/);
-      var lvText = lv.length === 2 ? lv[0] + "\nTO\n" + lv[1] : L;
-      var rowsDef = [["SIZE", 3], ["STEEL", 4], [anyTies ? "TIES" : "", 5]];
-      rowsDef.forEach(function (rd, k) {
-        var cells = [];
-        if (k === 0) {
-          cells.push({ c0: 0, c1: 0, span: 3, t: lvText, kind: "head" });
-          cells.push({ c0: 1, c1: 1, span: 3, t: grade[L] || "", rot: 90, h: 1.81, kind: "grade" });
-        }
-        cells.push({ c0: 2, c1: 2, t: rd[0], kind: "head" });
-        groups.forEach(function (G, gi) {
-          var r = cell[L + "|" + G];
-          var v = r ? r[rd[1]] : "";
-          if (rd[1] === 5) v = r ? clean(v) : ""; else if (rd[1] === 4) v = r ? colSteel(v) : "-"; else v = r ? dash(v).toUpperCase() : "-";
-          cells.push({ c0: 3 + gi, c1: 3 + gi, t: v });
+    var RH = 20 / 3, MARKH = 3, DATAH = 2.5;
+    var info = groups.map(function (g) {
+      var mx = 0;
+      t.rows.forEach(function (r) { if (r[2] === g) { mx = Math.max(mx, sizeText(r[3]).length, colSteel(r[4]).length, clean(r[5]).length); } });
+      var marks = wrapMarks(g.toUpperCase(), 16), ml = Math.max.apply(null, marks.map(function (x) { return x.length; }).concat([1]));
+      return { g: g, marks: marks, w: Math.max(32, Math.round(mx * DATAH * 0.82 + 12), Math.round(ml * MARKH * 0.8 + 5)) };
+    });
+    var LEFT = [46.83, 5.56, 22.22], leftW = 74.61, MAXW = 490, parts = [], cur = [], w = leftW;
+    info.forEach(function (x) { if (cur.length && w + x.w > MAXW) { parts.push(cur); cur = []; w = leftW; } cur.push(x); w += x.w; });
+    if (cur.length) parts.push(cur);
+    return parts.map(function (part) {
+      var cols = LEFT.concat(part.map(function (x) { return x.w; })), data = [];
+      levels.forEach(function (L) {
+        var lv = L.split(/\s+TO\s+/), lvText = lv.length === 2 ? lv[0] + "\nTO\n" + lv[1] : L;
+        [["SIZE", 3], ["STEEL", 4], [anyTies ? "TIES" : "", 5]].forEach(function (rd, k) {
+          var cells = [];
+          if (k === 0) {
+            cells.push({ c0: 0, c1: 0, span: 3, t: lvText, kind: "head", h: 3, gap: RH });
+            cells.push({ c0: 1, c1: 1, span: 3, t: grade[L] || "", rot: 90, h: 2, kind: "grade" });
+          }
+          cells.push({ c0: 2, c1: 2, t: rd[0], kind: "head", h: 3 });
+          part.forEach(function (x, gi) {
+            var r = cell[L + "|" + x.g], v;
+            if (rd[1] === 5) v = r ? clean(r[5]) : ""; else if (rd[1] === 4) v = r ? colSteel(r[4]) : "-"; else v = r ? sizeText(r[3]) : "-";
+            cells.push({ c0: 3 + gi, c1: 3 + gi, t: v, h: DATAH });
+          });
+          data.push({ cells: cells, h: RH });
         });
-        data.push({ cells: cells, h: 7 });
       });
+      var markCells = [{ c0: 0, c1: 2, t: "COLUMN MARKED", kind: "head", h: 3 }], mh = 1;
+      part.forEach(function (x, gi) { mh = Math.max(mh, x.marks.length); markCells.push({ c0: 3 + gi, c1: 3 + gi, t: x.marks.join("\n"), kind: "head", h: MARKH, gap: 5.23 }); });
+      data.push({ cells: markCells, h: Math.max(13.22, mh * 5.23 + 4) });
+      return { fam: "fc", kind: "column", title: title, titleInside: false, cols: cols, hdrRows: [], hdr: [], data: data, rowH: RH };
     });
-    var markCells = [{ c0: 0, c1: 2, t: "COLUMN MARKED", kind: "head" }];
-    var mh = 1;
-    groups.forEach(function (G, gi) {
-      var tx = G.split(/\n|;/).map(function (s) { return s.trim(); }).join("\n");
-      mh = Math.max(mh, tx.split("\n").length);
-      markCells.push({ c0: 3 + gi, c1: 3 + gi, t: tx.toUpperCase(), kind: "head" });
-    });
-    data.push({ cells: markCells, h: Math.max(12, mh * 4.5 + 4) });
-    return { fam: "fc", kind: "column", title: t.title || "COLUMN SCHEDULE", titleInside: false, cols: cols, hdrRows: [], hdr: [], data: data, rowH: 7 };
   }
 
   function beamTable(title, rows, raft) {
@@ -419,7 +434,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var s;
     if ((s = findSheet(sheets, "FOOTING"))) { var f = readTable(s, 10); if (f.rows.length) tables.push({ key: "FOOTING", t: footingTable(f) }); }
     else warn.push("Sheet FOOTING not found");
-    if ((s = findSheet(sheets, "COLUMN"))) { var c = readTable(s, 6); if (c.rows.length) tables.push({ key: "COLUMN", t: columnTable(c) }); }
+    if ((s = findSheet(sheets, "COLUMN"))) { var c = readTable(s, 6); if (c.rows.length) columnTables(c).forEach(function (ct, k) { tables.push({ key: k ? "COLUMN " + (k + 1) : "COLUMN", t: ct }); }); }
     else warn.push("Sheet COLUMN not found");
     if ((s = findSheet(sheets, "RAFT BEAM"))) {
       var rb = readTable(s, 12);
@@ -475,7 +490,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
         return;
       }
       var ft2 = fitText(str, (x1 - x0) - 3, h0);
-      var n = ft2.lines.length, gap = ft2.h * 1.6;
+      var n = ft2.lines.length, gap = o.gap || ft2.h * 1.6;
       while (n > 1 && (n - 1) * gap + ft2.h > (y1 - y0) - 1) { gap *= 0.9; if (gap < ft2.h * 1.15) { ft2.h *= 0.9; gap = ft2.h * 1.15; } }
       var cy = (y0 + y1) / 2 - (n - 1) * gap / 2;
       ft2.lines.forEach(function (l, i) {
@@ -506,7 +521,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     // data rows: compute heights (row-spanning cells look ahead)
     var heights = T.data.map(function (d) {
       var h = d.h || T.rowH;
-      d.cells.forEach(function (c) { if (!c.span) { var n = c.t.split("\n").length; h = Math.max(h, n * TXT * 1.6 + 3); } });
+      d.cells.forEach(function (c) { if (!c.span) { var n = c.t.split("\n").length; h = Math.max(h, n > 1 && c.gap ? (n - 1) * c.gap + (c.h || TXT) + 3 : n * TXT * 1.6 + 3); } });
       return h;
     });
     var rowY = [y]; heights.forEach(function (h) { rowY.push(rowY[rowY.length - 1] + h); });
@@ -515,7 +530,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
         var span = c.span || 1;
         var y0 = rowY[i], y1 = rowY[Math.min(i + span, rowY.length - 1)];
         rect(xs[c.c0], y0, xs[c.c1 + 1], y1);
-        text(c.t, xs[c.c0], xs[c.c1 + 1], y0, y1, { align: c.align, rot: c.rot, h: c.h, role: c.kind || "data" });
+        text(c.t, xs[c.c0], xs[c.c1 + 1], y0, y1, { align: c.align, rot: c.rot, h: c.h, gap: c.gap, role: c.kind || "data" });
       });
     });
     // lines: outer frame and the line under the headings on the border layer, the rest on the line layer
@@ -524,7 +539,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var l = P.lines[i], hz = Math.abs(l[1] - l[3]) < e, vt = Math.abs(l[0] - l[2]) < e;
       var frame = (hz && (Math.abs(l[1] - top) < e || Math.abs(l[1] - bottom) < e || (hdrBottom !== null && Math.abs(l[1] - hdrBottom) < e))) ||
                   (vt && (Math.abs(l[0] - ox) < e || Math.abs(l[0] - right) < e));
-      l.ly = T.kind === "column" || frame ? L.border : L.line;
+      l.ly = frame ? L.border : L.line;
       if (K.lineCol) l.col = K.lineCol;
     }
     return { w: W, h: bottom - oy };
