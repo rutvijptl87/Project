@@ -105,6 +105,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
                     startActivityForResult(i, PICK_FILE);
                 } catch (Exception e) {
@@ -131,7 +132,13 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         if (request == PICK_FILE && pendingPick != null) {
             Uri[] picked = null;
-            if (result == RESULT_OK && data != null && data.getData() != null) picked = new Uri[]{data.getData()};
+            if (result == RESULT_OK && data != null) {
+                android.content.ClipData cd = data.getClipData();
+                if (cd != null && cd.getItemCount() > 0) {
+                    picked = new Uri[cd.getItemCount()];
+                    for (int k = 0; k < cd.getItemCount(); k++) picked[k] = cd.getItemAt(k).getUri();
+                } else if (data.getData() != null) picked = new Uri[]{data.getData()};
+            }
             pendingPick.onReceiveValue(picked);
             pendingPick = null;
             return;

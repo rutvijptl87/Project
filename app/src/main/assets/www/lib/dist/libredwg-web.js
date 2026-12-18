@@ -3266,7 +3266,7 @@ class LibreEntityConverter {
     const backClipZ = libredwg.dwg_dynapi_entity_data(entity, "back_clip_z");
     const viewHeight = libredwg.dwg_dynapi_entity_data(entity, "VIEWSIZE");
     const snapAngle = libredwg.dwg_dynapi_entity_data(entity, "SNAPANG");
-    const viewTwistAngle = libredwg.dwg_dynapi_entity_data(entity, "twist_angle");
+    const viewTwistAngle = libredwg.dwg_dynapi_entity_data(entity, "VIEWTWIST") ?? libredwg.dwg_dynapi_entity_data(entity, "twist_angle");
     const circleZoomPercent = libredwg.dwg_dynapi_entity_data(entity, "circle_zoom");
     const numFrozenLayers = libredwg.dwg_dynapi_entity_data(
       entity,

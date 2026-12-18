@@ -474,6 +474,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       if (e.isVisible === false) return false;
       var L = layerOf(e, ctx);
       if (L && (L.off || L.frozen || L.colorIndex < 0)) return false;
+      if (L && vpFrozen && vpFrozen[String(L.handle).toUpperCase()]) return false;
       if (L && /^defpoints$/i.test(L.name)) return false;
       return true;
     }
@@ -799,7 +800,48 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       if (!segs.length && budget <= 0) emitFill(mm, rings, { col: [200, 200, 200] });
     }
 
-    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null };
+    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null }, vpFrozen = null;
+    // Each layout becomes one sheet: its paper-space objects, and the model seen through each of its viewports,
+    // scaled, clipped to the viewport and with the layers frozen in that viewport left out. Sheets sit side by side.
+    function buildLayouts(modelEnts) {
+      var list = layoutList(db), sheets = [], offX = 0, info = [];
+      list.forEach(function (lay) {
+        var br = lay.br, b = blocksByHandle[br] || blocksByHandle[br.toLowerCase()];
+        var pe = (db.entities || []).filter(function (e) { return String(e.ownerBlockRecordSoftId || "").toUpperCase() === br; });
+        if (!pe.length && b && b.entities) pe = b.entities;
+        if (!pe.length) return;
+        var a = prims.length, nvp = 0;
+        ldEnds = []; mtGroups = [];
+        pe.forEach(function (e) { if (e.type !== "VIEWPORT") ent(e, I, ctx0, 0); });
+        fitLeaderTexts();
+        pe.forEach(function (e) {
+          if (e.type !== "VIEWPORT") return;
+          if (e.status === 1) return; // the paper-space viewport: the sheet itself
+          if (!(e.status > 0) || !(e.width > 0) || !(e.height > 0) || !(e.viewHeight > 0) || e.isVisible === false) return;
+          var vd = e.viewDirection; if (vd && (Math.abs(vd.x) > 1e-6 || Math.abs(vd.y) > 1e-6)) { skip("3D VIEWPORT"); return; }
+          var sc = e.height / e.viewHeight, tg = e.targetPoint || { x: 0, y: 0 }, vc = e.displayCenter || { x: 0, y: 0 }, c = e.viewportCenter;
+          var tw = (e.viewTwistAngle || 0); if (Math.abs(tw) > 2 * Math.PI + 0.01) tw = tw * Math.PI / 180;
+          var M = mul(T(c.x - vc.x * sc, c.y - vc.y * sc), mul(R(tw), mul(S(sc, sc), T(-tg.x, -tg.y))));
+          var v0 = prims.length;
+          vpFrozen = null; ldEnds = []; mtGroups = [];
+          (e.frozenLayerIds || []).forEach(function (h) { (vpFrozen = vpFrozen || {})[String(h).toUpperCase()] = 1; });
+          modelEnts.forEach(function (me) { ent(me, M, ctx0, 0); });
+          vpFrozen = null;
+          fitLeaderTexts(); ldEnds = []; mtGroups = [];
+          clipPrims(prims, v0, [c.x - e.width / 2, c.y - e.height / 2, c.x + e.width / 2, c.y + e.height / 2]);
+          nvp++;
+        });
+        if (prims.length === a) return;
+        var bx = extents(prims.slice(a)).all, w = bx[2] - bx[0], h = bx[3] - bx[1];
+        shiftPrims(prims, a, offX - bx[0], -bx[1]);
+        sheets.push({ box: [offX, 0, offX + w, h], name: lay.name, no: sheets.length + 1, layout: true });
+        info.push({ name: lay.name, viewports: nvp });
+        offX += w + Math.max(w, h) * 0.15;
+      });
+      var bb = extents(prims); bb.main = bb.all; bb.outliers = false;
+      var out = { prims: prims, stats: stats, bbox: bb, dims: dims, sheets: sheets, layouts: info };
+      return out;
+    }
     var ents = db.entities && db.entities.length ? db.entities : ((blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"] || {}).entities || []);
     var tops = [];
     // only model space: title blocks and viewports placed on layout sheets are not part of the drawing
@@ -807,6 +849,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     if (!msH && db.tables && db.tables.BLOCK_RECORD) (db.tables.BLOCK_RECORD.entries || []).forEach(function (r) { if (/^\*model_space$/i.test(r.name || "")) msH = r.handle; });
     var own = function (e) { var o = e.ownerBlockRecordSoftId; return !msH || o === undefined || o === null || o === "0" || o === 0 || String(o).toUpperCase() === String(msH).toUpperCase(); };
     if (msH && !ents.some(own)) own = function () { return true; }; // unknown owner ids: keep everything
+    if (opt.layouts) return buildLayouts(ents.filter(function (e) { return !e.isInPaperSpace && own(e); }));
     ents.forEach(function (e) { if (e.isInPaperSpace || !own(e)) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
     fitLeaderTexts();
     var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
@@ -814,6 +857,76 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     return out;
   }
 
+  // ---------- layouts (paper space) ----------
+  function layoutList(db) {
+    var L = (db.objects && db.objects.LAYOUT) || [], brs = (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries) || [];
+    var byH = {}; brs.forEach(function (b) { byH[String(b.handle).toUpperCase()] = b; });
+    var cnt = {}; (db.entities || []).forEach(function (e) { var o = String(e.ownerBlockRecordSoftId || "").toUpperCase(); cnt[o] = (cnt[o] || 0) + 1; });
+    var out = [];
+    L.forEach(function (l) {
+      if (/^model$/i.test(l.layoutName || "")) return;
+      var br = String(l.paperSpaceTableId || "").toUpperCase(), b = byH[br];
+      if (b && /^\*model_space$/i.test(b.name || "")) return;
+      var n = (cnt[br] || 0) || (b && b.entities ? b.entities.length : 0);
+      out.push({ name: l.layoutName || "Layout", br: br, tab: l.tabOrder || 0, n: n });
+    });
+    out.sort(function (a, b) { return a.tab - b.tab; });
+    return out;
+  }
+  // clip what one viewport drew to the viewport's rectangle
+  function clipPrims(prims, a, rc) {
+    var x0 = rc[0], y0 = rc[1], x1 = rc[2], y1 = rc[3], out = [];
+    function inside(x, y) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    function seg(ax, ay, bx, by) { // Liang-Barsky
+      var t0 = 0, t1 = 1, dx = bx - ax, dy = by - ay, P = [-dx, dx, -dy, dy], Q = [ax - x0, x1 - ax, ay - y0, y1 - ay];
+      for (var i = 0; i < 4; i++) {
+        if (P[i] === 0) { if (Q[i] < 0) return null; continue; }
+        var r = Q[i] / P[i];
+        if (P[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+      }
+      return [ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy, t0 > 0, t1 < 1];
+    }
+    function poly(r) { // Sutherland-Hodgman against the four edges
+      var pts = r, E = [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]];
+      for (var k = 0; k < 4 && pts.length >= 6; k++) {
+        var c = E[k][0], v = E[k][1], sg = E[k][2], o = [], n = pts.length;
+        for (var i = 0; i < n; i += 2) {
+          var px = pts[i], py = pts[i + 1], qx = pts[(i + 2) % n], qy = pts[(i + 3) % n];
+          var pi = (c ? py : px) * sg >= v * sg, qi = (c ? qy : qx) * sg >= v * sg;
+          if (pi) o.push(px, py);
+          if (pi !== qi) { var pc = c ? py : px, qc = c ? qy : qx, t = (v - pc) / (qc - pc); o.push(px + t * (qx - px), py + t * (qy - py)); }
+        }
+        pts = o;
+      }
+      return pts.length >= 6 ? pts : null;
+    }
+    for (var i = a; i < prims.length; i++) {
+      var p = prims[i], b = primBox(p);
+      if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+      if (b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1) { out.push(p); continue; }
+      if (p.k === 3) { if (inside(p.x, p.y)) out.push(p); continue; }
+      if (p.k === 2) { var rs = p.r.map(poly).filter(Boolean); if (rs.length) { p.r = rs; out.push(p); } continue; }
+      var q = p.p.slice(); if (p.c) q.push(q[0], q[1]);
+      var run = null;
+      for (var j = 0; j + 3 < q.length; j += 2) {
+        var sgm = seg(q[j], q[j + 1], q[j + 2], q[j + 3]);
+        if (!sgm) { if (run) { out.push(Object.assign({}, p, { p: run, c: false })); run = null; } continue; }
+        if (!run || sgm[4]) { if (run) out.push(Object.assign({}, p, { p: run, c: false })); run = [sgm[0], sgm[1]]; }
+        run.push(sgm[2], sgm[3]);
+        if (sgm[5]) { out.push(Object.assign({}, p, { p: run, c: false })); run = null; }
+      }
+      if (run) out.push(Object.assign({}, p, { p: run, c: false }));
+    }
+    prims.length = a; for (var k2 = 0; k2 < out.length; k2++) prims.push(out[k2]);
+  }
+  function shiftPrims(prims, a, dx, dy) {
+    for (var i = a; i < prims.length; i++) {
+      var p = prims[i];
+      if (p.k === 1) { for (var j = 0; j < p.p.length; j += 2) { p.p[j] += dx; p.p[j + 1] += dy; } }
+      else if (p.k === 2) p.r.forEach(function (r) { for (var j = 0; j < r.length; j += 2) { r[j] += dx; r[j + 1] += dy; } });
+      else { p.x += dx; p.y += dy; delete p.bb; }
+    }
+  }
   function primBox(p) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, i, a;
     function add(x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -1079,6 +1192,27 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     doc.setFont("helvetica", "normal");
     doc.restoreGraphicsState();
   }
+  // Stamp the same diagonal watermark on every page of an existing PDF (pdf-lib). Works on the page as it is
+  // shown, so rotated pages get the watermark bottom-left to top-right too.
+  async function stampPDF(L, bytes, text) {
+    text = pdfSafe(text).trim();
+    var doc = await L.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    var font = await doc.embedFont(L.StandardFonts.HelveticaBold);
+    doc.getPages().forEach(function (pg) {
+      var cb = pg.getCropBox ? pg.getCropBox() : null, ms = pg.getSize();
+      var bx = cb && cb.width > 0 ? cb : { x: 0, y: 0, width: ms.width, height: ms.height };
+      var r = (((pg.getRotation().angle || 0) % 360) + 360) % 360;
+      var W = r === 90 || r === 270 ? bx.height : bx.width, H = r === 90 || r === 270 ? bx.width : bx.height;
+      var ang = Math.atan2(H, W), diag = Math.hypot(W, H), w100 = font.widthOfTextAtSize(text, 100);
+      var pt = Math.min(100 * diag * 0.72 / w100, H * 0.22 / 0.72), w = font.widthOfTextAtSize(text, pt), capH = pt * 0.718;
+      var cs = Math.cos(ang), sn = Math.sin(ang);
+      var dx = W / 2 - (w / 2) * cs + (capH / 2) * sn, dy = H / 2 - (w / 2) * sn - (capH / 2) * cs, ux, uy;
+      if (r === 90) { ux = bx.width - dy; uy = dx; } else if (r === 180) { ux = bx.width - dx; uy = bx.height - dy; }
+      else if (r === 270) { ux = dy; uy = bx.height - dx; } else { ux = dx; uy = dy; }
+      pg.drawText(text, { x: bx.x + ux, y: bx.y + uy, size: pt, font: font, color: L.rgb(0.35, 0.35, 0.35), opacity: 0.2, rotate: L.degrees(ang * 180 / Math.PI + r) });
+    });
+    return await doc.save();
+  }
   function watermarkCanvas(ctx, px, py, pw, ph, k, text) {
     text = String(text || "").trim(); if (!text) return;
     var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph) * k;
@@ -1174,7 +1308,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     if (L.length % 2) out.push(L[L.length - 1]);
     return out.join(nl);
   }
-  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 </script>

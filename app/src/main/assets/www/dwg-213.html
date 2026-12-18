@@ -75,9 +75,9 @@ button,select,input{font:inherit;color:inherit}
   </section>
   <section>
     <label class="pick" id="pickLbl">
-      <input type="file" id="file" accept=".dwg,.dxf,application/acad,image/vnd.dwg,application/dxf">
-      <strong>Choose DWG file</strong>
-      <span>DXF also accepted for PDF</span>
+      <input type="file" id="file" accept=".dwg,.dxf,application/acad,image/vnd.dwg,application/dxf" multiple>
+      <strong>Choose DWG files</strong>
+      <span>One or many. DXF also accepted for PDF</span>
     </label>
     <div class="frow"><div class="fname" id="fname"></div><button class="clr" id="bClr" hidden>Clear</button></div>
     <ul class="steps nar" id="steps">
@@ -87,10 +87,22 @@ button,select,input{font:inherit;color:inherit}
       <li id="s3">Prepare drawing</li>
     </ul>
     <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+    <div id="batchBox" hidden>
+      <p class="lab nar" id="batchLab">Files</p>
+      <ul class="blist nar" id="batchList"></ul>
+      <p class="note nar">Tap a file to see it and make its PDF. Download DXF saves all of them.</p>
+    </div>
   </section>
 
 <style>
 .opts{display:grid;gap:12px}
+.blist{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;max-height:260px;overflow:auto}
+.blist li{display:flex;gap:8px;align-items:center;border:1.5px solid color-mix(in srgb,var(--rule) 35%,transparent);padding:6px 8px;font-size:14px;cursor:pointer}
+.blist li[aria-current=true]{border-color:var(--acc);background:var(--accbg)}
+.blist li b{flex:1;font-weight:600;overflow-wrap:anywhere}
+.blist li i{font-style:normal;font-size:12.5px;color:var(--mute);white-space:nowrap}
+.blist li.err i{color:var(--warn)}.blist li.ok i{color:var(--ok)}
+.pick.sec{background:transparent;color:var(--ink)}
 .seg{display:flex;border:1.5px solid var(--rule)}
 .seg button{flex:1;min-height:44px;border:0;background:transparent;cursor:pointer;font-weight:600;font-size:15px}
 .seg button+button{border-left:1.5px solid var(--rule)}
@@ -118,8 +130,11 @@ button,select,input{font:inherit;color:inherit}
 .foot b{color:var(--ink)}
 </style>
   <section id="sheetSec" hidden>
+    <div class="seg" id="src" role="group" aria-label="Plot from" hidden style="margin-bottom:10px">
+      <button data-v="model" aria-pressed="true">Model</button><button data-v="layouts" id="srcLay">Layouts</button>
+    </div>
     <p class="lab" id="sheetLab">Sheets</p>
-    <div class="markrow">
+    <div class="markrow" id="markRow">
       <button class="btn sec" id="bMark">Mark sheets by hand</button>
       <button class="btn sec" id="bClear" hidden>Clear</button>
     </div>
@@ -164,6 +179,11 @@ button,select,input{font:inherit;color:inherit}
           <button data-v="NOT FOR CONSTRUCTION">Not for construction</button><button data-v="FOR APPROVAL">For approval</button><button data-v="PRELIMINARY">Preliminary</button><button data-v="GOOD FOR CONSTRUCTION">Good for construction</button>
         </div>
       </div>
+      <label class="pick sec" id="pdfPick">
+        <input type="file" id="pdfIn" accept=".pdf,application/pdf" multiple>
+        <strong>Watermark PDF files</strong>
+        <span>Choose PDFs: the text above goes on every page</span>
+      </label>
     </div>
   </section>
   <section>
@@ -179,7 +199,7 @@ button,select,input{font:inherit;color:inherit}
   </section>
   <section class="foot nar">
     <b>Creator Consultant</b> · Airoli, Navi Mumbai<br>
-    Files stay on your phone: nothing is uploaded. Saved files go to Downloads/Creator Drawing Tools. Model space is plotted; layouts, SHX fonts (shown as Helvetica), 3D solids and xrefs are not. Converter engine: LibreDWG (GPL-3.0) via libredwg-web.
+    Files stay on your phone: nothing is uploaded. Saved files go to Downloads/Creator Drawing Tools. Model space and layouts are plotted; SHX fonts (shown as Helvetica), 3D solids and xrefs are not. Converter engine: LibreDWG (GPL-3.0) via libredwg-web.
   </section>
 </aside>
 
@@ -540,6 +560,7 @@ button,select,input{font:inherit;color:inherit}
       if (e.isVisible === false) return false;
       var L = layerOf(e, ctx);
       if (L && (L.off || L.frozen || L.colorIndex < 0)) return false;
+      if (L && vpFrozen && vpFrozen[String(L.handle).toUpperCase()]) return false;
       if (L && /^defpoints$/i.test(L.name)) return false;
       return true;
     }
@@ -865,7 +886,48 @@ button,select,input{font:inherit;color:inherit}
       if (!segs.length && budget <= 0) emitFill(mm, rings, { col: [200, 200, 200] });
     }
 
-    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null };
+    var ctx0 = { layer: null, color: [0, 0, 0], lw: -1, lt: null }, vpFrozen = null;
+    // Each layout becomes one sheet: its paper-space objects, and the model seen through each of its viewports,
+    // scaled, clipped to the viewport and with the layers frozen in that viewport left out. Sheets sit side by side.
+    function buildLayouts(modelEnts) {
+      var list = layoutList(db), sheets = [], offX = 0, info = [];
+      list.forEach(function (lay) {
+        var br = lay.br, b = blocksByHandle[br] || blocksByHandle[br.toLowerCase()];
+        var pe = (db.entities || []).filter(function (e) { return String(e.ownerBlockRecordSoftId || "").toUpperCase() === br; });
+        if (!pe.length && b && b.entities) pe = b.entities;
+        if (!pe.length) return;
+        var a = prims.length, nvp = 0;
+        ldEnds = []; mtGroups = [];
+        pe.forEach(function (e) { if (e.type !== "VIEWPORT") ent(e, I, ctx0, 0); });
+        fitLeaderTexts();
+        pe.forEach(function (e) {
+          if (e.type !== "VIEWPORT") return;
+          if (e.status === 1) return; // the paper-space viewport: the sheet itself
+          if (!(e.status > 0) || !(e.width > 0) || !(e.height > 0) || !(e.viewHeight > 0) || e.isVisible === false) return;
+          var vd = e.viewDirection; if (vd && (Math.abs(vd.x) > 1e-6 || Math.abs(vd.y) > 1e-6)) { skip("3D VIEWPORT"); return; }
+          var sc = e.height / e.viewHeight, tg = e.targetPoint || { x: 0, y: 0 }, vc = e.displayCenter || { x: 0, y: 0 }, c = e.viewportCenter;
+          var tw = (e.viewTwistAngle || 0); if (Math.abs(tw) > 2 * Math.PI + 0.01) tw = tw * Math.PI / 180;
+          var M = mul(T(c.x - vc.x * sc, c.y - vc.y * sc), mul(R(tw), mul(S(sc, sc), T(-tg.x, -tg.y))));
+          var v0 = prims.length;
+          vpFrozen = null; ldEnds = []; mtGroups = [];
+          (e.frozenLayerIds || []).forEach(function (h) { (vpFrozen = vpFrozen || {})[String(h).toUpperCase()] = 1; });
+          modelEnts.forEach(function (me) { ent(me, M, ctx0, 0); });
+          vpFrozen = null;
+          fitLeaderTexts(); ldEnds = []; mtGroups = [];
+          clipPrims(prims, v0, [c.x - e.width / 2, c.y - e.height / 2, c.x + e.width / 2, c.y + e.height / 2]);
+          nvp++;
+        });
+        if (prims.length === a) return;
+        var bx = extents(prims.slice(a)).all, w = bx[2] - bx[0], h = bx[3] - bx[1];
+        shiftPrims(prims, a, offX - bx[0], -bx[1]);
+        sheets.push({ box: [offX, 0, offX + w, h], name: lay.name, no: sheets.length + 1, layout: true });
+        info.push({ name: lay.name, viewports: nvp });
+        offX += w + Math.max(w, h) * 0.15;
+      });
+      var bb = extents(prims); bb.main = bb.all; bb.outliers = false;
+      var out = { prims: prims, stats: stats, bbox: bb, dims: dims, sheets: sheets, layouts: info };
+      return out;
+    }
     var ents = db.entities && db.entities.length ? db.entities : ((blocksByName["*Model_Space"] || blocksByName["*MODEL_SPACE"] || {}).entities || []);
     var tops = [];
     // only model space: title blocks and viewports placed on layout sheets are not part of the drawing
@@ -873,6 +935,7 @@ button,select,input{font:inherit;color:inherit}
     if (!msH && db.tables && db.tables.BLOCK_RECORD) (db.tables.BLOCK_RECORD.entries || []).forEach(function (r) { if (/^\*model_space$/i.test(r.name || "")) msH = r.handle; });
     var own = function (e) { var o = e.ownerBlockRecordSoftId; return !msH || o === undefined || o === null || o === "0" || o === 0 || String(o).toUpperCase() === String(msH).toUpperCase(); };
     if (msH && !ents.some(own)) own = function () { return true; }; // unknown owner ids: keep everything
+    if (opt.layouts) return buildLayouts(ents.filter(function (e) { return !e.isInPaperSpace && own(e); }));
     ents.forEach(function (e) { if (e.isInPaperSpace || !own(e)) return; var a = prims.length; ent(e, I, ctx0, 0); if (prims.length > a) tops.push({ e: e, a: a, b: prims.length }); });
     fitLeaderTexts();
     var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
@@ -880,6 +943,76 @@ button,select,input{font:inherit;color:inherit}
     return out;
   }
 
+  // ---------- layouts (paper space) ----------
+  function layoutList(db) {
+    var L = (db.objects && db.objects.LAYOUT) || [], brs = (db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries) || [];
+    var byH = {}; brs.forEach(function (b) { byH[String(b.handle).toUpperCase()] = b; });
+    var cnt = {}; (db.entities || []).forEach(function (e) { var o = String(e.ownerBlockRecordSoftId || "").toUpperCase(); cnt[o] = (cnt[o] || 0) + 1; });
+    var out = [];
+    L.forEach(function (l) {
+      if (/^model$/i.test(l.layoutName || "")) return;
+      var br = String(l.paperSpaceTableId || "").toUpperCase(), b = byH[br];
+      if (b && /^\*model_space$/i.test(b.name || "")) return;
+      var n = (cnt[br] || 0) || (b && b.entities ? b.entities.length : 0);
+      out.push({ name: l.layoutName || "Layout", br: br, tab: l.tabOrder || 0, n: n });
+    });
+    out.sort(function (a, b) { return a.tab - b.tab; });
+    return out;
+  }
+  // clip what one viewport drew to the viewport's rectangle
+  function clipPrims(prims, a, rc) {
+    var x0 = rc[0], y0 = rc[1], x1 = rc[2], y1 = rc[3], out = [];
+    function inside(x, y) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    function seg(ax, ay, bx, by) { // Liang-Barsky
+      var t0 = 0, t1 = 1, dx = bx - ax, dy = by - ay, P = [-dx, dx, -dy, dy], Q = [ax - x0, x1 - ax, ay - y0, y1 - ay];
+      for (var i = 0; i < 4; i++) {
+        if (P[i] === 0) { if (Q[i] < 0) return null; continue; }
+        var r = Q[i] / P[i];
+        if (P[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+      }
+      return [ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy, t0 > 0, t1 < 1];
+    }
+    function poly(r) { // Sutherland-Hodgman against the four edges
+      var pts = r, E = [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]];
+      for (var k = 0; k < 4 && pts.length >= 6; k++) {
+        var c = E[k][0], v = E[k][1], sg = E[k][2], o = [], n = pts.length;
+        for (var i = 0; i < n; i += 2) {
+          var px = pts[i], py = pts[i + 1], qx = pts[(i + 2) % n], qy = pts[(i + 3) % n];
+          var pi = (c ? py : px) * sg >= v * sg, qi = (c ? qy : qx) * sg >= v * sg;
+          if (pi) o.push(px, py);
+          if (pi !== qi) { var pc = c ? py : px, qc = c ? qy : qx, t = (v - pc) / (qc - pc); o.push(px + t * (qx - px), py + t * (qy - py)); }
+        }
+        pts = o;
+      }
+      return pts.length >= 6 ? pts : null;
+    }
+    for (var i = a; i < prims.length; i++) {
+      var p = prims[i], b = primBox(p);
+      if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+      if (b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1) { out.push(p); continue; }
+      if (p.k === 3) { if (inside(p.x, p.y)) out.push(p); continue; }
+      if (p.k === 2) { var rs = p.r.map(poly).filter(Boolean); if (rs.length) { p.r = rs; out.push(p); } continue; }
+      var q = p.p.slice(); if (p.c) q.push(q[0], q[1]);
+      var run = null;
+      for (var j = 0; j + 3 < q.length; j += 2) {
+        var sgm = seg(q[j], q[j + 1], q[j + 2], q[j + 3]);
+        if (!sgm) { if (run) { out.push(Object.assign({}, p, { p: run, c: false })); run = null; } continue; }
+        if (!run || sgm[4]) { if (run) out.push(Object.assign({}, p, { p: run, c: false })); run = [sgm[0], sgm[1]]; }
+        run.push(sgm[2], sgm[3]);
+        if (sgm[5]) { out.push(Object.assign({}, p, { p: run, c: false })); run = null; }
+      }
+      if (run) out.push(Object.assign({}, p, { p: run, c: false }));
+    }
+    prims.length = a; for (var k2 = 0; k2 < out.length; k2++) prims.push(out[k2]);
+  }
+  function shiftPrims(prims, a, dx, dy) {
+    for (var i = a; i < prims.length; i++) {
+      var p = prims[i];
+      if (p.k === 1) { for (var j = 0; j < p.p.length; j += 2) { p.p[j] += dx; p.p[j + 1] += dy; } }
+      else if (p.k === 2) p.r.forEach(function (r) { for (var j = 0; j < r.length; j += 2) { r[j] += dx; r[j + 1] += dy; } });
+      else { p.x += dx; p.y += dy; delete p.bb; }
+    }
+  }
   function primBox(p) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, i, a;
     function add(x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -1145,6 +1278,27 @@ button,select,input{font:inherit;color:inherit}
     doc.setFont("helvetica", "normal");
     doc.restoreGraphicsState();
   }
+  // Stamp the same diagonal watermark on every page of an existing PDF (pdf-lib). Works on the page as it is
+  // shown, so rotated pages get the watermark bottom-left to top-right too.
+  async function stampPDF(L, bytes, text) {
+    text = pdfSafe(text).trim();
+    var doc = await L.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    var font = await doc.embedFont(L.StandardFonts.HelveticaBold);
+    doc.getPages().forEach(function (pg) {
+      var cb = pg.getCropBox ? pg.getCropBox() : null, ms = pg.getSize();
+      var bx = cb && cb.width > 0 ? cb : { x: 0, y: 0, width: ms.width, height: ms.height };
+      var r = (((pg.getRotation().angle || 0) % 360) + 360) % 360;
+      var W = r === 90 || r === 270 ? bx.height : bx.width, H = r === 90 || r === 270 ? bx.width : bx.height;
+      var ang = Math.atan2(H, W), diag = Math.hypot(W, H), w100 = font.widthOfTextAtSize(text, 100);
+      var pt = Math.min(100 * diag * 0.72 / w100, H * 0.22 / 0.72), w = font.widthOfTextAtSize(text, pt), capH = pt * 0.718;
+      var cs = Math.cos(ang), sn = Math.sin(ang);
+      var dx = W / 2 - (w / 2) * cs + (capH / 2) * sn, dy = H / 2 - (w / 2) * sn - (capH / 2) * cs, ux, uy;
+      if (r === 90) { ux = bx.width - dy; uy = dx; } else if (r === 180) { ux = bx.width - dx; uy = bx.height - dy; }
+      else if (r === 270) { ux = dy; uy = bx.height - dx; } else { ux = dx; uy = dy; }
+      pg.drawText(text, { x: bx.x + ux, y: bx.y + uy, size: pt, font: font, color: L.rgb(0.35, 0.35, 0.35), opacity: 0.2, rotate: L.degrees(ang * 180 / Math.PI + r) });
+    });
+    return await doc.save();
+  }
   function watermarkCanvas(ctx, px, py, pw, ph, k, text) {
     text = String(text || "").trim(); if (!text) return;
     var ang = Math.atan2(ph, pw), diag = Math.hypot(pw, ph) * k;
@@ -1240,7 +1394,7 @@ button,select,input{font:inherit;color:inherit}
     if (L.length % 2) out.push(L[L.length - 1]);
     return out.join(nl);
   }
-  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 </script>
@@ -1248,7 +1402,8 @@ button,select,input{font:inherit;color:inherit}
 {
 const $ = id => document.getElementById(id);
 const R = window.DwgRender;
-const S = { lib: null, res: null, dxf: null, name: "drawing", isDxf: false, paper: "A3", ink: "mono", lw: "dwg", area: "main", view: null, busy: false, sel: -1, mode: "separate", wm: "NOT FOR CONSTRUCTION", wmOn: true };
+const PDFLIB_SRC = "lib/pdf-lib.min.js";
+const S = { batch: null, src: "model", lib: null, res: null, dxf: null, name: "drawing", isDxf: false, paper: "A3", ink: "mono", lw: "dwg", area: "main", view: null, busy: false, sel: -1, mode: "separate", wm: "NOT FOR CONSTRUCTION", wmOn: true };
 try { const k = JSON.parse(localStorage.getItem("cc-dwg-wm") || "null"); if (k && typeof k.t === "string") { S.wm = k.t; S.wmOn = k.on !== false; } } catch (e) {}
 let dlNS = null;
 const inHost = !!(window.claude && typeof window.claude.use === "function");
@@ -1315,8 +1470,10 @@ async function engine() {
   return S.lib;
 }
 
-async function handle(file) {
+async function handle(file, keepBatch) {
   if (S.busy) return; S.busy = true;
+  if (!keepBatch) { S.batch = null; $("batchBox").hidden = true; $("batchList").innerHTML = ""; }
+  markBatch(file);
   S.name = file.name.replace(/\.[^.]+$/, ""); S.isDxf = /\.dxf$/i.test(file.name);
   $("fname").textContent = file.name + " · " + (file.size / 1048576).toFixed(2) + " MB"; $("bClr").hidden = false;
   $("bPdf").disabled = true; $("bDxf").disabled = true; $("sPdf").disabled = true; $("sDxf").disabled = true; msg("");
@@ -1352,16 +1509,21 @@ async function handle(file) {
     bar(0.88); step(3, "run"); await tick();
     setMeasureOnce();
     S.res = R.build(db, { plotFlag: !S.isDxf });
+    S.db = db; S.resModel = S.res; S.resLay = null; S.src = "model";
+    S.lays = R.layoutList(db).filter(l => l.n > 0);
+    $("src").hidden = !S.lays.length; $("srcLay").textContent = `Layouts (${S.lays.length})`;
+    $("src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === "model" ? "true" : "false"));
+    if (!S.res.prims.length && S.lays.length) { useLayouts(); }
     const n = S.res.prims.length;
-    step(3, n ? "done" : "err", n ? `Drawing ready · ${n.toLocaleString("en-IN")} items` : "Nothing to plot in model space");
+    step(3, n ? "done" : "err", n ? `Drawing ready · ${n.toLocaleString("en-IN")} items` + (S.src === "layouts" ? " (layouts)" : "") : "Nothing to plot in model space");
     bar(1);
     $("area").hidden = !S.res.bbox.outliers;
-    S.sel = -1; S.manual = false; if (S.marking) setMarking(false); setupSheets();
+    S.sel = -1; S.manual = false; if (S.marking) setMarking(false); setupSheets(S.src === "layouts" ? false : undefined);
     S.ver = ver; S.lastDb = db; chips(ver, db);
     $("pvT").textContent = file.name;
     $("empty").hidden = true;
     fitView(); render();
-    $("bPdf").disabled = !n; $("bDxf").disabled = !S.dxf; $("sPdf").disabled = !n; $("sDxf").disabled = !S.dxf; pdfLabel();
+    $("bPdf").disabled = !n; $("sPdf").disabled = !n; dxfButtons(); pdfLabel();
     if (S.res.bbox.outliers) msg("Some objects lie far from the drawing. Showing the main drawing; switch to Everything to include them.");
   } catch (e) {
     [0, 1, 2, 3].forEach(i => { const li = $("s" + i); if (li.className === "run") li.className = "err"; });
@@ -1373,7 +1535,8 @@ async function handle(file) {
 $("bClr").onclick = () => {
   if (S.busy) return;
   if (S.marking) setMarking(false);
-  S.res = null; S.dxf = null; S.lastDb = null; S.view = null; S.sel = -1; S.manual = false; S.name = "drawing";
+  S.res = null; S.dxf = null; S.lastDb = null; S.db = null; S.resModel = null; S.resLay = null; S.view = null; S.sel = -1; S.manual = false; S.name = "drawing";
+  S.batch = null; $("batchBox").hidden = true; $("batchList").innerHTML = ""; $("src").hidden = true; S.src = "model"; dxfButtons();
   $("fname").textContent = ""; $("bClr").hidden = true;
   step(1, "", "Read drawing"); step(2, "", "Write DXF"); step(3, "", "Prepare drawing"); bar(0);
   $("sheetSec").hidden = true; $("ask").hidden = true; $("area").hidden = true; $("tabs").innerHTML = "";
@@ -1399,20 +1562,22 @@ function box() {
 }
 const wmText = () => S.wmOn ? S.wm.trim().toUpperCase() : "";
 function wmStore() { try { localStorage.setItem("cc-dwg-wm", JSON.stringify({ t: S.wm, on: S.wmOn })); } catch (e) {} }
-const sheetName = sh => "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
+const sheetName = sh => sh.layout ? sh.name : "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
 function setupSheets(askNow) {
   const sh = S.res.sheets, many = sh.length > 1;
   $("sheetSec").hidden = false; $("tabs").hidden = !many; $("mode").hidden = !many;
   $("tabs").innerHTML = ""; if (askNow !== false) $("ask").hidden = true;
-  $("sheetLab").textContent = many ? sh.length + " sheets in this drawing" + (S.manual ? " (marked by hand)" : "") : "Only one sheet found. If this drawing has more, mark them by hand.";
+  $("markRow").hidden = S.src === "layouts";
+  if (S.src === "layouts") $("sheetLab").textContent = many ? sh.length + " layouts with drawings" : "1 layout: " + (sh[0] ? sh[0].name : "");
+  else $("sheetLab").textContent = many ? sh.length + " sheets in this drawing" + (S.manual ? " (marked by hand)" : "") : "Only one sheet found. If this drawing has more, mark them by hand.";
   if (S.sel >= sh.length) S.sel = -1;
   if (!many) { S.sel = -1; pdfLabel(); return; }
   const mk = (label, i) => { const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", i === S.sel ? "true" : "false");
     b.onclick = () => { S.sel = i; $("tabs").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false")); fitView(); render(); chips(S.ver, S.lastDb); }; $("tabs").appendChild(b); };
-  mk("All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
+  mk(S.src === "layouts" ? "All layouts" : "All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
   pdfLabel();
   if (askNow === false) return;
-  $("askT").textContent = sh.length + " sheets found";
+  $("askT").textContent = sh.length + (S.src === "layouts" ? " layouts found" : " sheets found");
   $("askP").textContent = "This drawing has " + sh.length + " sheets: " + sh.map(x => x.name || ("Sheet " + x.no)).join(", ") + ". How do you want the PDF?";
   $("ask").hidden = false;
 }
@@ -1601,19 +1766,114 @@ async function pdfFiles() {
   const sh = S.res.sheets.length > 1 ? S.res.sheets : null, out = [], used = {};
   if (sh && S.mode === "separate") {
     for (const x of sh) {
-      msg(`Making sheet ${x.no} of ${sh.length}…`); await tick();
-      let fn = safe(`${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
+      msg(`Making ${x.layout ? "layout" : "sheet"} ${x.no} of ${sh.length}…`); await tick();
+      let fn = safe(x.layout ? `${S.name} - ${x.name}` : `${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
       if (used[fn]) fn = fn.replace(/\.pdf$/, ` (${x.no}).pdf`); used[fn] = 1;
       out.push({ name: fn, data: R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base)).doc.output("arraybuffer") });
     }
   } else if (sh && S.mode === "pages") {
-    out.push({ name: safe(`${S.name} ${sh.length} sheets ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base)).doc.output("arraybuffer") });
+    out.push({ name: safe(`${S.name} ${sh.length} ${S.src === "layouts" ? "layouts" : "sheets"} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base)).doc.output("arraybuffer") });
   } else {
     out.push({ name: safe(`${S.name} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ main: S.area === "main" && S.res.bbox.outliers }, base)).doc.output("arraybuffer") });
   }
   return out;
 }
-const dxfFiles = () => [{ name: safe(S.name) + ".dxf", data: S.dxf }];
+const dxfFiles = () => S.batch && S.batch.length > 1 ? S.batch.filter(b => b.data) : [{ name: safe(S.name) + ".dxf", data: S.dxf }];
+function dxfButtons() {
+  const n = S.batch ? S.batch.filter(b => b.data).length : 0, ok = n > 1 || !!S.dxf;
+  $("bDxf").disabled = !ok; $("sDxf").disabled = !ok;
+  $("bDxf").innerHTML = n > 1 ? `Download ${n} DXF<span class="z">${app ? "" : " (.zip)"}</span>` : `Download DXF<span class="z"> (.zip)</span>`;
+}
+// ---------- several DWG files at once: every one to DXF ----------
+function markBatch(file) {
+  if (!S.batch) return;
+  [...$("batchList").children].forEach((li, i) => li.setAttribute("aria-current", S.batch[i] && S.batch[i].file === file ? "true" : "false"));
+}
+async function batch(files) {
+  if (S.busy) return;
+  files = files.filter(f => /\.(dwg|dxf)$/i.test(f.name));
+  if (!files.length) { msg("Choose DWG files.", true); return; }
+  if (files.length === 1) return handle(files[0]);
+  S.busy = true;
+  S.batch = files.map(f => ({ file: f, name: safe(f.name.replace(/\.[^.]+$/, "")) + ".dxf", data: null }));
+  const ul = $("batchList"); ul.innerHTML = ""; $("batchBox").hidden = false;
+  $("batchLab").textContent = files.length + " files";
+  S.batch.forEach((b, i) => {
+    const li = document.createElement("li"); li.innerHTML = "<b></b><i>waiting</i>"; li.querySelector("b").textContent = b.file.name;
+    li.onclick = () => { if (!S.busy) handle(b.file, true); }; ul.appendChild(li);
+  });
+  $("fname").textContent = files.length + " files"; $("bClr").hidden = false;
+  let ok = 0;
+  try {
+    const lib = await engine(), W = lib.wasmInstance;
+    for (let i = 0; i < S.batch.length; i++) {
+      const b = S.batch[i], li = ul.children[i];
+      li.querySelector("i").textContent = "converting…"; msg(`Converting ${i + 1} of ${files.length}: ${b.file.name}`); bar(0.6 + 0.4 * i / files.length); await tick();
+      if (/\.dxf$/i.test(b.file.name)) { b.data = new Uint8Array(await b.file.arrayBuffer()); li.className = "ok"; li.querySelector("i").textContent = "already DXF"; ok++; continue; }
+      try {
+        W.FS.writeFile("in.dwg", new Uint8Array(await b.file.arrayBuffer()));
+        const e = W.dwg_write_dxf("in.dwg", "out.dxf");
+        if (W.FS.analyzePath("out.dxf", false).exists && !(e & 128)) b.data = W.FS.readFile("out.dxf");
+      } catch (e) { b.data = null; }
+      try { W.FS.unlink("in.dwg"); } catch (x) {} try { W.FS.unlink("out.dxf"); } catch (x) {}
+      li.className = b.data ? "ok" : "err"; li.querySelector("i").textContent = b.data ? (b.data.length / 1048576).toFixed(2) + " MB DXF" : "could not convert";
+      if (b.data) ok++;
+    }
+    bar(1);
+    msg(`${ok} of ${files.length} converted to DXF.` + (ok < files.length ? " The rest could not be read." : ""), ok < files.length);
+  } catch (e) { msg((e && e.message) || "Conversion failed.", true); }
+  finally { S.busy = false; }
+  dxfButtons();
+  const first = S.batch.find(b => b.data);
+  if (first) { const m = $("msg").textContent; await handle(first.file, true); if (!$("msg").classList.contains("err")) msg(m); }
+}
+// ---------- layouts ----------
+function useLayouts() {
+  if (!S.resLay) S.resLay = R.build(S.db, { layouts: true });
+  S.res = S.resLay; S.src = "layouts";
+  $("src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === "layouts" ? "true" : "false"));
+}
+function setSrc(v) {
+  if (!S.db || S.busy) return;
+  if (S.marking) setMarking(false);
+  if (v === "layouts") useLayouts();
+  else { S.res = S.resModel; S.src = "model"; $("src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === "model" ? "true" : "false")); }
+  S.sel = -1; S.manual = false; $("ask").hidden = true;
+  $("area").hidden = S.src === "layouts" || !S.res.bbox.outliers;
+  setupSheets(false); chips(S.ver, S.lastDb); fitView(); render();
+  const n = S.res.prims.length; $("bPdf").disabled = !n; $("sPdf").disabled = !n; pdfLabel();
+  if (S.src === "layouts" && !n) msg("These layouts have nothing to plot.", true); else msg("");
+}
+$("src").querySelectorAll("button").forEach(b => b.addEventListener("click", () => setSrc(b.dataset.v)));
+// ---------- watermark existing PDF files ----------
+let pdfLibP = null;
+function pdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  if (!pdfLibP) pdfLibP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = PDFLIB_SRC; s.onload = () => window.PDFLib ? ok(window.PDFLib) : no(new Error("PDF library did not load")); s.onerror = () => { pdfLibP = null; no(new Error("PDF library could not be loaded")); }; document.head.appendChild(s); });
+  return pdfLibP;
+}
+async function stampFiles(files) {
+  files = files.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!files.length) return;
+  const t = wmText();
+  if (!t) { msg("Turn the watermark on and type its text first.", true); return; }
+  if (S.busy) return; S.busy = true;
+  try {
+    msg("Loading PDF tools…"); const L = await pdfLib();
+    const out = [], bad = [];
+    for (let i = 0; i < files.length; i++) {
+      msg(`Watermarking ${i + 1} of ${files.length}: ${files[i].name}`); await tick();
+      try {
+        const data = await R.stampPDF(L, new Uint8Array(await files[i].arrayBuffer()), t);
+        out.push({ name: safe(files[i].name.replace(/\.pdf$/i, "") + " - " + t) + ".pdf", data });
+      } catch (e) { bad.push(files[i].name); }
+    }
+    if (out.length) await download(out, safe(`${out.length} PDFs - ${t}`) + ".zip");
+    if (bad.length) msg(`Could not watermark ${bad.join(", ")} (locked or damaged PDF).` + (out.length ? ` ${out.length} done.` : ""), true);
+  } catch (e) { msg("Watermark failed: " + (e.message || e), true); }
+  finally { S.busy = false; }
+}
+$("pdfIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; stampFiles(f); });
 async function zipOf(files, name) {
   const zip = new JSZip(); files.forEach(f => zip.file(f.name, f.data));
   return { name, data: await zip.generateAsync({ type: "blob", compression: "DEFLATE" }) };
@@ -1668,7 +1928,7 @@ async function run(kind, how) {
   try {
     msg(kind === "pdf" ? "Making PDF…" : "Preparing DXF…"); await tick();
     const files = kind === "pdf" ? await pdfFiles() : dxfFiles();
-    const zipName = kind === "pdf" ? safe(`${S.name} ${files.length} sheets PDF`) + ".zip" : safe(S.name) + " DXF.zip";
+    const zipName = kind === "pdf" ? safe(`${S.name} ${files.length} ${S.src === "layouts" ? "layouts" : "sheets"} PDF`) + ".zip" : S.batch && S.batch.length > 1 ? safe(`${files.length} drawings DXF`) + ".zip" : safe(S.name) + " DXF.zip";
     if (how === "share") await share(files); else await download(files, zipName);
   } catch (e) { msg((kind === "pdf" ? "PDF" : "DXF") + " could not be made: " + (e.message || e), true); }
   finally { S.busy = false; }
@@ -1679,10 +1939,14 @@ $("sPdf").onclick = () => run("pdf", "share");
 $("sDxf").onclick = () => run("dxf", "share");
 $("shareRow").hidden = !shareAvailable();
 
-$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) handle(f); e.target.value = ""; });
+$("file").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) batch(f); });
 const lbl = $("pickLbl");
 ["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
-document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) handle(f); });
+document.addEventListener("drop", e => {
+  e.preventDefault(); const f = e.dataTransfer ? [...e.dataTransfer.files] : [];
+  const pdfs = f.filter(x => /\.pdf$/i.test(x.name)), cad = f.filter(x => /\.(dwg|dxf)$/i.test(x.name));
+  if (cad.length) batch(cad); else if (pdfs.length) stampFiles(pdfs);
+});
 }
 </script>
 </body>
