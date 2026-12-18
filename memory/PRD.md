@@ -669,3 +669,5 @@ User asked for two follow-ups on the account role:
 - 2026-12 fix: invoice PDF (_build_invoice_document_pdf) now paginates the services table — rows pre-measured, greedy page fill, bottom blocks (TOTAL/math/HSN/words/footer) anchored on the last page; continuation pages get a compact header (company, inv no, date, bill-to), "Page x of y", "Continued on next page…". 30 descriptions → 2 pages, 1-item invoices unchanged.
 
 - 2026-12 prod fix: revenue-statement excel crashed (500) in production on mixed tz-aware/naive dates (`TypeError: can't compare offset-naive and offset-aware datetimes` in sort). bucket_of() now normalizes naive → UTC. Reproduced in preview with a tz-aware probe row → 200. RevenueStatementButton toast now shows detail + HTTP status.
+
+- 2026-12-18: cherry-picked GitHub commit 0d78950 (rutvijptl87/Project) — BILL TO client/company name in Roboto-Bold on invoice PDF; notification bell shows date+time via new formatDateTime() in lib/format.js. Only those 3 files changed.
