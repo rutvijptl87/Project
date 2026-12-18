@@ -66,6 +66,7 @@ button,select,input{font:inherit;color:inherit}
 .list input{width:20px;height:20px;accent-color:var(--acc);flex:none}
 .list label{flex:1;font-size:14px;cursor:pointer;line-height:1.25}
 .list .n{font-size:13px;color:var(--mute);white-space:nowrap}
+.list li.ring{border-top:1.5px solid var(--rule);padding-top:4px}.list label small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var(--paper);padding:0 10px;font-size:16px;border-radius:0}
 .btn{width:100%;min-height:48px;border:2px solid var(--rule);background:var(--ink);color:var(--paper);font-weight:800;font-size:16px;cursor:pointer;border-radius:0}
@@ -213,7 +214,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   }
   // from the office drawing office foundation drawing: layer colour + lineweight, text style fonts, entity colours, text heights (mm at plot)
   var LAYER_PROPS = { "Schedule Border": [60, -3], "Schedule Line": [60, -3], "Lables": [4, -3], "Schedule Header": [4, -3], "text sh.": [3, -3],
-    "N-SHCE-BOX-BORDER": [211, 13], "TITLE": [7, 9], "N-TEXT": [3, 13] };
+    "N-SHCE-BOX-BORDER": [211, 13], "TITLE": [7, 9], "N-TEXT": [3, 13],
+    "Link": [4, 20], "Reinforcement": [4, 20], "COLUMN": [6, -3], "DIM-STRUCTURAL": [1, 9], "tex1": [4, -3] };
   var FONTS = { "SC-FTG1": "SANSS___.TTF", "SC-FGT2": "SANSS___.TTF", "SC-COL1": "swissl.ttf", "SC-COL2": "swissl.ttf", "ROMAND": "romand.shx", "RS": "romans.shx", "RO": "romans.shx",
     "SANSSERIF": "SANSS___.TTF", "ARIAL": "arial.ttf", "ROMANS": "romans.shx", "STANDARD": "txt" };
   var LOOK = {
@@ -383,6 +385,189 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     });
   }
 
+  // ---------------- column ring details (format of drawing 001 - COLUMN SCHEDULE RING DETAIL) ----------------
+  // Plotted mm. Section at 1:25 inside a 1:100 sheet (size/25). Bar symbol r 0.8, link geometry copied from the drawing.
+  function parseSteel(v) {
+    var out = [];
+    clean(v).replace(/\s+/g, "").split("+").forEach(function (p) { var m = p.match(/^(\d+)-[A-Z#]*?(\d+)$/i); if (m) out.push({ n: +m[1], d: +m[2], p: (p.match(/^\d+-([A-Z#]*)\d+$/i) || [, "T"])[1].toUpperCase() || "T" }); });
+    var by = {}; out.forEach(function (b) { by[b.d] = by[b.d] || { n: 0, d: b.d, p: b.p }; by[b.d].n += b.n; });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.d - a.d; });
+  }
+  function parseSize(v) { var m = clean(v).toUpperCase().match(/^(\d+(?:\.\d+)?)\s*[X*]\s*(\d+(?:\.\d+)?)$/); return m ? [+m[1], +m[2]] : null; }
+  // where the bars go, which dia each gets, and which links tie them
+  function columnSection(size, steel, cover) {
+    var a = Math.max(size[0], size[1]), b = Math.min(size[0], size[1]), dias = parseSteel(steel);
+    var n = dias.reduce(function (s, x) { return s + x.n; }, 0);
+    if (n < 4) return null;
+    var off = (cover || 40) + 20, Lc = a - 2 * off, Bc = b - 2 * off, rest = n - 4, best = null;
+    for (var s = 0; 2 * s <= rest; s++) {
+      var l2 = rest - 2 * s, lt = Math.ceil(l2 / 2), lb = Math.floor(l2 / 2);
+      var d = Math.abs(Lc / (lt + 1) - Bc / (s + 1));
+      if (!best || d < best.d - 1e-9) best = { s: s, lt: lt, lb: lb, d: d };
+    }
+    var s = best.s, mt = best.lt + 2, mb = best.lb + 2;
+    var faceX = function (m, i) { return -Lc / 2 + Lc * i / (m - 1); };
+    var bars = [], top = [], bot = [], lft = [], rgt = [];
+    for (var i = 0; i < mt; i++) { var bt = { x: faceX(mt, i), y: Bc / 2, f: "T", i: i }; top.push(bt); bars.push(bt); }
+    for (i = 0; i < mb; i++) { var bb = { x: faceX(mb, i), y: -Bc / 2, f: "B", i: i }; bot.push(bb); bars.push(bb); }
+    for (i = 1; i <= s; i++) { var y = Bc / 2 - Bc * i / (s + 1); var bl = { x: -Lc / 2, y: y, f: "L", i: i }, br = { x: Lc / 2, y: y, f: "R", i: i }; lft.push(bl); rgt.push(br); bars.push(bl, br); }
+    // dia: biggest everywhere, then smaller ones into the middle of the long faces, then the short faces
+    bars.forEach(function (x) { x.d = dias[0].d; });
+    var free = { T: top.slice(1, -1), B: bot.slice(1, -1), L: lft.slice(), R: rgt.slice() };
+    for (var k = dias.length - 1; k >= 1; k--) {
+      var need = dias[k].n;
+      var kt = Math.min(free.T.length, Math.ceil(need / 2)), kb = Math.min(free.B.length, need - kt);
+      if (kt + kb < need) kt = Math.min(free.T.length, need - kb);
+      var take = function (arr, cnt, up) { var st = up ? Math.ceil((arr.length - cnt) / 2) : Math.floor((arr.length - cnt) / 2); var t = arr.splice(st, cnt); t.forEach(function (x) { x.d = dias[k].d; }); return t.length; };
+      need -= take(free.T, kt, true) + take(free.B, kb, false);
+      if (need > 0) { var kl = Math.min(free.L.length, Math.ceil(need / 2)); need -= take(free.L, kl, true); need -= take(free.R, Math.min(free.R.length, need), true); }
+    }
+    return { a: a, b: b, Lc: Lc, Bc: Bc, s: s, top: top, bot: bot, lft: lft, rgt: rgt, bars: bars, dias: dias, n: n };
+  }
+  function addPl(P, pts, closed, ly, col) { P.plines.push({ pts: pts, c: !!closed, ly: ly, col: col }); }
+  function layoutRings(T, ox, oy, P) {
+    var L = LAYERS.fc, Ly = { link: "Link", bar: "Reinforcement", col: "COLUMN", dim: "DIM-STRUCTURAL", txt: "tex1" };
+    var S = 1 / 25, R0 = 0.8, firstLine = P.lines.length;
+    // local y-up coordinates (row top = 0) -> P (y down)
+    function X(x) { return ox + x; } function Y(y) { return oy - y; }
+    function pl(pts, closed, ly, col) { addPl(P, pts.map(function (p) { return [X(p[0]), Y(p[1]), -(p[2] || 0)]; }), closed, ly, col); }
+    function circ(x, y, r, ly, col) { P.circles.push({ x: X(x), y: Y(y), r: r, ly: ly, col: col }); }
+    function line(x0, y0, x1, y1, ly) { var n = P.lines.length; P.seg(X(x0), Y(y0), X(x1), Y(y1)); if (ly) for (var i = n; i < P.lines.length; i++) P.lines[i].ly = ly; }
+    function txt(s, x, y, h, al, st, ly, rot) { P.texts.push({ s: s, x: X(x), y: Y(y), h: h, wf: 1, al: al, rot: rot || 0, st: st, ly: ly }); }
+    var LEFTW = 47.29, x = LEFTW, Hd = 30.43, Hs = 27.17, HST = 6.0, HMK = 8.2;
+    T.panels.forEach(function (p) { var c = p.sec, Db = c.Bc * S; Hd = Math.max(Hd, 9.85 + Db + (c.s >= 2 ? 1.2 + 6 : 6.34 + 7)); Hs = Math.max(Hs, 8.99 + c.b * S + 6.2); HMK = Math.max(HMK, p.marks.length * 3.6 + 2); });
+    var H = Hd + Hs + HST + HMK;
+    T.panels.forEach(function (p) {
+      var c = p.sec, Ws = c.a * S, Ds = c.b * S, pw = Math.max(70, 11.45 + Ws + 16.47);
+      var rx0 = x + 11.45, rcx = rx0 + Ws / 2, rTop = -(Hd + 8.99), rcy = rTop - Ds / 2;
+      var bx = function (b) { return rcx + b.x * S; }, by = function (b, dy) { return rcy + b.y * S + (dy || 0); };
+      // header text, section outline, bars
+      txt(T.grade ? T.grade + ",COVER=" + p.cover + "mm" : "COVER=" + p.cover + "mm", x + 0.75, -4.85 + 1.5, 3, "L", "SC-COL2", L.head);
+      pl([[rx0 + Ws, rTop], [rx0 + Ws, rTop - Ds], [rx0, rTop - Ds], [rx0, rTop]], true, Ly.col);
+      var rank = {}; c.dias.forEach(function (d, i) { rank[d.d] = i; });
+      c.bars.forEach(function (b) {
+        var X0 = bx(b), Y0 = by(b), r = rank[b.d];
+        circ(X0, Y0, R0, Ly.bar, 4);
+        if (r === 1) circ(X0, Y0, 0.4, Ly.bar, 4);
+        if (r >= 2) { line(X0 - 0.55, Y0 - 0.55, X0 + 0.55, Y0 + 0.55, Ly.bar); line(X0 - 0.55, Y0 + 0.55, X0 + 0.55, Y0 - 0.55, Ly.bar); }
+      });
+      // links: drawn in the section and again, without bars, in the ring detail above
+      var shift = (-9.85) - by(c.top[0]);
+      var yT = by(c.top[0]), yB = by(c.bot[0]), xL = bx(c.top[0]), xR = bx(c.top[c.top.length - 1]);
+      function both(fn) { fn(0, true); fn(shift, false); }
+      function ring(x1, x2, dy) { var t = yT + dy, b = yB + dy;
+        pl([[x1 + 0.28, t - 1.41], [x1 - 0.57, t - 0.56, -0.668], [x1, t + 0.8], [x2, t + 0.8, -0.414], [x2 + 0.8, t], [x2 + 0.8, b, -0.414], [x2, b - 0.8], [x1, b - 0.8, -0.414], [x1 - 0.8, b], [x1 - 0.8, t, -0.668], [x1 + 0.56, t + 0.57], [x1 + 1.41, t - 0.28]], false, Ly.link); }
+      function tie(xx, dy) { var t = yT + dy, b = yB + dy; pl([[xx + 0.8, b + 1.2], [xx + 0.8, b, -1], [xx - 0.8, b], [xx - 0.8, t, -1], [xx + 0.8, t], [xx + 0.8, t - 1.2]], false, Ly.link); }
+      // rings across the depth over pairs of bars on the long faces (or across the width over the short faces)
+      function pairs(list) {
+        var out = [], n = list.length, mid = n % 2 ? (n - 1) / 2 : -1;
+        if (mid > 0 && mid % 2) mid -= 1; // keep an even number of bars on each side of the single tie
+        for (var i = 0; i < n;) { if (i === mid) { out.push([list[i]]); i++; } else { out.push([list[i], list[i + 1]]); i += 2; } }
+        return out;
+      }
+      var tri = c.s === 1, inner = [];
+      for (var i = tri ? 2 : 1; i <= c.top.length - (tri ? 3 : 2); i++) inner.push(i);
+      both(function (dy) {
+        pairs(inner).forEach(function (g) { var xa = bx(c.top[g[0]]); if (g.length === 1) tie(xa, dy); else ring(xa, bx(c.top[g[1]]), dy); });
+        if (tri) {
+          var ym = by(c.lft[0]) + dy, x2 = bx(c.top[1]), t = yT + dy, b = yB + dy, xr2 = bx(c.top[c.top.length - 2]);
+          pl([[xL - 0.51, ym + 0.62], [x2 - 0.51, t + 0.62, -0.634], [x2 + 0.8, t], [x2 + 0.8, b, -0.634], [x2 - 0.51, b - 0.61], [xL - 0.51, ym - 0.61, -0.471]], true, Ly.link);
+          pl([[xR + 0.51, ym + 0.62], [xr2 + 0.51, t + 0.62, 0.634], [xr2 - 0.8, t], [xr2 - 0.8, b, 0.634], [xr2 + 0.51, b - 0.61], [xR + 0.51, ym - 0.61, 0.471]], true, Ly.link);
+          pl([[xL + 1.46, ym - 0.8], [xL, ym - 0.8, -1], [xL, ym + 0.8], [xL + 1.46, ym + 0.8]], false, Ly.bar, 4);
+          pl([[xR - 1.46, ym - 0.8], [xR, ym - 0.8, 1], [xR, ym + 0.8], [xR - 1.46, ym + 0.8]], false, Ly.bar, 4);
+        }
+      });
+      if (c.s >= 2) both(function (dy) { // horizontal rings over the short-face bars
+        var ys = c.lft.map(function (b) { return by(b) + dy; }), xL = bx(c.top[0]), xR = bx(c.top[c.top.length - 1]);
+        pairs(ys.map(function (v, i) { return i; })).forEach(function (g) {
+          var y1 = ys[g[0]], y2 = g.length > 1 ? ys[g[1]] : y1;
+          if (g.length === 1) pl([[xR - 1.2, y1 - 0.8], [xR, y1 - 0.8, -1], [xR, y1 + 0.8], [xL, y1 + 0.8, -1], [xL, y1 - 0.8], [xL + 1.2, y1 - 0.8]], false, Ly.link);
+          else pl([[xR - 1.41, y1 + 0.28], [xR - 0.56, y1 - 0.57, -0.668], [xR + 0.8, y1], [xR + 0.8, y2, -0.414], [xR, y2 - 0.8], [xL, y2 - 0.8, -0.414], [xL - 0.8, y2], [xL - 0.8, y1, -0.414], [xL, y1 + 0.8], [xR, y1 + 0.8, -0.668], [xR + 0.57, y1 - 0.56], [xR - 0.28, y1 - 1.41]], false, Ly.link);
+        });
+      });
+      // perimeter link in the section, and as two lapped U pieces in the ring detail
+      both(function (dy, sec) {
+        if (!sec && c.s < 2) return; // walls: the ring detail shows the perimeter link as two lapped U pieces instead
+        var t = yT + dy, b = yB + dy;
+        pl([[xR + 0.8, t], [xR + 0.8, b, -0.414], [xR, b - 0.8], [xL, b - 0.8, -0.414], [xL - 0.8, b], [xL - 0.8, t, -0.414], [xL, t + 0.8], [xR, t + 0.8, -0.414]], true, Ly.link);
+        if (!sec) { pl([[xL + 1.6, t - 0.46], [xL + 0.57, t + 0.57, 1], [xL - 0.56, t - 0.56]], false, Ly.link); }
+      });
+      var b2 = yB + shift;
+      if (c.s < 2) {
+      pl([[xR - 3.82, b2 - 4.14], [xR - 3.19, b2 - 5.10, 0.199], [xR - 2.62, b2 - 5.34, 0.414], [xR - 1.82, b2 - 4.54], [xR - 1.82, b2 + 1.22, 0.414], [xR - 2.62, b2 + 2.02], [xL + 1.55, b2 + 2.02, 0.414], [xL + 0.75, b2 + 1.22], [xL + 0.75, b2 - 4.54, 0.668], [xL + 2.12, b2 - 5.10], [xL + 2.97, b2 - 4.25]], false, Ly.link);
+      pl([[xR - 0.82, b2 - 0.18], [xR - 0.19, b2 + 0.79, -0.199], [xR + 0.38, b2 + 1.02, -0.414], [xR + 1.18, b2 + 0.22], [xR + 1.18, b2 - 5.54, -0.414], [xR + 0.38, b2 - 6.34], [xL + 4.55, b2 - 6.34, -0.414], [xL + 3.75, b2 - 5.54], [xL + 3.75, b2 + 0.22, -0.668], [xL + 5.12, b2 + 0.79], [xL + 5.97, b2 - 0.06]], false, Ly.link);
+      }
+      // 135 degree hooks at the four corners
+      pl([[xL + 1.6, yT - 0.46], [xL + 0.57, yT + 0.57, 1], [xL - 0.56, yT - 0.56]], false, Ly.bar, 4);
+      pl([[xL + 1.6, yB + 0.46], [xL + 0.57, yB - 0.56, -1], [xL - 0.56, yB + 0.57]], false, Ly.bar, 4);
+      pl([[xR - 1.6, yT - 0.46], [xR - 0.57, yT + 0.57, -1], [xR + 0.56, yT - 0.56]], false, Ly.bar, 4);
+      pl([[xR - 1.6, yB + 0.46], [xR - 0.57, yB - 0.56, 1], [xR + 0.56, yB + 0.57]], false, Ly.bar, 4);
+      // dimensions
+      var dy0 = rTop + 2.4;
+      line(rx0, rTop + 0.6, rx0, dy0 + 1, Ly.dim); line(rx0 + Ws, rTop + 0.6, rx0 + Ws, dy0 + 1, Ly.dim); line(rx0, dy0, rx0 + Ws, dy0, Ly.dim);
+      line(rx0, dy0, rx0 + 1.5, dy0 + 0.35, Ly.dim); line(rx0, dy0, rx0 + 1.5, dy0 - 0.35, Ly.dim); line(rx0 + Ws, dy0, rx0 + Ws - 1.5, dy0 + 0.35, Ly.dim); line(rx0 + Ws, dy0, rx0 + Ws - 1.5, dy0 - 0.35, Ly.dim);
+      txt(String(c.a), rcx, dy0 + 1.85, 2.5, "C", "romand", Ly.txt);
+      var dx0 = rx0 - 4.3;
+      line(rx0 - 0.6, rTop, dx0 - 1, rTop, Ly.dim); line(rx0 - 0.6, rTop - Ds, dx0 - 1, rTop - Ds, Ly.dim); line(dx0, rTop, dx0, rTop - Ds, Ly.dim);
+      line(dx0, rTop, dx0 + 0.35, rTop - 1.5, Ly.dim); line(dx0, rTop, dx0 - 0.35, rTop - 1.5, Ly.dim); line(dx0, rTop - Ds, dx0 + 0.35, rTop - Ds + 1.5, Ly.dim); line(dx0, rTop - Ds, dx0 - 0.35, rTop - Ds + 1.5, Ly.dim);
+      txt(String(c.b), dx0 - 1.85, rcy, 2.5, "C", "romand", Ly.txt, 90);
+      // bar legend
+      var nL = c.dias.length;
+      c.dias.forEach(function (d, i) {
+        var ly = rcy + (nL - 1) * 2.17 - i * 4.33, lx = rx0 + Ws + 4.86;
+        circ(lx, ly, 1.04, Ly.bar, 4);
+        if (i === 1) circ(lx, ly, 0.55, Ly.bar, 4);
+        if (i >= 2) { line(lx - 0.7, ly - 0.7, lx + 0.7, ly + 0.7, Ly.bar); line(lx - 0.7, ly + 0.7, lx + 0.7, ly - 0.7, Ly.bar); }
+        txt(d.p + d.d, lx + 2.62, ly, 2.5, "L", "romand", Ly.txt);
+      });
+      // steel and marks
+      txt(p.steel, x + pw / 2, -(Hd + Hs + HST / 2), 2.5, "C", "romand", Ly.txt);
+      p.marks.forEach(function (m, i) { txt(m, x + pw / 2, -(Hd + Hs + HST + HMK / 2) + (p.marks.length - 1) * 1.8 - i * 3.6, 2.5, "C", "romand", Ly.txt); });
+      // cell lines
+      line(x, 0, x, -H); line(x, -Hd, x + pw, -Hd); line(x, -(Hd + Hs), x + pw, -(Hd + Hs)); line(x, -(Hd + Hs + HST), x + pw, -(Hd + Hs + HST));
+      x += pw;
+    });
+    // left column and frame
+    var lv = T.level.split(/\s+TO\s+/), up = Hd + Hs + HST;
+    var lines = lv.length === 2 ? [lv[0], "TO", lv[1]] : [T.level];
+    lines.forEach(function (s, i) { txt(s, LEFTW / 2, -up / 2 + (lines.length - 1) * 5.6 - i * 11.2, 3, "C", "SC-COL2", L.head); });
+    txt("COLUMN MARKED", LEFTW / 2, -(up + HMK / 2), 3, "C", "SC-COL2", L.head);
+    line(0, -up, LEFTW, -up);
+    line(0, 0, x, 0); line(x, 0, x, -H); line(x, -H, 0, -H); line(0, -H, 0, 0);
+    for (var i = firstLine; i < P.lines.length; i++) {
+      var l = P.lines[i]; if (l.ly) continue;
+      var fr = (Math.abs(l[1] - l[3]) < 1e-6 && (Math.abs(l[1] - oy) < 1e-6 || Math.abs(l[1] - (oy + H)) < 1e-6)) || (Math.abs(l[0] - l[2]) < 1e-6 && (Math.abs(l[0] - ox) < 1e-6 || Math.abs(l[0] - (ox + x)) < 1e-6));
+      l.ly = fr ? L.border : L.line;
+    }
+    return { w: x, h: H };
+  }
+  function ringTables(t) {
+    var levels = [], grade = {}, rows = {};
+    t.rows.forEach(function (r) {
+      var Lv = r[0].toUpperCase(), G = r[2];
+      if (!Lv || !G) return;
+      if (levels.indexOf(Lv) < 0) { levels.push(Lv); rows[Lv] = []; }
+      if (r[1] && !grade[Lv]) grade[Lv] = gradeText(r[1]);
+      rows[Lv].push(r);
+    });
+    var out = [], MAXW = 600;
+    levels.forEach(function (Lv) {
+      var panels = [];
+      rows[Lv].forEach(function (r) {
+        var sz = parseSize(r[3]), cov = +(clean(r[6]).replace(/[^\d.]/g, "")) || 40;
+        if (!sz) return;
+        var sec = columnSection(sz, r[4], cov);
+        if (!sec) return;
+        panels.push({ sec: sec, steel: colSteel(r[4]), marks: wrapMarks(r[2].toUpperCase(), 30), cover: cov, w: Math.max(70, 11.45 + sec.a / 25 + 16.47) });
+      });
+      var part = [], w = 47.29, k = 0;
+      function flush() { if (!part.length) return; k++; out.push({ key: "RINGS " + Lv + (k > 1 ? " " + k : ""), t: { fam: "fc", kind: "rings", title: "COLUMN RING DETAILS - " + Lv + (k > 1 ? " (" + k + ")" : ""), level: Lv, grade: grade[Lv] || "", panels: part, data: part } }); part = []; w = 47.29; }
+      panels.forEach(function (p) { if (part.length && w + p.w > MAXW) flush(); part.push(p); w += p.w; });
+      flush();
+    });
+    return out;
+  }
+
   function beamTable(title, rows, raft) {
     var cols = [20, 12, 12, 26, 26, 26, 20, 20, 13, 13, 13, 13, 36];
     var A = raft ? "TOP\nSTRAIGHT" : "BOTTOM\nSTRAIGHT", Bc = raft ? "TOP\nCURTAILED" : "BOTTOM\nCURTAILED", C = raft ? "BOTTOM\nSTRAIGHT" : "TOP\nSTRAIGHT";
@@ -434,7 +619,13 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var s;
     if ((s = findSheet(sheets, "FOOTING"))) { var f = readTable(s, 10); if (f.rows.length) tables.push({ key: "FOOTING", t: footingTable(f) }); }
     else warn.push("Sheet FOOTING not found");
-    if ((s = findSheet(sheets, "COLUMN"))) { var c = readTable(s, 6); if (c.rows.length) columnTables(c).forEach(function (ct, k) { tables.push({ key: k ? "COLUMN " + (k + 1) : "COLUMN", t: ct }); }); }
+    if ((s = findSheet(sheets, "COLUMN"))) {
+      var c = readTable(s, 7);
+      if (c.rows.length) {
+        columnTables(c).forEach(function (ct, k) { tables.push({ key: k ? "COLUMN " + (k + 1) : "COLUMN", t: ct }); });
+        ringTables(c).forEach(function (rt) { rt.off = true; tables.push(rt); });
+      }
+    }
     else warn.push("Sheet COLUMN not found");
     if ((s = findSheet(sheets, "RAFT BEAM"))) {
       var rb = readTable(s, 12);
@@ -448,7 +639,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var sl = readTable(s, 6);
       groupBy(sl.rows).forEach(function (g) { tables.push({ key: "SLAB " + g.group, t: slabTable(titled(sl.title || "SCHEDULE OF R.C.C. SLAB", g.group), g.rows) }); });
     } else warn.push("Sheet SLAB not found");
-    tables.forEach(function (x) { x.name = x.t.title; x.count = x.t.data.length; });
+    tables.forEach(function (x) { x.name = x.t.title; x.count = x.t.data.length; x.unit = x.t.kind === "rings" ? "columns" : "rows"; });
     return { tables: tables, warnings: warn };
   }
 
@@ -547,7 +738,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
 
   function makePrims() {
     var seen = {};
-    var P = { lines: [], texts: [] };
+    var P = { lines: [], texts: [], plines: [], circles: [] };
     P.seg = function (x0, y0, x1, y1) {
       var r = function (v) { return Math.round(v * 1000) / 1000; };
       x0 = r(x0); y0 = r(y0); x1 = r(x1); y1 = r(y1);
@@ -567,9 +758,10 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var limitH = opt.arrange === "wide" ? 420 : 1e9;
     tables.forEach(function (tb) {
       // estimate height first by dry run
-      var dry = makePrims(); var sz = layoutTable(tb.t, 0, 0, dry);
+      var lay = tb.t.kind === "rings" ? layoutRings : layoutTable;
+      var dry = makePrims(); var sz = lay(tb.t, 0, 0, dry);
       if (y > 0 && y + sz.h > limitH) { x += colW + gap * 1.5; y = 0; colW = 0; }
-      var s = layoutTable(tb.t, x, y, P);
+      var s = lay(tb.t, x, y, P);
       colW = Math.max(colW, s.w); y += s.h + gap;
       maxW = Math.max(maxW, x + s.w); maxH = Math.max(maxH, y);
     });
@@ -591,6 +783,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var lay = {}, sty = {};
     P.lines.forEach(function (l) { lay[l.ly || "0"] = 1; });
     P.texts.forEach(function (t) { lay[t.ly || "0"] = 1; sty[t.st || "Standard"] = 1; });
+    (P.plines || []).forEach(function (l) { lay[l.ly || "0"] = 1; });
+    (P.circles || []).forEach(function (c) { lay[c.ly || "0"] = 1; });
     delete lay["0"]; delete lay["Defpoints"]; delete sty["Standard"];
     var layerOut = [];
     Object.keys(lay).forEach(function (name) {
@@ -613,6 +807,15 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       g(0, "LINE"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(l.ly || "0")); if (l.col) g(62, l.col); g(100, "AcDbLine");
       g(10, n(l[0] * scale)); g(20, n(-l[1] * scale)); g(30, 0);
       g(11, n(l[2] * scale)); g(21, n(-l[3] * scale)); g(31, 0);
+    });
+    (P.plines || []).forEach(function (l) {
+      g(0, "LWPOLYLINE"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(l.ly || "0")); if (l.col) g(62, l.col); g(100, "AcDbPolyline");
+      g(90, l.pts.length); g(70, l.c ? 1 : 0); g(43, "0.0");
+      l.pts.forEach(function (q) { g(10, n(q[0] * scale)); g(20, n(-q[1] * scale)); if (q[2]) g(42, n(-q[2])); });
+    });
+    (P.circles || []).forEach(function (c) {
+      g(0, "CIRCLE"); g(5, H()); g(330, "17"); g(100, "AcDbEntity"); g(8, clean(c.ly || "0")); if (c.col) g(62, c.col); g(100, "AcDbCircle");
+      g(10, n(c.x * scale)); g(20, n(-c.y * scale)); g(30, 0); g(40, n(c.r * scale));
     });
     P.texts.forEach(function (t) {
       var X = n(t.x * scale), Y = n(-t.y * scale);
@@ -638,6 +841,19 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + (-pad) + ' ' + (-pad) + ' ' + W + ' ' + H + '" width="' + (W * 4) + '" height="' + (H * 4) + '">'];
     s.push('<g stroke="currentColor" stroke-width="0.18" fill="none">');
     P.lines.forEach(function (l) { s.push('<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '"/>'); });
+    (P.plines || []).forEach(function (l) {
+      var d = "", q = l.pts, nq = q.length, segs = l.c ? nq : nq - 1;
+      d += "M" + q[0][0].toFixed(3) + " " + q[0][1].toFixed(3);
+      for (var i = 0; i < segs; i++) {
+        var A = q[i], B = q[(i + 1) % nq], bu = A[2] || 0;
+        if (!bu) { d += "L" + B[0].toFixed(3) + " " + B[1].toFixed(3); continue; }
+        var ch = Math.hypot(B[0] - A[0], B[1] - A[1]), r = ch * (1 + bu * bu) / (4 * Math.abs(bu));
+        d += "A" + r.toFixed(3) + " " + r.toFixed(3) + " 0 " + (Math.abs(bu) > 1 ? 1 : 0) + " " + (bu > 0 ? 1 : 0) + " " + B[0].toFixed(3) + " " + B[1].toFixed(3);
+      }
+      if (l.c) d += "Z";
+      s.push('<path d="' + d + '" stroke-width="0.12"/>');
+    });
+    (P.circles || []).forEach(function (c) { s.push('<circle cx="' + c.x + '" cy="' + c.y + '" r="' + c.r + '" stroke-width="0.12"/>'); });
     s.push('</g><g fill="currentColor" font-family="\'Arial Narrow\',Arial,sans-serif">');
     P.texts.forEach(function (t) {
       var anchor = t.al === "L" ? "start" : "middle";
@@ -650,7 +866,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return s.join("");
   }
 
-  var API = { setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  var API = { columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
 })(this);
 
@@ -676,7 +892,7 @@ function loadBuf(buf, name) {
   wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: "" }); });
   const r = C.buildTables(sheets);
   state.tables = r.tables; state.on = {};
-  r.tables.forEach(t => state.on[t.key] = true);
+  r.tables.forEach(t => state.on[t.key] = !t.off);
   $("warn").textContent = r.warnings.length ? "Note: " + r.warnings.join(" · ") : "";
   if (name) {
     state.file = name; state.base = name.replace(/\.[^.]+$/, "");
@@ -697,9 +913,17 @@ $("bClr").onclick = () => {
 };
 
 function renderList() {
-  $("list").innerHTML = state.tables.map((t, i) =>
-    `<li><input type="checkbox" id="t${i}" ${state.on[t.key] ? "checked" : ""}><label for="t${i}">${esc(t.name)}</label><span class="n">${t.count} rows</span></li>`).join("") || "<li><label>No schedules found</label></li>";
-  state.tables.forEach((t, i) => $("t" + i).addEventListener("change", e => { state.on[t.key] = e.target.checked; render(); }));
+  // ring details: one switch for all levels
+  const rings = state.tables.filter(t => t.t.kind === "rings"), plain = state.tables.filter(t => t.t.kind !== "rings");
+  let html = plain.map((t, i) =>
+    `<li><input type="checkbox" id="t${i}" ${state.on[t.key] ? "checked" : ""}><label for="t${i}">${esc(t.name)}</label><span class="n">${t.count} rows</span></li>`).join("");
+  if (rings.length) {
+    const lv = new Set(rings.map(t => t.t.level)).size, n = rings.reduce((a, t) => a + t.count, 0);
+    html += `<li class="ring"><input type="checkbox" id="tRing" ${rings.some(t => state.on[t.key]) ? "checked" : ""}><label for="tRing">COLUMN RING DETAILS<small>Section, bars and rings for each column, from the COLUMN sheet</small></label><span class="n">${n} sections · ${lv} level${lv > 1 ? "s" : ""}</span></li>`;
+  }
+  $("list").innerHTML = html || "<li><label>No schedules found</label></li>";
+  plain.forEach((t, i) => $("t" + i).addEventListener("change", e => { state.on[t.key] = e.target.checked; render(); }));
+  if (rings.length) $("tRing").addEventListener("change", e => { rings.forEach(t => state.on[t.key] = e.target.checked); render(); });
 }
 
 function render() {
