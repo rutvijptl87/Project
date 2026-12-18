@@ -179,10 +179,18 @@ button,select,input{font:inherit;color:inherit}
           <button data-v="NOT FOR CONSTRUCTION">Not for construction</button><button data-v="FOR APPROVAL">For approval</button><button data-v="PRELIMINARY">Preliminary</button><button data-v="GOOD FOR CONSTRUCTION">Good for construction</button>
         </div>
       </div>
+    </div>
+  </section>
+  <section>
+    <p class="lab">PDF files: merge and watermark</p>
+    <div class="opts">
+      <div class="seg" id="pdfMode" role="group" aria-label="PDF files">
+        <button data-v="merge" aria-pressed="true">Merge into one PDF</button><button data-v="each">Separate files</button>
+      </div>
       <label class="pick sec" id="pdfPick">
         <input type="file" id="pdfIn" accept=".pdf,application/pdf" multiple>
-        <strong>Watermark PDF files</strong>
-        <span>Choose PDFs: the text above goes on every page</span>
+        <strong>Choose PDF files</strong>
+        <span id="pdfHint">Joined in file-name order. Watermark above goes on every page when it is On.</span>
       </label>
     </div>
   </section>
@@ -1869,11 +1877,47 @@ function pdfLib() {
   if (!pdfLibP) pdfLibP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = PDFLIB_SRC; s.onload = () => window.PDFLib ? ok(window.PDFLib) : no(new Error("PDF library did not load")); s.onerror = () => { pdfLibP = null; no(new Error("PDF library could not be loaded")); }; document.head.appendChild(s); });
   return pdfLibP;
 }
+S.pdfMode = "merge";
+$("pdfMode").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+  S.pdfMode = b.dataset.v;
+  $("pdfMode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  $("pdfHint").textContent = S.pdfMode === "merge" ? "Joined in file-name order. Watermark above goes on every page when it is On." : "Each PDF gets the watermark above and is saved on its own.";
+}));
+// several PDFs -> one PDF, in file-name order (001, 002, 010 …), with the watermark on every page if it is on
+async function mergeFiles(files) {
+  const t = wmText();
+  if (S.busy) return; S.busy = true;
+  try {
+    msg("Loading PDF tools…"); const L = await pdfLib();
+    files = files.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    const doc = await L.PDFDocument.create(), bad = [];
+    let pages = 0;
+    for (let i = 0; i < files.length; i++) {
+      msg(`Adding ${i + 1} of ${files.length}: ${files[i].name}`); await tick();
+      try {
+        const src = await L.PDFDocument.load(new Uint8Array(await files[i].arrayBuffer()), { ignoreEncryption: true });
+        const got = await doc.copyPages(src, src.getPageIndices());
+        got.forEach(pg => doc.addPage(pg)); pages += got.length;
+      } catch (e) { bad.push(files[i].name); }
+    }
+    if (!pages) { msg("None of these PDFs could be read (locked or damaged).", true); return; }
+    msg(t ? "Adding the watermark…" : "Saving…"); await tick();
+    let data = await doc.save();
+    if (t) data = await R.stampPDF(L, data, t);
+    const first = files.find(f => !bad.includes(f.name)).name.replace(/\.pdf$/i, "");
+    const n = files.length - bad.length;
+    const name = safe((n > 1 ? `${first} and ${n - 1} more` : first) + (t ? " - " + t : "") + " - merged") + ".pdf";
+    await download([{ name, data }], name);
+    if (!app || bad.length) msg(`${n} PDF${n > 1 ? "s" : ""} merged into one file, ${pages} pages` + (t ? `, watermark ${t}.` : ".") + (bad.length ? ` Could not read ${bad.join(", ")}.` : ""), !!bad.length);
+  } catch (e) { msg("Merge failed: " + (e.message || e), true); }
+  finally { S.busy = false; }
+}
 async function stampFiles(files) {
   files = files.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
   if (!files.length) return;
+  if (S.pdfMode === "merge" && files.length > 1) return mergeFiles(files);
   const t = wmText();
-  if (!t) { msg("Turn the watermark on and type its text first.", true); return; }
+  if (!t) { msg(files.length > 1 ? "Turn the watermark on, or choose Merge into one PDF." : "Turn the watermark on and type its text first.", true); return; }
   if (S.busy) return; S.busy = true;
   try {
     msg("Loading PDF tools…"); const L = await pdfLib();
