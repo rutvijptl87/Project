@@ -885,6 +885,13 @@ function b64ToBuf(b) { const s = atob(b), u = new Uint8Array(s.length); for (let
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function msg(t, err) { const m = $("msg"); m.textContent = t; m.className = "msg" + (err ? " err" : ""); }
 
+// opened from the "Column Ring Details" menu item: same tool, ring details switched on and the schedules off
+const RINGS = location.hash === "#rings";
+if (RINGS) {
+  document.querySelector(".title h1").textContent = "Column Ring Details";
+  document.querySelector(".title p").textContent = "Section, bars and rings for every column type, drawn from the COLUMN sheet of the Excel input, in the office ring detail format.";
+  document.title = "Column Ring Details";
+}
 function loadBuf(buf, name) {
   let wb;
   try { wb = XLSX.read(buf, { type: "array" }); } catch (e) { msg("Could not read this file as Excel.", true); return; }
@@ -892,7 +899,7 @@ function loadBuf(buf, name) {
   wb.SheetNames.forEach(n => { sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: "" }); });
   const r = C.buildTables(sheets);
   state.tables = r.tables; state.on = {};
-  r.tables.forEach(t => state.on[t.key] = !t.off);
+  r.tables.forEach(t => state.on[t.key] = RINGS ? t.t.kind === "rings" : !t.off);
   $("warn").textContent = r.warnings.length ? "Note: " + r.warnings.join(" · ") : "";
   if (name) {
     state.file = name; state.base = name.replace(/\.[^.]+$/, "");
