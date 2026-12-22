@@ -1048,10 +1048,18 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
         if (hasR) addBox([T[0], B2[2], T[1], T[2]]);
       }
     }
-    if (cands.length < 2) return [];
+    if (!cands.length) return [];
     function inside(a, b, tl) { var tw = (b[2] - b[0]) * tl, th = (b[3] - b[1]) * tl; return a[0] >= b[0] - tw && a[1] >= b[1] - th && a[2] <= b[2] + tw && a[3] <= b[3] + th; }
     cands.sort(function (x, y) { return y.area - x.area; });
     var keep = [];
+    var TB0 = /\b(DWG|DRG|DRAWING)\b|TITLE|DRAWN|CHECKED|APPROVED|SCALE|CLIENT|PROJECT|REV(\.|ISION)?\b|SHEET|CONSULTANT/i, txt0 = prims.filter(function (p) { return p.k === 3; });
+    function looksSheet(k) { // border block, double border, or title-block words inside
+      if (k.ins) return true;
+      var w = k.b[2] - k.b[0], h = k.b[3] - k.b[1];
+      if (cands.some(function (c) { if (c === k || c.area >= k.area) return false; var l = c.b[0] - k.b[0], r = k.b[2] - c.b[2], bt = c.b[1] - k.b[1], tp = k.b[3] - c.b[3]; return l >= 0 && r >= 0 && bt >= 0 && tp >= 0 && l < w * 0.08 && r < w * 0.08 && bt < h * 0.08 && tp < h * 0.08; })) return true;
+      var words = 0; for (var i = 0; i < txt0.length && words < 2; i++) { var t = txt0[i]; if (t.x > k.b[0] && t.x < k.b[2] && t.y > k.b[1] && t.y < k.b[3] && TB0.test(t.s)) words++; }
+      return words >= 2;
+    }
     cands.forEach(function (cd) {
       if (keep.some(function (k) { return inside(cd.b, k.b, 0.01); })) return;
       if (keep.some(function (k) { var ix = Math.min(cd.b[2], k.b[2]) - Math.max(cd.b[0], k.b[0]), iy = Math.min(cd.b[3], k.b[3]) - Math.max(cd.b[1], k.b[1]); return ix > 0 && iy > 0 && ix * iy > 0.2 * cd.area; })) return;
@@ -1080,15 +1088,31 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
       for (var i = 0; i < prims.length && n < 15; i++) { var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
       return n >= 15;
     });
-    if (keep.length < 2) return [];
-    return order(keep.map(function (k) { return k.b; })).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
+    if (!keep.length || keep.length === 1 && !looksSheet(keep[0])) return [];
+    var bx0 = keep.map(function (k) { return k.b; });
+    return order(bx0.map(function (b) { return growBox(prims, b, bx0); })).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
   }
   // reading order: rows top to bottom, then left to right
   function order(boxes) {
     var minH = Math.min.apply(null, boxes.map(function (b) { return b[3] - b[1]; }));
     return boxes.slice().sort(function (a, b) { var ya = (a[1] + a[3]) / 2, yb = (b[1] + b[3]) / 2; if (Math.abs(ya - yb) > minH / 2) return yb - ya; return a[0] - b[0]; });
   }
+  // a sheet box grown to take in small marks just outside its border (corner / trim marks), never into another sheet
+  function growBox(prims, b, all) {
+    var w = b[2] - b[0], h = b[3] - b[1], band = 0.03 * Math.max(w, h), g = b.slice();
+    var others = all.filter(function (o) { return o !== b; });
+    prims.forEach(function (p) {
+      var bb = p.bb || (p.bb = primBox(p));
+      if (!(bb[0] >= b[0] - band && bb[2] <= b[2] + band && bb[1] >= b[1] - band && bb[3] <= b[3] + band)) return; // near this sheet
+      if (bb[0] >= b[0] && bb[2] <= b[2] && bb[1] >= b[1] && bb[3] <= b[3]) return;                                 // already inside
+      if (bb[2] - bb[0] > w * 0.5 && bb[3] - bb[1] > h * 0.5) return;                                                // a frame round several sheets
+      if (others.some(function (o) { return bb[2] > o[0] && bb[0] < o[2] && bb[3] > o[1] && bb[1] < o[3]; })) return;
+      g[0] = Math.min(g[0], bb[0]); g[1] = Math.min(g[1], bb[1]); g[2] = Math.max(g[2], bb[2]); g[3] = Math.max(g[3], bb[3]);
+    });
+    return g;
+  }
   function makeSheets(prims, boxes) {
+    boxes = boxes.map(function (b, i, all) { return growBox(prims, b, all); });
     return order(boxes).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
   }
   function sheetTitle(prims, b) {
