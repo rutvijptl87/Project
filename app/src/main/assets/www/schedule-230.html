@@ -102,9 +102,19 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     <div class="frow"><div class="fname" id="fname">No file. Choose an Excel input, or download the template first.</div><button class="clr" id="bClr">Clear</button></div>
   </section>
 
-  <section>
+  <section id="secList">
     <p class="lab">2 · Schedules to draw</p>
     <ul class="list" id="list"><li><label>Loading…</label></li></ul>
+  </section>
+
+  <section id="fabOpts" hidden>
+    <p class="lab">2 · Quantity and notes</p>
+    <div class="row2">
+      <div><label class="lab nar" for="fWast">Wastage %</label><input class="txt" id="fWast" type="number" min="0" max="30" step="0.5" value="5"></div>
+      <div><label class="lab nar" for="fCon">Contractor</label><input class="txt" id="fCon" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <label class="lab nar" for="fNotes" style="display:block;margin-top:12px">Fabrication notes on every sheet (one per line)</label>
+    <textarea class="txt" id="fNotes" rows="8" spellcheck="false" style="height:auto;padding:8px 10px;font-size:14px;line-height:1.4;resize:vertical"></textarea>
   </section>
 
   <section>
@@ -154,7 +164,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     </details>
   </section>
 
-  <section>
+  <section id="secLay">
     <p class="lab">4 · Layers (as in office drawings)</p>
     <details class="lay" open>
       <summary>Footing &amp; column schedules</summary>
@@ -181,6 +191,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   <section>
     <div class="btns">
       <button class="btn" id="dl" disabled>Download DXF</button>
+      <button class="btn sec" id="pdf" hidden disabled>Download PDF</button>
+      <button class="btn sec" id="xl" hidden disabled>Download Excel BOM</button>
       <button class="btn sec" id="cp" disabled>Copy DXF text</button>
       <button class="btn sec" id="tpl">Download Excel template</button>
     </div>
@@ -208,6 +220,19 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
 .warn{color:var(--warn);font-size:14px;padding:0 18px}
 .rules{border-top:1px solid var(--rule);padding:14px 18px;font-size:14px;color:var(--mute);display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 24px}
 .rules b{color:var(--ink);font-weight:600}
+.fe{border-bottom:1px solid var(--rule);padding:12px 18px 16px;display:grid;gap:14px}
+.fe h3{font-size:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.fe h3 small{font-weight:400;font-size:13px;color:var(--mute)}
+.fe .tw{overflow-x:auto;max-height:42vh;overflow-y:auto;border:1px solid color-mix(in srgb,var(--rule) 35%,transparent)}
+.fe table{border-collapse:collapse;font-size:13px;width:100%;min-width:760px}
+.fe th{position:sticky;top:0;background:var(--paper);text-align:left;font-weight:600;font-size:12px;color:var(--mute);padding:6px 4px;border-bottom:1.5px solid var(--rule);white-space:nowrap}
+.fe td{padding:2px 3px;border-bottom:1px solid color-mix(in srgb,var(--rule) 15%,transparent)}
+.fe td input,.fe td select{width:100%;height:32px;border:1px solid color-mix(in srgb,var(--rule) 30%,transparent);background:var(--paper);padding:0 6px;font-size:14px;border-radius:0}
+.fe td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:8px}
+.fe td.bad input{border-color:var(--warn)}
+.fe .x{width:32px;height:32px;border:0;background:transparent;cursor:pointer;color:var(--mute);font-size:18px}.fe .x:hover{color:var(--warn)}
+.fe .add{min-height:36px;padding:0 12px;border:1.5px solid var(--rule);background:transparent;font-weight:600;font-size:13px;cursor:pointer}
+.fe .tot{font-size:14px;display:flex;gap:6px 22px;flex-wrap:wrap}.fe .tot b{font-variant-numeric:tabular-nums}
+.fe .flags{font-size:13px;color:var(--warn);margin:0;padding-left:18px}
 @media(max-width:860px){.sheet{grid-template-columns:minmax(0,1fr);margin:0;border-width:0}.tb{border-right:0;border-bottom:2px solid var(--rule)}.pv{order:-1;min-height:0}.canvas{max-height:65vh}.tb{order:0}.title{order:-2}}
 </style>
 <main class="pv" id="pv">
@@ -221,6 +246,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     </div>
   </div>
   <div class="warn" id="warn"></div>
+  <div class="fe" id="fabEdit" hidden></div>
   <div class="canvas" id="cv"></div>
   <div class="rules nar">
     <div><b>Bars</b> 3-16 → 3 -16 · 1-12+3-16 → 3-16+1-12</div>
@@ -233,6 +259,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
 
 <script src="lib/xlsx.full.min.js"></script>
 <script src="lib/jszip.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
 <script>
 /* RCC schedule: Excel rows -> table layout -> DXF (R12 ASCII) + SVG preview
    Creator Consultant. All dimensions in plotted mm, multiplied by drawing scale. */
@@ -904,11 +931,16 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       if (/^firm/.test(k)) return clean(f[k] || (SHEET.firm || {})[k] || ""); // office address: as typed
       return clean(f[k] || "").toUpperCase();
     };
-    SHEET.lines.forEach(function (l) { P.lines.push(Object.assign([ox + l[0], oy + l[1], ox + l[2], oy + l[3]], { ly: l[4], col: l[5] || undefined })); });
-    SHEET.plines.forEach(function (l) { P.plines.push({ pts: l.pts.map(function (q) { return [ox + q[0], oy + q[1], q[2]]; }), c: l.c, ly: l.ly, col: l.col || undefined }); });
+    // steel drawings: same sheet without the RCC notes, cover table and load block (the steel notes are drawn by the caller)
+    var steel = f.variant === "steel", NY = 347.9, inStrip = function (x) { return x >= SHEET.strip - 0.5; };
+    var keep = function (xs, ys) { return !steel || !(xs.every(inStrip) && Math.max.apply(null, ys) < NY); };
+    var RCCLAB = /LIVE LOAD|SUPERIMPOSED|UNLESS SPECIFIED|DEAD LOAD|GRADE OF CONCRETE|S\.B\.C|STRUCTURE IS DESIGN/;
+    SHEET.lines.forEach(function (l) { if (!keep([l[0], l[2]], [l[1], l[3]])) return; P.lines.push(Object.assign([ox + l[0], oy + l[1], ox + l[2], oy + l[3]], { ly: l[4], col: l[5] || undefined })); });
+    SHEET.plines.forEach(function (l) { if (!keep(l.pts.map(function (q) { return q[0]; }), l.pts.map(function (q) { return q[1]; }))) return; P.plines.push({ pts: l.pts.map(function (q) { return [ox + q[0], oy + q[1], q[2]]; }), c: l.c, ly: l.ly, col: l.col || undefined }); });
     (SHEET.fills || []).forEach(function (fl) { P.fills.push({ r: fl.r.map(function (r) { return r.map(function (q) { return [ox + q[0], oy + q[1]]; }); }), ly: fl.ly, col: fl.col || undefined }); });
-    SHEET.circles.forEach(function (c) { P.circles.push({ x: ox + c[0], y: oy + c[1], r: c[2], ly: c[3], col: c[4] || undefined }); });
+    SHEET.circles.forEach(function (c) { if (!keep([c[0]], [c[1]])) return; P.circles.push({ x: ox + c[0], y: oy + c[1], r: c[2], ly: c[3], col: c[4] || undefined }); });
     SHEET.texts.forEach(function (t) {
+      if (steel && (!keep([t.x], [t.y]) || RCCLAB.test(t.s) || /^(structure|live|dead|concrete|sbc)$/.test(t.f || ""))) return;
       var s = t.f ? (val(t.f) ? t.fmt.replace("{v}", val(t.f)) : "") : t.s;
       if (!s || !s.trim()) return;
       P.texts.push({ s: s, x: ox + t.x, y: oy + t.y, h: t.h, wf: t.wf || 1, al: t.al, va: t.va, rot: t.rot || 0, st: t.st, ly: t.ly, col: t.col || undefined });
@@ -1041,7 +1073,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   }
 
   // ---------------- SVG preview ----------------
-  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function esc(s) { s = String(s).replace(/%%[cC]/g, "\u00d8").replace(/%%[dD]/g, "\u00b0").replace(/%%[pP]/g, "\u00b1").replace(/%%[uUoO]/g, ""); return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function toSVG(P) {
     var pad = 6, W = P.w + pad * 2, H = P.h + pad * 2;
     var s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + (-pad) + ' ' + (-pad) + ' ' + W + ' ' + H + '" width="' + (W * 4) + '" height="' + (H * 4) + '">'];
@@ -1073,8 +1105,447 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return s.join("");
   }
 
-  var API = { sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  var API = { makePrims: makePrims, drawSheet: drawSheet, splitLine: splitLine, sheetSize: function () { return { w: SHEET.w, h: SHEET.h, strip: SHEET.strip, layers: SHEET.layers, styles: SHEET.styles }; }, sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
+})(this);
+
+</script>
+<script>
+/* Steel fabrication drawings from a steel GA drawing: members and plates read from the GA,
+   unit weights from IS tables, bill of material (MS quantity) and fabrication sheets on the company A1 sheet.
+   Paper coordinates are mm with y pointing down, as in core.js. */
+(function (root) {
+  "use strict";
+  var C = (typeof module !== "undefined" && module.exports) ? require("./core.js") : root.RCCSched;
+  var RHO = 7.85e-3; // kg per metre for 1 mm2 of steel
+  var LY = { pl: "F-PL", cen: "F-CEN", dim: "F-DIM", txt: "F-TXT", tab: "F-TAB", thin: "F-THIN", hid: "F-HID", mark: "F-MARK" };
+  var LPROPS = { "F-BM": [5, 40], "F-HID": [8, 15], "F-CEN": [1, 15], "F-PL": [6, 35], "F-DIM": [3, 15], "F-TXT": [7, 15], "F-MARK": [1, 25], "F-TAB": [7, 18], "F-WELD": [30, 15], "F-HATCH": [9, 15], "F-THIN": [8, 15] };
+  var ST = "F-ARIAL";
+
+  // ---------------- sections ----------------
+  // IS 808 rolled sections: depth -> [flange width, flange thk, web thk, kg/m]
+  var ROLLED = {
+    ISMB: { 100: [75, 7.2, 4.0, 11.5], 125: [75, 7.6, 4.4, 13.0], 150: [80, 7.6, 4.8, 14.9], 175: [90, 8.6, 5.5, 19.3], 200: [100, 10.8, 5.7, 25.4], 225: [110, 11.8, 6.5, 31.2], 250: [125, 12.5, 6.9, 37.3], 300: [140, 12.4, 7.5, 44.2], 350: [140, 14.2, 8.1, 52.4], 400: [140, 16.0, 8.9, 61.6], 450: [150, 17.4, 9.4, 72.4], 500: [180, 17.2, 10.2, 86.9], 550: [190, 19.3, 11.2, 103.7], 600: [210, 20.8, 12.0, 122.6] },
+    ISLB: { 100: [50, 6.4, 4.0, 8.0], 125: [75, 6.5, 4.4, 11.9], 150: [80, 6.8, 4.8, 14.2], 175: [90, 6.9, 5.1, 16.7], 200: [100, 7.3, 5.4, 19.8], 225: [100, 8.6, 5.8, 23.5], 250: [125, 8.2, 6.1, 27.9], 275: [140, 8.8, 6.4, 33.0], 300: [150, 9.4, 6.7, 37.7], 325: [165, 9.8, 7.0, 43.1], 350: [165, 11.4, 7.4, 49.5], 400: [165, 12.5, 8.0, 56.9], 450: [170, 13.4, 8.6, 65.3], 500: [180, 14.1, 9.2, 75.0], 550: [190, 15.0, 9.9, 86.3], 600: [210, 15.5, 10.5, 99.5] },
+    ISJB: { 150: [50, 4.6, 3.0, 7.1], 175: [50, 4.8, 3.2, 8.1], 200: [60, 5.0, 3.4, 9.9], 225: [80, 5.0, 3.7, 12.8] },
+    ISHB: { 150: [150, 9.0, 5.4, 27.1], 200: [200, 9.0, 6.1, 37.3], 225: [225, 9.1, 6.5, 43.1], 250: [250, 9.7, 6.9, 51.0], 300: [250, 10.6, 7.6, 58.8], 350: [250, 11.6, 8.3, 67.4], 400: [250, 12.7, 9.1, 77.4], 450: [250, 13.7, 9.8, 87.2] },
+    ISMC: { 75: [40, 7.3, 4.4, 6.8], 100: [50, 7.5, 4.7, 9.2], 125: [65, 8.1, 5.0, 12.7], 150: [75, 9.0, 5.4, 16.4], 175: [75, 10.2, 5.7, 19.1], 200: [75, 11.4, 6.1, 22.1], 225: [80, 12.4, 6.4, 25.9], 250: [80, 14.1, 7.1, 30.4], 300: [90, 13.6, 7.6, 35.8], 350: [100, 13.5, 8.1, 42.1], 400: [100, 15.3, 8.6, 49.4] },
+    ISLC: { 75: [40, 6.0, 3.7, 5.7], 100: [50, 6.4, 4.0, 7.9], 125: [65, 6.6, 4.4, 10.7], 150: [75, 7.8, 4.8, 14.4], 175: [75, 9.5, 5.1, 17.6], 200: [75, 10.8, 5.5, 20.6], 225: [90, 10.2, 5.8, 24.0], 250: [100, 10.7, 6.1, 28.0], 300: [100, 11.6, 6.7, 33.1], 350: [100, 12.5, 7.4, 38.8], 400: [100, 14.0, 8.0, 45.7] }
+  };
+  function num(v) { var m = String(v == null ? "" : v).replace(/,/g, "").match(/-?\d+(?:\.\d+)?/); return m ? +m[0] : NaN; }
+  function fmtN(v, d) { if (!isFinite(v)) return ""; var s = (+v).toFixed(d || 0), p = s.split("."); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ","); return p.join("."); }
+  function nx(v) { return String(+(+v).toFixed(2)); }
+
+  // a section name as written on drawings -> kind, size for drawing and kg/m
+  function parseSection(raw) {
+    var s = String(raw || "").toUpperCase().replace(/[\u00d7*]/g, "X").replace(/\s+/g, " ").trim(), m, o = null;
+    var over = s.match(/@\s*(\d+(?:\.\d+)?)\s*KG/); // "ISHB 150 @ 30.6 KG/M"
+    if ((m = s.match(/^(SHS|RHS|BOX)\s*-?\s*(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?/))) {
+      var H = +m[2], B = m[4] ? +m[3] : +m[2], t = m[4] ? +m[4] : +m[3];
+      // IS 4923: outer corner radius 2t, inner t
+      var A = 2 * t * (H + B - 2 * t) - (4 - Math.PI) * (4 * t * t - t * t);
+      o = { kind: "hollow", name: (m[1] === "BOX" ? (H === B ? "SHS" : "RHS") : m[1]) + " " + nx(H) + "x" + nx(B) + "x" + nx(t), D: H, B: B, t: t, kgm: A * RHO, src: "IS 4923" };
+    } else if ((m = s.match(/^(?:CHS|PIPE|TUBE)\s*-?\s*(\d+(?:\.\d+)?)\s*(?:OD)?\s*X\s*(\d+(?:\.\d+)?)/))) {
+      var Dd = +m[1], tt = +m[2];
+      o = { kind: "chs", name: "CHS " + nx(Dd) + "x" + nx(tt), D: Dd, B: Dd, t: tt, kgm: Math.PI * (Dd - tt) * tt * RHO, src: "IS 1161" };
+    } else if ((m = s.match(/^(?:ISA|L|ANGLE)\s*-?\s*(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)/))) {
+      var a = +m[1], b = +m[2], ta = +m[3];
+      o = { kind: "angle", name: "ISA " + nx(a) + "x" + nx(b) + "x" + nx(ta), D: a, B: b, t: ta, kgm: (a + b - ta) * ta * RHO, src: "IS 808" };
+    } else if ((m = s.match(/^(ISMB|ISLB|ISJB|ISHB|ISWB|ISMC|ISLC|ISJC|MB|MC|NPB|WPB)\s*-?\s*(\d+)/))) {
+      var fam = m[1] === "MB" ? "ISMB" : m[1] === "MC" ? "ISMC" : m[1], d = +m[2], r = ROLLED[fam] && ROLLED[fam][d];
+      o = { kind: /C$/.test(fam) ? "C" : "I", name: fam + " " + d, D: d, B: r ? r[0] : d / 2, tf: r ? r[1] : d / 25, tw: r ? r[2] : d / 40, kgm: r ? r[3] : NaN, src: r ? "IS 808" : "" };
+    } else if ((m = s.match(/^(?:FLAT|FL|PL|PLATE)\s*\.?\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?(?:\s*X\s*(\d+(?:\.\d+)?))?/))) {
+      // as a member: FLAT 50x6 (width x thk); PL 20 alone is a plate thickness
+      if (m[2] && !m[3]) { var w = Math.max(+m[1], +m[2]), th = Math.min(+m[1], +m[2]); o = { kind: "flat", name: "FLAT " + nx(w) + "x" + nx(th), D: w, B: th, t: th, kgm: w * th * RHO, src: "calc." }; }
+      else o = { kind: "plate", name: "PL " + nx(m[1]), D: +m[1], B: +m[1], t: +m[1], kgm: NaN, src: "" };
+    }
+    if (!o) o = { kind: "?", name: String(raw || "").trim(), D: 200, B: 100, kgm: NaN, src: "" };
+    if (over) { o.kgm = +over[1]; o.src = "as written"; }
+    return o;
+  }
+  function plateKg(p) { var b = num(p.b), l = num(p.l), t = num(p.t); if (!(b > 0 && l > 0 && t > 0)) return NaN; return b * l * t * RHO / 1000 * (/TRI/i.test(p.shape || "") ? 0.5 : 1); }
+
+  // ---------------- reading the GA ----------------
+  var MARKRE = /^[A-Z]{1,4}\d{0,3}[A-Z]{0,2}$/;
+  function readGA(texts, segs) {
+    segs = segs || [];
+    var T = texts.filter(function (t) { return t.s && t.s.trim() && Math.abs(t.rot || 0) < 0.05; }).map(function (t) {
+      var s = String(t.s).replace(/%%[uUoO]/g, "").replace(/\s+/g, " ").trim();
+      return { s: s, u: s.toUpperCase(), x: t.cx - s.length * t.h * 0.42, cx: t.cx, y: t.cy, h: t.h || 1 };
+    });
+    var notes = [], members = [], seen = {};
+    // member schedules: a MARK heading with a SECTION heading on the same line
+    T.filter(function (t) { return /^MARK\.?$/.test(t.u); }).forEach(function (mk) {
+      var line = T.filter(function (t) { return Math.abs(t.y - mk.y) < mk.h * 0.7 && t.x >= mk.x - mk.h && t.x < mk.x + 160 * mk.h; });
+      if (!line.some(function (t) { return /SECTION|PROFILE/.test(t.u); })) return;
+      var H = line.map(function (t) {
+        var u = t.u, k = /^MARK/.test(u) ? "mark" : /UNIT\s*WT|KG\s*\/\s*M|WT\.?\s*\/\s*M|UNIT/.test(u) ? "unit" : /SECTION|PROFILE|SIZE/.test(u) ? "sec" : /LOCATION|GRID|POSITION/.test(u) ? "loc" :
+          /LENGTH|\bLG\b/.test(u) ? "len" : /^NOS|^QTY|QUANT|^NO\b|NUMBER/.test(u) ? "nos" : /WEIGHT|^WT|TOTAL/.test(u) ? "wt" : /REF|REMARK|DETAIL/.test(u) ? "ref" : /MEMBER|DESC|NAME|TYPE|ELEMENT/.test(u) ? "desc" : "";
+        return { k: k, x: t.x, cx: t.cx, u: u };
+      }).filter(function (c) { return c.k; }).sort(function (a, b) { return a.x - b.x; });
+      // ruled table: vertical lines crossing the heading row give the columns; a heading names the column it sits in
+      var vx = [];
+      segs.forEach(function (g) { if (Math.abs(g[0] - g[2]) > 0.01 * mk.h) return; var lo = Math.min(g[1], g[3]), hi = Math.max(g[1], g[3]); if (lo < mk.y && hi > mk.y && hi - lo < 400 * mk.h && g[0] > mk.x - 6 * mk.h && g[0] < mk.x + 170 * mk.h) vx.push(g[0]); });
+      vx.sort(function (a, b) { return a - b; }); vx = vx.filter(function (v, i) { return !i || v - vx[i - 1] > 0.3 * mk.h; });
+      var ruled = vx.length >= 3;
+      if (ruled) H.forEach(function (c) { c.x = vx.filter(function (v) { return v <= c.cx; }).pop(); if (c.x === undefined) c.x = vx[0] - 1; });
+      if (ruled) H = H.filter(function (c, i) { return !H.some(function (d, j) { return j < i && d.x === c.x; }); });
+      var lenM = H.some(function (c) { return c.k === "len" && /\(\s*M\s*\)|\bMTR|\bM\b(?!M)/.test(c.u); });
+      var x0 = mk.x - 3 * mk.h, x1 = H[H.length - 1].x + 25 * mk.h;
+      if (ruled) { x0 = vx[0] - 0.5 * mk.h; x1 = vx[vx.length - 1]; }
+      var below = T.filter(function (t) { return t.y < mk.y - mk.h * 0.6 && t.y > mk.y - 400 * mk.h && (ruled ? t.cx >= x0 && t.cx <= x1 : t.x >= x0 && t.x <= x1); }).sort(function (a, b) { return b.y - a.y; });
+      var rows = [], cur = null;
+      below.forEach(function (t) { if (cur && Math.abs(cur.y - t.y) < t.h * 0.55) cur.c.push(t); else { cur = { y: t.y, c: [t] }; rows.push(cur); } });
+      var got = [], lastY = mk.y, gap = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (r.c.some(function (t) { return /TOTAL|ADD PLATES|NOTE/.test(t.u); })) break;
+        var g = lastY - r.y; if (gap && g > gap * 3.2) break; if (!gap && got.length) gap = g;
+        var cell = {};
+        r.c.sort(function (a, b) { return a.x - b.x; }).forEach(function (t) {
+          var best = null; H.forEach(function (c) { if (ruled ? c.x <= t.cx : c.x <= t.x + 1.6 * t.h) best = c; });
+          if (best) cell[best.k] = cell[best.k] ? cell[best.k] + " " + t.s : t.s;
+        });
+        if (!cell.mark || !MARKRE.test(cell.mark.toUpperCase().replace(/\s/g, "")) || !cell.sec) { if (got.length) break; else continue; }
+        lastY = r.y; got.push(cell);
+      }
+      got.forEach(function (c) {
+        var mark = c.mark.toUpperCase().replace(/\s/g, "");
+        if (seen[mark]) return; seen[mark] = 1;
+        var L = num(c.len); if (lenM || (L > 0 && L < 60)) L = L * 1000;
+        members.push({ mark: mark, desc: (c.desc || "").toUpperCase(), sec: parseSection(c.sec).kind === "?" ? c.sec : parseSection(c.sec).name, len: isFinite(L) ? Math.round(L) : "", nos: isFinite(num(c.nos)) ? num(c.nos) : "", loc: c.loc || "", ref: (c.ref || "").toUpperCase(), gaWt: num(c.unit), endA: "", endB: "" });
+      });
+      if (got.length) notes.push("member schedule: " + got.length + " rows");
+    });
+    // plate callouts: "CP1-RP1 : PL 600x600x20", "EP3:PL 500x450x20", "BP1 - PL 600X400X20"
+    var plates = [], pseen = {};
+    var PRE = /^([A-Z]{1,4}\d{1,3}[A-Z]?(?:\s*[-\/&,]\s*[A-Z]{1,4}\d{1,3}[A-Z]?)*)\s*[:\-]?\s*(?:PL\.?|PLATE)\s*(\d+(?:\.\d+)?)\s*[X*\u00d7]\s*(\d+(?:\.\d+)?)\s*[X*\u00d7]\s*(\d+(?:\.\d+)?)/;
+    T.forEach(function (t) {
+      var m = t.u.match(PRE); if (!m) return;
+      var holes = "", best = 1e9;
+      T.forEach(function (q) {
+        var d = Math.hypot(q.cx - t.cx, q.y - t.y); if (d > 14 * t.h || d >= best) return;
+        var a = q.u.match(/(\d+)\s*-\s*(?:%%C|\u00d8|DIA\.?\s*)\s*(\d+)/), b = q.u.match(/(\d+)\s*(?:NOS\.?\s*)?-?\s*M\s*(\d+)/);
+        if (a) { holes = a[1] + "-" + a[2]; best = d; } else if (b && +b[2] <= 48) { holes = b[1] + "-" + (+b[2] + (+b[2] >= 27 ? 3 : 2)); best = d; }
+      });
+      m[1].split(/\s*[-\/&,]\s*/).forEach(function (mk) {
+        if (pseen[mk]) return; pseen[mk] = 1;
+        plates.push({ mark: mk, desc: "", b: m[2], l: m[3], t: m[4], nos: "", holes: holes, shape: "", on: [] });
+      });
+    });
+    // plate numbers from the REF column of the member schedule (BP2 on C1, GC1, GC2 -> 4 + 4 + 2)
+    var memberMarks = {}; members.forEach(function (m) { memberMarks[m.mark] = 1; });
+    members.forEach(function (m) {
+      (m.ref.match(/\b[A-Z]{1,4}\d{1,3}[A-Z]?\b/g) || []).forEach(function (tok) {
+        if (memberMarks[tok] || /^(DET|SEC|GR|GRID|DWG|SH|R)\d/.test(tok) && !/^(BP|CP|EP|RP|UP)/.test(tok)) return;
+        var p = plates.filter(function (x) { return x.mark === tok; })[0];
+        if (!p) { p = { mark: tok, desc: "", b: "", l: "", t: "", nos: "", holes: "", shape: "", on: [] }; plates.push(p); }
+        p.nos = (+p.nos || 0) + (+m.nos || 0); p.on.push(m.mark);
+        if (/^BP/.test(tok) && !m.endA) m.endA = tok;
+      });
+    });
+    plates.forEach(function (p) {
+      if (/^BP/.test(p.mark)) p.desc = "BASE PLATE"; else if (/^CP/.test(p.mark)) p.desc = "CAP PLATE"; else if (/^EP/.test(p.mark)) p.desc = "END PLATE";
+      else if (/^ST|^SF/.test(p.mark)) p.desc = "STIFFENER"; else if (/^G/.test(p.mark)) p.desc = "GUSSET PLATE"; else p.desc = "PLATE";
+      if (p.on.length) p.desc += " (" + p.on.join(", ") + ")";
+    });
+    // no schedule: list the sections written on the GA so the table can be filled
+    if (!members.length) {
+      var secs = {};
+      T.forEach(function (t) { var p = parseSection(t.u); if (p.kind !== "?" && p.kind !== "plate" && isFinite(p.kgm)) secs[p.name] = 1; });
+      Object.keys(secs).forEach(function (s, i) { members.push({ mark: "M" + (i + 1), desc: "", sec: s, len: "", nos: "", loc: "", ref: "", gaWt: NaN, endA: "", endB: "" }); });
+      if (members.length) notes.push("no member schedule found; sections listed from the drawing, lengths and numbers to be filled");
+    }
+    return { members: members, plates: plates, notes: notes };
+  }
+
+  // ---------------- quantities ----------------
+  function compute(D) {
+    var wast = isFinite(+D.wastage) ? +D.wastage : 5, flags = [];
+    var mem = D.members.filter(function (m) { return m.mark || m.sec; }).map(function (m) {
+      var p = parseSection(m.sec), kgm = isFinite(num(m.kgm)) && String(m.kgm).trim() !== "" ? num(m.kgm) : p.kgm;
+      var L = num(m.len), n = num(m.nos), wpc = kgm * L / 1000;
+      if (!isFinite(kgm)) flags.push(m.mark + ": unit weight of " + (m.sec || "section") + " not known, type kg/m");
+      if (!(L > 0)) flags.push(m.mark + ": length missing");
+      if (!(n > 0)) flags.push(m.mark + ": number missing");
+      if (isFinite(m.gaWt) && isFinite(kgm) && Math.abs(m.gaWt - kgm) > Math.max(0.15, kgm * 0.02)) flags.push(m.mark + ": GA unit wt " + m.gaWt + " kg/m, IS table " + kgm.toFixed(2));
+      return { m: m, sec: p, kgm: kgm, L: L, n: n, wpc: wpc, tot: wpc * n };
+    });
+    var pl = D.plates.filter(function (p) { return p.mark; }).map(function (p) {
+      var w = plateKg(p), n = num(p.nos);
+      if (!isFinite(w)) flags.push(p.mark + ": plate size not given");
+      if (!(n > 0)) flags.push(p.mark + ": plate numbers missing");
+      return { p: p, wpc: w, n: n, tot: w * n };
+    });
+    var sum = function (a) { return a.reduce(function (s, x) { return s + (isFinite(x.tot) ? x.tot : 0); }, 0); };
+    var tm = sum(mem), tp = sum(pl), net = tm + tp, add = net * wast / 100;
+    // section-wise and thickness-wise totals
+    var bySec = {};
+    mem.forEach(function (x) { var k = x.sec.name || x.m.sec; bySec[k] = bySec[k] || { len: 0, kg: 0 }; bySec[k].len += (x.L * x.n) / 1000 || 0; bySec[k].kg += isFinite(x.tot) ? x.tot : 0; });
+    var byThk = {};
+    pl.forEach(function (x) { var k = "PL " + nx(num(x.p.t) || 0); byThk[k] = byThk[k] || { area: 0, kg: 0 }; byThk[k].area += (num(x.p.b) * num(x.p.l) / 1e6 * (/TRI/i.test(x.p.shape) ? 0.5 : 1) * x.n) || 0; byThk[k].kg += isFinite(x.tot) ? x.tot : 0; });
+    return { mem: mem, pl: pl, tm: tm, tp: tp, net: net, wast: wast, add: add, gross: net + add, bySec: bySec, byThk: byThk, flags: flags };
+  }
+
+  // ---------------- drawing helpers ----------------
+  function L(P, x0, y0, x1, y1, ly, col) { P.lines.push(Object.assign([x0, y0, x1, y1], { ly: ly, col: col })); }
+  function txt(P, s, x, y, h, al, ly, opt) { opt = opt || {}; P.texts.push({ s: String(s), x: x, y: y, h: h, wf: opt.wf || 1, al: al || "L", va: opt.va || "B", rot: opt.rot || 0, st: ST, ly: ly || LY.txt, u: !!opt.u }); }
+  function rect(P, x, y, w, h, ly) { P.plines.push({ pts: [[x, y, 0], [x + w, y, 0], [x + w, y + h, 0], [x, y + h, 0]], c: true, ly: ly || LY.pl }); }
+  function dashed(P, x0, y0, x1, y1, ly, pat) { // centre line (long-short) or hidden line drawn as short lines
+    var len = Math.hypot(x1 - x0, y1 - y0); if (len < 1e-6) return; var ux = (x1 - x0) / len, uy = (y1 - y0) / len, p = 0, i = 0;
+    while (p < len) { var a = pat[i % pat.length], e = Math.min(p + a, len); if (i % 2 === 0) L(P, x0 + ux * p, y0 + uy * p, x0 + ux * e, y0 + uy * e, ly); p = e; i++; }
+  }
+  function centre(P, x0, y0, x1, y1) { dashed(P, x0, y0, x1, y1, LY.cen, [6, 1, 1, 1]); }
+  function hidden(P, x0, y0, x1, y1) { dashed(P, x0, y0, x1, y1, LY.hid, [1.5, 0.8]); }
+  function tw(s, h) { return String(s).replace(/%%./g, "x").length * h * 0.78; }
+  // horizontal dimension: extension lines from y0 to the dimension line at yd
+  function dimH(P, xa, xb, y0, yd, label, h) {
+    h = h || 2; var up = yd < y0 ? -1 : 1;
+    L(P, xa, y0 + up * 0.8, xa, yd + up * 1, LY.dim); L(P, xb, y0 + up * 0.8, xb, yd + up * 1, LY.dim); L(P, xa, yd, xb, yd, LY.dim);
+    var a = Math.min(1.4, (xb - xa) / 3);
+    L(P, xa, yd, xa + a, yd - 0.35, LY.dim); L(P, xa, yd, xa + a, yd + 0.35, LY.dim); L(P, xb, yd, xb - a, yd - 0.35, LY.dim); L(P, xb, yd, xb - a, yd + 0.35, LY.dim);
+    var w = tw(label, h), cx = (xa + xb) / 2; if (w > xb - xa - 1) cx = xb + w / 2 + 1.5;
+    txt(P, label, cx, yd - 0.7, h, "C", LY.dim);
+  }
+  function dimV(P, ya, yb, x0, xd, label, h) {
+    h = h || 2; var sd = xd < x0 ? -1 : 1;
+    L(P, x0 + sd * 0.8, ya, xd + sd * 1, ya, LY.dim); L(P, x0 + sd * 0.8, yb, xd + sd * 1, yb, LY.dim); L(P, xd, ya, xd, yb, LY.dim);
+    var a = Math.min(1.4, (yb - ya) / 3);
+    L(P, xd, ya, xd - 0.35, ya + a, LY.dim); L(P, xd, ya, xd + 0.35, ya + a, LY.dim); L(P, xd, yb, xd - 0.35, yb - a, LY.dim); L(P, xd, yb, xd + 0.35, yb - a, LY.dim);
+    txt(P, label, xd - 0.7, (ya + yb) / 2, h, "C", LY.dim, { rot: 90 });
+  }
+  function leader(P, x, y, tx, ty, label, h) { L(P, x, y, tx, ty, LY.txt); L(P, tx, ty, tx + (tx >= x ? 3 : -3), ty, LY.txt); txt(P, label, tx + (tx >= x ? 4 : -4), ty + 0.8, h || 2.2, tx >= x ? "L" : "R"); }
+  function pickScale(len, room, list) { list = list || [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]; for (var i = 0; i < list.length; i++) if (len / list[i] <= room) return list[i]; return list[list.length - 1]; }
+  function title(P, s, sub, cx, y) {
+    txt(P, s, cx, y, 3.6, "C", LY.txt, { u: true });
+    if (sub) txt(P, sub, cx, y + 4.6, 2.2, "C");
+  }
+
+  // cross-section of a member, centred at (cx, cy), at 1:s
+  function profile(P, sec, cx, cy, s) {
+    var D = sec.D / s, B = sec.B / s, t = (sec.t || 0) / s;
+    if (sec.kind === "hollow") { rect(P, cx - B / 2, cy - D / 2, B, D); if (t > 0.25) rect(P, cx - B / 2 + t, cy - D / 2 + t, B - 2 * t, D - 2 * t); }
+    else if (sec.kind === "chs") { P.circles.push({ x: cx, y: cy, r: D / 2, ly: LY.pl }); if (t > 0.25) P.circles.push({ x: cx, y: cy, r: D / 2 - t, ly: LY.pl }); }
+    else if (sec.kind === "I") {
+      var f = Math.max(sec.tf / s, 0.3), w = Math.max(sec.tw / s, 0.3), x = cx - B / 2, y = cy - D / 2;
+      P.plines.push({ pts: [[x, y], [x + B, y], [x + B, y + f], [cx + w / 2, y + f], [cx + w / 2, y + D - f], [x + B, y + D - f], [x + B, y + D], [x, y + D], [x, y + D - f], [cx - w / 2, y + D - f], [cx - w / 2, y + f], [x, y + f]].map(function (q) { return [q[0], q[1], 0]; }), c: true, ly: LY.pl });
+    } else if (sec.kind === "C") {
+      var f2 = Math.max(sec.tf / s, 0.3), w2 = Math.max(sec.tw / s, 0.3), x2 = cx - B / 2, y2 = cy - D / 2;
+      P.plines.push({ pts: [[x2, y2], [x2 + B, y2], [x2 + B, y2 + f2], [x2 + w2, y2 + f2], [x2 + w2, y2 + D - f2], [x2 + B, y2 + D - f2], [x2 + B, y2 + D], [x2, y2 + D]].map(function (q) { return [q[0], q[1], 0]; }), c: true, ly: LY.pl });
+    } else if (sec.kind === "angle") {
+      var x3 = cx - B / 2, y3 = cy - D / 2, t3 = Math.max(t, 0.3);
+      P.plines.push({ pts: [[x3, y3], [x3 + t3, y3], [x3 + t3, y3 + D - t3], [x3 + B, y3 + D - t3], [x3 + B, y3 + D], [x3, y3 + D]].map(function (q) { return [q[0], q[1], 0]; }), c: true, ly: LY.pl });
+    } else rect(P, cx - B / 2, cy - D / 2, B, D);
+    centre(P, cx - B / 2 - 2, cy, cx + B / 2 + 2, cy); centre(P, cx, cy - D / 2 - 2, cx, cy + D / 2 + 2);
+  }
+
+  // one member: elevation with end plates, cross-section, title. Returns the size; draws only when P is given.
+  function memberBlock(x, plates, P0, ox, oy) {
+    var P = P0 || C.makePrims(), m = x.m, sec = x.sec, Lmm = x.L > 0 ? x.L : 1000;
+    var pm = {}; plates.forEach(function (p) { pm[p.p.mark] = p.p; });
+    var s = pickScale(Lmm, Lmm > 9000 ? 520 : 320), Lp = Lmm / s, Dp = Math.max(sec.D / s, 2);
+    var plate = function (mk) { var p = pm[(mk || "").toUpperCase().trim()]; if (!p) return null; var b = num(p.b), t = num(p.t); return { mk: p.mark, h: Math.max((b > 0 ? b : sec.D * 1.5) / s, Dp), t: Math.max((t > 0 ? t : 12) / s, 0.5) }; };
+    var pa = plate(m.endA), pb = plate(m.endB);
+    var ext = Math.max(Dp, pa ? pa.h : 0, pb ? pb.h : 0);
+    var x0 = ox + 6 + (pa ? pa.t : 0), yc = oy + 12 + ext / 2, yt = yc - Dp / 2;
+    rect(P, x0, yt, Lp, Dp);
+    var t = (sec.t || sec.tf || 0) / s;
+    if ((sec.kind === "hollow" || sec.kind === "chs") && t > 0.35) { hidden(P, x0, yt + t, x0 + Lp, yt + t); hidden(P, x0, yt + Dp - t, x0 + Lp, yt + Dp - t); }
+    if (sec.kind === "I" || sec.kind === "C") { var f = Math.max(sec.tf / s, 0.25); L(P, x0, yt + f, x0 + Lp, yt + f, LY.thin); L(P, x0, yt + Dp - f, x0 + Lp, yt + Dp - f, LY.thin); }
+    centre(P, x0 - 4 - (pa ? pa.t : 0), yc, x0 + Lp + 4 + (pb ? pb.t : 0), yc);
+    var lab = sec.name || m.sec;
+    if (Dp > 4.5) txt(P, lab, x0 + Lp / 2, yc - 0.6, 2.4, "C"); else txt(P, lab, x0 + Lp / 2, yt - 1.2, 2.4, "C");
+    if (pa) { rect(P, x0 - pa.t, yc - pa.h / 2, pa.t, pa.h); leader(P, x0 - pa.t / 2, yc - pa.h / 2, x0 + 8, yc - ext / 2 - 6, pa.mk); }
+    if (pb) { rect(P, x0 + Lp, yc - pb.h / 2, pb.t, pb.h); leader(P, x0 + Lp + pb.t / 2, yc - pb.h / 2, x0 + Lp - 8, yc - ext / 2 - 6, pb.mk); }
+    // overall length
+    var yd = yc + ext / 2 + 6;
+    dimH(P, x0, x0 + Lp, yc + Dp / 2, yd, fmtN(Lmm), 2.2);
+    if (pa || pb) dimH(P, x0 - (pa ? pa.t : 0), x0 + Lp + (pb ? pb.t : 0), yc + ext / 2, yd + 6, fmtN(Lmm + (pa ? num(pm[pa.mk].t) || 0 : 0) + (pb ? num(pm[pb.mk].t) || 0 : 0)) + " (OVER PLATES)", 2);
+    // section
+    var ss = pickScale(Math.max(sec.D, sec.B), 32, [2, 2.5, 4, 5, 10, 15, 20, 25]), sx = x0 + Lp + (pb ? pb.t : 0) + 14 + sec.B / ss / 2;
+    profile(P, sec, sx, yc, ss);
+    var sB = sec.B / ss, sD = sec.D / ss;
+    dimH(P, sx - sB / 2, sx + sB / 2, yc - sD / 2, yc - sD / 2 - 4, nx(sec.B), 1.8);
+    dimV(P, yc - sD / 2, yc + sD / 2, sx + sB / 2, sx + sB / 2 + 4, nx(sec.D), 1.8);
+    txt(P, "SECTION", sx, yc + Math.max(sD, ext) / 2 + 5, 2.2, "C", LY.txt, { u: true });
+    txt(P, "SCALE 1:" + ss, sx, yc + Math.max(sD, ext) / 2 + 8.4, 1.8, "C");
+    var right = Math.max(sx + sB / 2 + 10, sx + tw("SCALE 1:" + ss, 1.8) / 2);
+    var W = right - ox, ty = Math.max(yd + (pa || pb ? 12 : 7), yc + Math.max(sD, ext) / 2 + 15);
+    var name = (m.desc ? m.desc + " " : "") + m.mark + " - " + (x.n > 0 ? x.n : "?") + " NOS";
+    var sub = [lab, "CUT LENGTH " + fmtN(Lmm), isFinite(x.wpc) ? "WT/PC " + fmtN(x.wpc, 1) + " kg" : "", m.loc ? "AT " + String(m.loc).toUpperCase() : "", "SCALE 1:" + s].filter(Boolean).join("   ");
+    W = Math.max(W, tw(sub, 2.2) + 8, tw(name, 3.6) + 8);
+    title(P, name, sub, ox + Math.max(6 + (Lp + (pa ? pa.t : 0) + (pb ? pb.t : 0)) / 2, Math.max(tw(sub, 2.2), tw(name, 3.6)) / 2 + 2), ty);
+    return { w: W, h: ty + 6.5 - oy };
+  }
+
+  // one plate: outline, holes, sizes, title
+  function plateBlock(x, P0, ox, oy) {
+    var P = P0 || C.makePrims(), p = x.p, b = num(p.b), l = num(p.l), t = num(p.t);
+    if (!(b > 0 && l > 0)) { b = b > 0 ? b : 300; l = l > 0 ? l : 300; }
+    var s = pickScale(Math.max(b, l), 70, [2.5, 5, 10, 15, 20, 25]), W = b / s, H = l / s, x0 = ox + 12, y0 = oy + 9;
+    var tri = /TRI/i.test(p.shape || "");
+    if (tri) P.plines.push({ pts: [[x0, y0, 0], [x0, y0 + H, 0], [x0 + W, y0 + H, 0]], c: true, ly: LY.pl });
+    else rect(P, x0, y0, W, H);
+    var hm = String(p.holes || "").match(/(\d+)\s*-\s*(?:%%C|\u00d8)?\s*(\d+)/), n = hm ? +hm[1] : 0, d = hm ? +hm[2] : 0;
+    if (n && !tri) {
+      var e = Math.min(b, l) >= 200 ? 50 : Math.max(1.5 * d, 30), pts = [];
+      var xs = function (k) { var a = []; for (var i = 0; i < k; i++) a.push(k === 1 ? b / 2 : e + (b - 2 * e) * i / (k - 1)); return a; };
+      var ys = function (k) { var a = []; for (var i = 0; i < k; i++) a.push(k === 1 ? l / 2 : e + (l - 2 * e) * i / (k - 1)); return a; };
+      if (n === 1) pts = [[b / 2, l / 2]];
+      else if (n === 2) pts = b >= l ? [[e, l / 2], [b - e, l / 2]] : [[b / 2, e], [b / 2, l - e]];
+      else if (n === 4) pts = [[e, e], [b - e, e], [e, l - e], [b - e, l - e]];
+      else if (n % 2 === 0) { var k = n / 2; (b >= l ? xs(k).map(function (u) { return [[u, e], [u, l - e]]; }) : ys(k).map(function (v) { return [[e, v], [b - e, v]]; })).forEach(function (q) { pts.push(q[0], q[1]); }); }
+      else xs(n).forEach(function (u) { pts.push([u, l / 2]); });
+      pts.forEach(function (q) { var cx = x0 + q[0] / s, cy = y0 + q[1] / s, r = Math.max(d / 2 / s, 0.6); P.circles.push({ x: cx, y: cy, r: r, ly: LY.pl }); L(P, cx - r - 0.8, cy, cx + r + 0.8, cy, LY.cen); L(P, cx, cy - r - 0.8, cx, cy + r + 0.8, LY.cen); });
+      // hole gauge along the top
+      var gx = pts.map(function (q) { return q[0]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a2, b2) { return a2 - b2; });
+      if (gx.length > 1) { var marks = [0].concat(gx, [b]); for (var i = 0; i + 1 < marks.length; i++) if (marks[i + 1] - marks[i] > 0.5) dimH(P, x0 + marks[i] / s, x0 + marks[i + 1] / s, y0, y0 - 3, String(Math.round(marks[i + 1] - marks[i])), 1.6); }
+    }
+    dimH(P, x0, x0 + W, y0, y0 - (n && !tri ? 7 : 3.5), nx(b), 2);
+    dimV(P, y0, y0 + H, x0, x0 - 5, nx(l), 2);
+    var cx2 = x0 + W / 2, ty = y0 + H + 7;
+    var name = p.mark + " : PL " + nx(b) + "x" + nx(l) + "x" + (t > 0 ? nx(t) : "?") + (tri ? " TRI." : "") + " - " + (x.n > 0 ? x.n : "?") + " NOS";
+    var sub = (n ? n + "-%%C" + d + " HOLES. " : "") + "SCALE 1:" + s;
+    title(P, name, sub, cx2, ty);
+    var w = Math.max(W + 16, tw(name, 3.6) + 4, tw(sub, 2.2) + 4);
+    return { w: w + Math.max(0, (tw(name, 3.6) - W) / 2 - 10), h: ty + 6.5 - oy };
+  }
+
+  // a ruled table: cols [{h:heading, w:width, al}], rows of strings; bold rows by flag
+  function tableBlock(tt, cols, rows, P0, ox, oy, foot) {
+    var P = P0 || C.makePrims(), RH = 5, HH = 7, W = cols.reduce(function (a, c) { return a + c.w; }, 0);
+    txt(P, tt, ox, oy + 3.5, 3, "L", LY.txt, { u: true });
+    var y = oy + 6, xs = [ox]; cols.forEach(function (c) { xs.push(xs[xs.length - 1] + c.w); });
+    L(P, ox, y, ox + W, y, LY.tab); L(P, ox, y + HH, ox + W, y + HH, LY.tab);
+    cols.forEach(function (c, i) { txt(P, c.h, xs[i] + c.w / 2, y + HH / 2 + 0.75, 2, "C"); });
+    var yy = y + HH;
+    rows.forEach(function (r) {
+      var cells = r.c || r;
+      cells.forEach(function (v, i) { if (v === "" || v == null) return; var c = cols[i], al = c.al || "L"; txt(P, v, al === "R" ? xs[i + 1] - 1.2 : al === "C" ? xs[i] + c.w / 2 : xs[i] + 1.2, yy + RH / 2 + 0.75, 2, al); });
+      yy += RH; L(P, ox, yy, ox + W, yy, r.bold ? LY.tab : LY.tab);
+    });
+    xs.forEach(function (x, i) { L(P, x, y, x, yy, LY.tab); });
+    var h = yy - oy;
+    (foot || []).forEach(function (f, i) { txt(P, f, ox, yy + 4 + i * 3.6, 1.9); h = yy + 5 + i * 3.6 - oy; });
+    return { w: W, h: h + 2 };
+  }
+  function bomRows(Q) {
+    var rows = [];
+    Q.mem.forEach(function (x) { rows.push([x.m.mark, (x.m.desc || "").slice(0, 26), x.sec.name || x.m.sec, fmtN(x.L), isFinite(x.kgm) ? x.kgm.toFixed(2) : "?", x.n > 0 ? String(x.n) : "?", isFinite(x.wpc) ? fmtN(x.wpc, 2) : "", isFinite(x.tot) ? fmtN(x.tot, 1) : ""]); });
+    rows.push({ c: ["", "TOTAL - MEMBERS", "", "", "", "", "", fmtN(Q.tm, 1)], bold: 1 });
+    Q.pl.forEach(function (x) { var p = x.p; rows.push([p.mark, (p.desc || "PLATE").slice(0, 26), "PL " + (num(p.t) || "?"), (num(p.b) || "?") + "x" + (num(p.l) || "?") + (/TRI/i.test(p.shape) ? " TRI." : ""), "", x.n > 0 ? String(x.n) : "?", isFinite(x.wpc) ? fmtN(x.wpc, 2) : "", isFinite(x.tot) ? fmtN(x.tot, 1) : ""]); });
+    if (Q.pl.length) rows.push({ c: ["", "TOTAL - PLATES", "", "", "", "", "", fmtN(Q.tp, 1)], bold: 1 });
+    rows.push({ c: ["", "NET TOTAL", "", "", "", "", "", fmtN(Q.net, 1)], bold: 1 });
+    rows.push({ c: ["", "ADD " + Q.wast + "% CUTTING / WASTAGE", "", "", "", "", "", fmtN(Q.add, 1)] });
+    rows.push({ c: ["", "GROSS TOTAL (" + (Q.gross / 1000).toFixed(3) + " MT)", "", "", "", "", "", fmtN(Q.gross, 1)], bold: 1 });
+    return rows;
+  }
+  var BOMCOLS = [{ h: "MARK", w: 16 }, { h: "DESCRIPTION", w: 50 }, { h: "SECTION", w: 32 }, { h: "LENGTH / SIZE", w: 24, al: "R" }, { h: "kg/m", w: 14, al: "R" }, { h: "NOS", w: 11, al: "R" }, { h: "WT/PC (kg)", w: 20, al: "R" }, { h: "TOTAL (kg)", w: 22, al: "R" }];
+  function summaryRows(Q) {
+    var rows = [];
+    Object.keys(Q.bySec).forEach(function (k) { rows.push([k, fmtN(Q.bySec[k].len, 2) + " m", fmtN(Q.bySec[k].kg, 1)]); });
+    Object.keys(Q.byThk).sort(function (a, b) { return num(a) - num(b); }).forEach(function (k) { rows.push([k, fmtN(Q.byThk[k].area, 2) + " m2", fmtN(Q.byThk[k].kg, 1)]); });
+    rows.push({ c: ["NET TOTAL", "", fmtN(Q.net, 1)], bold: 1 });
+    rows.push({ c: ["GROSS (+" + Q.wast + "%)", "", fmtN(Q.gross, 1)], bold: 1 });
+    return rows;
+  }
+  var SUMCOLS = [{ h: "SECTION / PLATE", w: 36 }, { h: "LENGTH / AREA", w: 26, al: "R" }, { h: "WEIGHT (kg)", w: 24, al: "R" }];
+
+  // ---------------- notes on the sheet ----------------
+  var GEN_NOTES = ["1) ALL DIMENSIONS ARE IN MM UNLESS NOTED OTHERWISE.", "2) WRITTEN DIMENSIONS ARE TO BE FOLLOWED. DO NOT SCALE.", "3) ALL WELDS ARE 6 MM FILLET CONTINUOUS UNLESS NOTED.",
+    "4) ALL CONNECTIONS FULLY WELDED AFTER BOLTING.", "5) STRUCTURAL STEEL TO IS 2062 (LATEST).", "6) FABRICATION TO IS 800 & IS 816 (LATEST).", "7) SHAPES AND SIZES OF GUSSETS AND LENGTHS OF INCLINED",
+    "   MEMBERS TO BE VERIFIED FROM FULL SCALE LAYOUT.", "8) BOLTS CLASS 8.8 UNLESS NOTED.", "9) ELECTRODES TO BE BAKED IN OVEN BEFORE USE.", "10) ELECTRODES 3.2 MM DIA., GRADE E6013.",
+    "11) ONLY D.C. CURRENT FOR ALL FABRICATION WORK.", "12) GUSSET PLATES MIN. 8 MM THICK UNLESS NOTED.", "13) SHOP CONNECTIONS WELDED; SITE CONNECTIONS BOLTED.",
+    "14) TWO COATS OF PROTECTIVE PAINT BEFORE ERECTION OVER", "    ONE COAT OF ZINC CHROMATE PRIMER, MIN. 125 MICRONS.", "15) CONTRACTOR TO VERIFY ALL DIMENSIONS AT SITE BEFORE FABRICATION.",
+    "16) SHS / RHS YST 210 (IS 4923); PLATES E250 (IS 2062)."];
+  var FAB_NOTES = "A) CUT LENGTHS ARE AS PER GA. ADD SAW KERF AND WELD SHRINKAGE.\nB) DRILL ALL HOLES. NO GAS CUT HOLES.\nC) HOLES: M16 - %%C18, M20 - %%C22, M24 - %%C26.\nD) SEAL OPEN TUBE ENDS WITH END PLATES, WELDED ALL ROUND.\nE) STAMP PIECE MARK ON EVERY ASSEMBLY.\nF) UNIT WEIGHTS AS IS 808 / IS 4923. WASTAGE AS BILL OF MATERIAL.";
+  function drawNotes(P, sx, f) {
+    var x = sx + 4, y = 22, w = 170;
+    txt(P, "GENERAL NOTES :-", x, y, 4.2, "L", LY.txt); y += 6;
+    GEN_NOTES.forEach(function (n) { txt(P, n, x, y, 2.3, "L", LY.txt); y += 4.4; });
+    y += 4; txt(P, "FABRICATION NOTES :-", x, y, 3.4, "L", LY.txt); y += 5.5;
+    String(f.fabNotes == null ? FAB_NOTES : f.fabNotes).replace(/[\u00d8\u00f8\u2300]/g, "%%C").replace(/\u00b0/g, "%%D").split("\n").forEach(function (n) {
+      var words = n.toUpperCase().split(" "), line = "";
+      words.forEach(function (wd) { if (tw(line + " " + wd, 2.3) > w && line) { txt(P, line, x, y, 2.3); y += 4.2; line = "   " + wd; } else line = line ? line + " " + wd : wd; });
+      if (line) { txt(P, line, x, y, 2.3); y += 4.4; }
+    });
+    if (f.contractor) { y += 4; txt(P, "CONTRACTOR :-", x, y, 3.3, "L", LY.txt, { u: true }); txt(P, String(f.contractor).toUpperCase(), x + 8, y + 7, 3.3); }
+  }
+
+  // ---------------- sheets ----------------
+  function build(D, f) {
+    f = f || {};
+    var Q = compute(D), SZ = C.sheetSize(), P = C.makePrims(), M = 14, AW = SZ.strip - 2 * M, AH = SZ.h - 2 * M, gx = 16, gy = 12;
+    var items = [];
+    Q.mem.forEach(function (x) { items.push(function (P2, ox, oy) { return memberBlock(x, Q.pl, P2, ox, oy); }); });
+    Q.pl.forEach(function (x) { items.push(function (P2, ox, oy) { return plateBlock(x, P2, ox, oy); }); });
+    var rows = bomRows(Q), chunk = Math.max(10, Math.floor((AH - 30) / 5));
+    for (var i = 0; i < rows.length; i += chunk) (function (part, k) {
+      items.push(function (P2, ox, oy) { return tableBlock("BILL OF MATERIAL" + (k ? " (CONTD.)" : ""), BOMCOLS, part, P2, ox, oy, k + chunk >= rows.length ? ["LENGTHS AS PER GA. PLATE WT = B x L x T x 7.85e-6 kg. WASTAGE " + Q.wast + "% ON NET."] : null); });
+    })(rows.slice(i, i + chunk), i);
+    items.push(function (P2, ox, oy) { return tableBlock("MS QUANTITY - SECTION WISE", SUMCOLS, summaryRows(Q), P2, ox, oy); });
+    var sheets = [[]], x = 0, y = 0, rowH = 0;
+    items.forEach(function (fn) {
+      var sz = fn(null, 0, 0);
+      if (x > 0 && x + sz.w > AW) { x = 0; y += rowH + gy; rowH = 0; }
+      if (y > 0 && y + sz.h > AH) { sheets.push([]); x = 0; y = 0; rowH = 0; }
+      sheets[sheets.length - 1].push({ fn: fn, x: x, y: y });
+      x += sz.w + gx; rowH = Math.max(rowH, sz.h);
+    });
+    var SW = SZ.w + 60, n = sheets.length, dm = String(f.dwg || "").match(/^(.*?)(\d+)$/);
+    sheets.forEach(function (list, k) {
+      var ox = k * SW;
+      list.forEach(function (it) { it.fn(P, ox + M + it.x, M + it.y); });
+      drawNotes(P, ox + SZ.strip, f);
+      var dwg = dm && n > 1 ? dm[1] + String(+dm[2] + k).padStart(dm[2].length, "0") : f.dwg;
+      C.drawSheet(P, ox, 0, Object.assign({}, f, { variant: "steel", sheet: (k + 1) + " OF " + n, dwg: dwg }));
+    });
+    P.w = n * SW - 60; P.h = SZ.h; P.sheets = n; P.sheetW = SZ.w; P.pitch = SW;
+    P.layerProps = Object.assign({}, SZ.layers, LPROPS); P.fonts = Object.assign({}, SZ.styles, { "F-ARIAL": "arial.ttf" });
+    return { P: P, Q: Q };
+  }
+
+  // ---------------- Excel bill of material (SheetJS), with formulas ----------------
+  function workbook(XLSX, D, f) {
+    var Q = compute(D), wb = XLSX.utils.book_new();
+    var head = [["BILL OF MATERIAL - MS QUANTITY"], [(f.project || "") + (f.job ? "   JOB NO. " + f.job : "")], [], ["MARK", "DESCRIPTION", "SECTION", "LENGTH (mm)", "NOS", "UNIT WT (kg/m)", "WT/PC (kg)", "TOTAL (kg)", "LOCATION", "UNIT WT SOURCE"]];
+    var ws = XLSX.utils.aoa_to_sheet(head), r = 5;
+    Q.mem.forEach(function (x) {
+      XLSX.utils.sheet_add_aoa(ws, [[x.m.mark, x.m.desc, x.sec.name || x.m.sec, x.L || null, x.n || null, isFinite(x.kgm) ? +x.kgm.toFixed(3) : null, { f: "IFERROR(F" + r + "*D" + r + "/1000,0)" }, { f: "G" + r + "*E" + r }, x.m.loc || "", String(x.m.kgm || "").trim() ? "typed" : x.sec.src || ""]], { origin: "A" + r }); r++;
+    });
+    var m0 = 5, m1 = r - 1, rm = r;
+    XLSX.utils.sheet_add_aoa(ws, [["", "TOTAL - MEMBERS", "", "", "", "", "", { f: "SUM(H" + m0 + ":H" + Math.max(m1, m0) + ")" }]], { origin: "A" + r }); r += 2;
+    XLSX.utils.sheet_add_aoa(ws, [["MARK", "DESCRIPTION", "THK (mm)", "B (mm)", "L (mm)", "SHAPE FACTOR", "NOS", "WT/PC (kg)", "TOTAL (kg)", "HOLES"]], { origin: "A" + r }); r++;
+    var p0 = r;
+    Q.pl.forEach(function (x) {
+      var p = x.p;
+      XLSX.utils.sheet_add_aoa(ws, [[p.mark, p.desc, num(p.t) || null, num(p.b) || null, num(p.l) || null, /TRI/i.test(p.shape) ? 0.5 : 1, x.n || null, { f: "C" + r + "*D" + r + "*E" + r + "*F" + r + "*7.85/1000000" }, { f: "H" + r + "*G" + r }, String(p.holes || "").replace(/%%C/gi, "dia ")]], { origin: "A" + r }); r++;
+    });
+    var p1 = r - 1, rp = r;
+    XLSX.utils.sheet_add_aoa(ws, [["", "TOTAL - PLATES", "", "", "", "", "", "", { f: "SUM(I" + p0 + ":I" + Math.max(p1, p0) + ")" }]], { origin: "A" + r }); r += 2;
+    var rw = r + 2;
+    XLSX.utils.sheet_add_aoa(ws, [["", "NET TOTAL (kg)", "", "", "", "", "", { f: "H" + rm + "+I" + rp }], ["", "WASTAGE (%)", "", "", "", "", "", Q.wast], ["", "ADD WASTAGE (kg)", "", "", "", "", "", { f: "H" + r + "*H" + (r + 1) + "/100" }], ["", "GROSS TOTAL (kg)", "", "", "", "", "", { f: "H" + r + "+H" + rw }], ["", "GROSS TOTAL (MT)", "", "", "", "", "", { f: "H" + (r + 3) + "/1000" }]], { origin: "A" + r });
+    r += 6;
+    XLSX.utils.sheet_add_aoa(ws, [["Unit weights: IS 808 tables for rolled sections, IS 4923 formula (outer corner radius 2t) for SHS/RHS, IS 1161 formula for CHS; plates 7850 kg/m3. Lengths and numbers as read from the GA and checked by the user. Change lengths, numbers, unit weights or plate sizes and the totals follow."]], { origin: "A" + r });
+    ws["!cols"] = [8, 30, 18, 12, 8, 14, 12, 13, 22, 14].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws, "BOM");
+    // section-wise summary with SUMIF on the BOM sheet
+    var s2 = XLSX.utils.aoa_to_sheet([["MS QUANTITY - SECTION WISE"], [], ["SECTION / PLATE", "TOTAL LENGTH (m) / AREA (m2)", "WEIGHT (kg)"]]), q = 4;
+    Object.keys(Q.bySec).forEach(function (k) {
+      XLSX.utils.sheet_add_aoa(s2, [[k, { f: "SUMPRODUCT((BOM!C" + m0 + ":C" + Math.max(m1, m0) + "=A" + q + ")*BOM!D" + m0 + ":D" + Math.max(m1, m0) + "*BOM!E" + m0 + ":E" + Math.max(m1, m0) + ")/1000" }, { f: "SUMIF(BOM!C" + m0 + ":C" + Math.max(m1, m0) + ",A" + q + ",BOM!H" + m0 + ":H" + Math.max(m1, m0) + ")" }]], { origin: "A" + q }); q++;
+    });
+    Object.keys(Q.byThk).forEach(function (k) {
+      var t = num(k);
+      XLSX.utils.sheet_add_aoa(s2, [[k, { f: "SUMPRODUCT((BOM!C" + p0 + ":C" + Math.max(p1, p0) + "=" + t + ")*BOM!D" + p0 + ":D" + Math.max(p1, p0) + "*BOM!E" + p0 + ":E" + Math.max(p1, p0) + "*BOM!F" + p0 + ":F" + Math.max(p1, p0) + "*BOM!G" + p0 + ":G" + Math.max(p1, p0) + ")/1000000" }, { f: "SUMIF(BOM!C" + p0 + ":C" + Math.max(p1, p0) + "," + t + ",BOM!I" + p0 + ":I" + Math.max(p1, p0) + ")" }]], { origin: "A" + q }); q++;
+    });
+    XLSX.utils.sheet_add_aoa(s2, [["NET TOTAL", "", { f: "SUM(C4:C" + (q - 1) + ")" }]], { origin: "A" + q });
+    s2["!cols"] = [{ wch: 22 }, { wch: 26 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, s2, "Section wise");
+    return wb;
+  }
+
+  var API = { parseSection: parseSection, readGA: readGA, compute: compute, build: build, workbook: workbook, FAB_NOTES: FAB_NOTES, plateKg: plateKg };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.FabDraw = API;
 })(this);
 
 </script>
@@ -2272,7 +2743,76 @@ if (RINGS) {
   document.getElementById("arr").value = "stack";
   const l1 = [...document.querySelectorAll(".lab")].find(x => /Excel input/.test(x.textContent)); if (l1) l1.textContent = "1 · Excel or drawing (DWG/DXF)";
 }
+// opened from the "Fabrication Drawing" menu item: steel GA in, fabrication sheets and MS quantity out
+const FAB = location.hash === "#fab", F = window.FabDraw;
+state.fab = { members: [], plates: [] };
+if (FAB) {
+  document.querySelector(".title h1").textContent = "Fabrication Drawing";
+  document.querySelector(".title p").textContent = "Reads the member schedule and plate marks of a steel GA drawing, works out the MS quantity from IS tables, and draws a fabrication sheet for every member and plate on the company A1 sheet.";
+  document.title = "Fabrication Drawing";
+  $("dropT").textContent = "Choose or drop the steel GA (.dwg or .dxf)";
+  $("dropS").textContent = "Member schedule (MARK, SECTION, LENGTH, NOS) and plate callouts like CP1 : PL 600x600x20";
+  $("file").accept = ".dwg,.dxf";
+  const l1 = [...document.querySelectorAll(".lab")].find(x => /Excel input/.test(x.textContent)); if (l1) l1.textContent = "1 · Steel GA drawing";
+  $("secList").hidden = true; $("secLay").hidden = true; $("tpl").hidden = true; $("fabOpts").hidden = false; $("pdf").hidden = false; $("xl").hidden = false;
+  $("arr").closest("div").hidden = true; $("scale").value = "1";
+  $("shOn").checked = true; $("shOn").closest("label").style.display = "none"; $("shBox").hidden = $("shFirm").hidden = false;
+  $("sh_title").placeholder = "FABRICATION DETAILS"; $("sh_steel").placeholder = "E250 (IS 2062) / YST 210 (IS 4923)";
+  ["sh_structure", "sh_live", "sh_dead", "sh_concrete", "sh_sbc"].forEach(id => { const el = $(id); el.hidden = true; document.querySelector(`label[for=${id}]`).hidden = true; });
+  let fs = {}; try { fs = JSON.parse(localStorage.getItem("cc-fab-opts") || "{}"); } catch (e) {}
+  $("fWast").value = fs.wast != null ? fs.wast : 5; $("fCon").value = fs.con || ""; $("fNotes").value = (fs.notes != null ? fs.notes : F.FAB_NOTES).replace(/%%c/gi, "\u00d8");
+  const keep = () => { try { localStorage.setItem("cc-fab-opts", JSON.stringify({ wast: $("fWast").value, con: $("fCon").value, notes: $("fNotes").value })); } catch (e) {} };
+  ["fWast", "fCon", "fNotes"].forEach(id => $(id).addEventListener("change", () => { keep(); render(); }));
+  $("fWast").addEventListener("input", () => soon());
+}
+let soonT = 0; function soon() { clearTimeout(soonT); soonT = setTimeout(render, 450); }
+const MCOLS = [["mark", "Mark", "4.5em"], ["desc", "Description", "11em"], ["sec", "Section", "10em"], ["len", "Length mm", "6em"], ["nos", "Nos", "4em"], ["endA", "Plate end A", "5.5em"], ["endB", "Plate end B", "5.5em"], ["kgm", "kg/m", "5.5em"]];
+const PCOLS = [["mark", "Mark", "4.5em"], ["desc", "Description", "13em"], ["b", "B mm", "5em"], ["l", "L mm", "5em"], ["t", "Thk", "4em"], ["nos", "Nos", "4em"], ["holes", "Holes no.-dia", "6.5em"], ["shape", "Shape", "6em"]];
+function fabTables() {
+  const E = $("fabEdit"); E.hidden = !FAB || !state.fab.members.length && !state.fab.plates.length; if (E.hidden) return;
+  const row = (k, r, i, cols) => `<tr data-k="${k}" data-i="${i}">` + cols.map(c => c[0] === "shape"
+      ? `<td><select data-f="shape"><option value="">Rect</option><option value="TRI"${/TRI/i.test(r.shape) ? " selected" : ""}>Triangle</option></select></td>`
+      : `<td><input data-f="${c[0]}" value="${esc(r[c[0]] == null ? "" : r[c[0]])}" style="min-width:${c[2]}" aria-label="${c[1]} ${esc(r.mark || i + 1)}"${c[0] === "kgm" ? ` placeholder="${(() => { const v = F.parseSection(r.sec).kgm; return isFinite(v) ? v.toFixed(2) : "?"; })()}"` : ""}></td>`).join("")
+    + `<td class="n" data-tot></td><td><button class="x" data-del aria-label="Delete ${esc(r.mark || "row")}">×</button></td></tr>`;
+  E.innerHTML = `<h3>Members <small>from the GA member schedule; leave kg/m empty to use the IS table</small></h3>
+    <div class="tw"><table><thead><tr>${MCOLS.map(c => `<th>${c[1]}</th>`).join("")}<th style="text-align:right">Total kg</th><th></th></tr></thead><tbody>${state.fab.members.map((r, i) => row("m", r, i, MCOLS)).join("")}</tbody></table></div>
+    <div><button class="add" data-add="m">+ Add member</button></div>
+    <h3>Plates <small>sizes from callouts on the GA; numbers from the REF column; fill what is blank</small></h3>
+    <div class="tw"><table><thead><tr>${PCOLS.map(c => `<th>${c[1]}</th>`).join("")}<th style="text-align:right">Total kg</th><th></th></tr></thead><tbody>${state.fab.plates.map((r, i) => row("p", r, i, PCOLS)).join("")}</tbody></table></div>
+    <div><button class="add" data-add="p">+ Add plate</button></div>
+    <div class="tot" id="fTot"></div><ul class="flags" id="fFlags"></ul>`;
+  E.querySelectorAll("tbody input, tbody select").forEach(el => {
+    const tr = el.closest("tr"), list = tr.dataset.k === "m" ? state.fab.members : state.fab.plates, r = list[+tr.dataset.i];
+    el.addEventListener("input", () => { r[el.dataset.f] = el.dataset.f === "mark" ? el.value.toUpperCase() : el.value; if (el.dataset.f === "sec") { const v = F.parseSection(el.value).kgm; tr.querySelector('[data-f="kgm"]').placeholder = isFinite(v) ? v.toFixed(2) : "?"; } soon(); });
+  });
+  E.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const tr = b.closest("tr"); (tr.dataset.k === "m" ? state.fab.members : state.fab.plates).splice(+tr.dataset.i, 1); fabTables(); render(); });
+  E.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
+    if (b.dataset.add === "m") state.fab.members.push({ mark: "", desc: "", sec: "", len: "", nos: "", endA: "", endB: "", kgm: "", loc: "", ref: "" });
+    else state.fab.plates.push({ mark: "", desc: "", b: "", l: "", t: "", nos: "", holes: "", shape: "" });
+    fabTables(); render(); const rows = E.querySelectorAll(`tr[data-k="${b.dataset.add}"]`); const last = rows[rows.length - 1]; if (last) last.querySelector("input").focus();
+  });
+}
+function fabNumbers(Q) {
+  const E = $("fabEdit"); if (E.hidden || !Q) return;
+  const f1 = v => isFinite(v) ? v.toLocaleString("en-IN", { maximumFractionDigits: 1, minimumFractionDigits: 1 }) : "";
+  const om = new Map(Q.mem.map(x => [x.m, x])), op = new Map(Q.pl.map(x => [x.p, x]));
+  E.querySelectorAll("tr[data-k]").forEach(tr => {
+    const r = (tr.dataset.k === "m" ? state.fab.members : state.fab.plates)[+tr.dataset.i], x = (tr.dataset.k === "m" ? om : op).get(r);
+    tr.querySelector("[data-tot]").textContent = x ? f1(x.tot) : "";
+  });
+  $("fTot").innerHTML = `<span>Members <b>${f1(Q.tm)} kg</b></span><span>Plates <b>${f1(Q.tp)} kg</b></span><span>Net <b>${f1(Q.net)} kg</b></span><span>+${Q.wast}% wastage <b>${f1(Q.add)} kg</b></span><span>Gross <b>${(Q.gross / 1000).toFixed(3)} MT</b></span>`;
+  $("fFlags").innerHTML = Q.flags.slice(0, 12).map(t => `<li>${esc(t)}</li>`).join("") + (Q.flags.length > 12 ? `<li>and ${Q.flags.length - 12} more</li>` : "");
+}
+function fabFields() {
+  const f = {}; SHF.forEach(k => f[k] = $("sh_" + k).value.trim());
+  if (!f.title) f.title = "FABRICATION DETAILS";
+  if (!f.steel) f.steel = "E250 (IS 2062) / YST 210";
+  ["structure", "live", "dead", "concrete", "sbc"].forEach(k => f[k] = "");
+  f.contractor = $("fCon").value.trim(); f.fabNotes = $("fNotes").value;
+  return f;
+}
 function loadBuf(buf, name) {
+  if (FAB) { msg("Choose the steel GA as a .dwg or .dxf file.", true); return; }
   let wb;
   try { wb = XLSX.read(buf, { type: "array" }); } catch (e) { msg("Could not read this file as Excel.", true); return; }
   const sheets = {};
@@ -2292,6 +2832,7 @@ function loadBuf(buf, name) {
 
 // Clear: empty the tool (layer settings are kept)
 $("bClr").onclick = () => {
+  state.fab = { members: [], plates: [] }; if (FAB) { fabTables(); $("fabEdit").hidden = true; }
   state.tables = []; state.on = {}; state.file = ""; state.base = "RCC Schedules"; state.dxf = "";
   $("fname").textContent = "No file. Choose or drop an Excel input."; $("warn").textContent = ""; $("pvtitle").textContent = "Preview";
   $("bClr").hidden = true;
@@ -2314,6 +2855,19 @@ function renderList() {
 }
 
 function render() {
+  if (FAB) {
+    const has = state.fab.members.length || state.fab.plates.length;
+    ["dl", "cp", "pdf", "xl"].forEach(id => $(id).disabled = !has);
+    if (!has) { $("cv").innerHTML = ""; $("pvinfo").textContent = "No drawing loaded"; state.dxf = ""; state.fabP = null; return; }
+    const out = F.build({ members: state.fab.members, plates: state.fab.plates, wastage: +$("fWast").value || 0 }, fabFields());
+    const P = out.P, sc = +$("scale").value; state.fabP = P; state.fabQ = out.Q;
+    state.dxf = C.toDXF(P, sc);
+    $("cv").innerHTML = C.toSVG(P); state.svgW = P.w + 12; applyZoom();
+    $("pvtitle").textContent = state.file;
+    $("pvinfo").textContent = `${P.sheets} sheet${P.sheets > 1 ? "s" : ""} · ${out.Q.mem.length} members · ${out.Q.pl.length} plates · gross ${(out.Q.gross / 1000).toFixed(3)} MT`;
+    fabNumbers(out.Q);
+    return;
+  }
   const sel = state.tables.filter(t => state.on[t.key]);
   const ok = sel.length > 0;
   $("dl").disabled = !ok; $("cp").disabled = !ok;
@@ -2384,6 +2938,16 @@ async function loadDrawing(buf, name) {
     const db = lib.convert(ptr);
     try { lib.dwg_free(ptr); } catch (e) {}
     const res = R.build(db, {}), tl = R.textsAndLines(res);
+    if (FAB) {
+      const g = F.readGA(tl.texts, tl.segs);
+      if (!g.members.length && !g.plates.length) { msg("No member schedule, section names or plate callouts found in " + name + ". You can still type the members below.", true); }
+      state.fab = { members: g.members.map(m => Object.assign({ kgm: "" }, m)), plates: g.plates };
+      state.file = name; state.base = name.replace(/\.[^.]+$/, "") + " - fabrication";
+      $("fname").textContent = name; $("bClr").hidden = false;
+      const nm = g.members.length, np = g.plates.length, blank = g.plates.filter(p => !p.b || !p.nos).length;
+      $("warn").textContent = `Read from the GA: ${nm} member${nm === 1 ? "" : "s"}, ${np} plate${np === 1 ? "" : "s"}${g.notes.some(t => /no member schedule/.test(t)) ? " (no member schedule found: sections listed, fill lengths and numbers)" : ""}.` + (blank ? ` ${blank} plate${blank > 1 ? "s need" : " needs"} size or numbers: fill them in the table.` : "") + " Check lengths and numbers against the GA before issue.";
+      msg(""); fabTables(); render(); return;
+    }
     const r = C.scheduleFromDrawing(tl.texts, tl.segs);
     if (!r.rows.length) { msg("No column schedule found in " + name + ". It needs a table with SIZE and STEEL rows and a COLUMN MARKED row." + (r.notes.length ? " " + r.notes[0] : ""), true); return; }
     state.tables = C.ringTablesFromRows(r.rows); state.on = {};
@@ -2425,6 +2989,38 @@ $("dl").onclick = async () => {
   } else if (!inHost) { localSave(name, new Blob([state.dxf], { type: "application/dxf" })); msg("Saved " + name); }
   else msg("Download not ready yet. Try again in a moment, or use Copy DXF text.", true);
 };
+// fabrication: PDF of all sheets (drawn by the same engine as the DWG tool) and the Excel bill of material
+let measured = false;
+function setMeasureOnce() {
+  if (measured || !window.jspdf) return; measured = true;
+  const R = window.DwgRender, m = new window.jspdf.jsPDF({ unit: "mm" }); m.setFontSize(100);
+  const cap = 100 * 0.718 * 25.4 / 72, cache = new Map();
+  R.setMeasure(str => { let v = cache.get(str); if (v === undefined) { v = m.getTextWidth(R.pdfSafe(str)) / cap; if (cache.size < 50000) cache.set(str, v); } return v; });
+}
+async function saveAny(name, data) {
+  if (dlNS) return hostSave(name, data);
+  if (!inHost) { localSave(name, data instanceof Blob ? data : new Blob([data])); msg("Saved " + name); return; }
+  msg("Download not ready yet. Try again in a moment.", true);
+}
+$("pdf").onclick = async () => {
+  if (!state.fabP) return;
+  try {
+    if (!window.jspdf) { msg("The PDF writer did not load. Check the connection and reload.", true); return; }
+    const lib = await engine(), R = window.DwgRender, P = state.fabP; setMeasureOnce();
+    msg("Making the PDF…"); await new Promise(r => setTimeout(r, 30));
+    const ptr = lib.dwg_read_data(R.cleanDXF(C.toDXF(P, 1)), dwgMod.Dwg_File_Type.DXF);
+    const db = lib.convert(ptr); try { lib.dwg_free(ptr); } catch (e) {}
+    const res = R.build(db, {}), boxes = [];
+    for (let k = 0; k < P.sheets; k++) boxes.push([k * P.pitch, -P.h, k * P.pitch + P.sheetW, 0]);
+    const doc = R.toPDF(window.jspdf.jsPDF, res, { boxes, paper: "A1", lw: "dwg" }).doc;
+    await saveAny(state.base + ".pdf", doc.output("arraybuffer"));
+  } catch (e) { msg("Could not make the PDF: " + (e.message || e), true); }
+};
+$("xl").onclick = async () => {
+  if (!state.fabP) return;
+  const f = fabFields(), wb = F.workbook(XLSX, { members: state.fab.members, plates: state.fab.plates, wastage: +$("fWast").value || 0 }, f);
+  await saveAny(state.base + " - BOM.xlsx", XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+};
 $("cp").onclick = async () => {
   try { await navigator.clipboard.writeText(state.dxf); msg("DXF text copied. Paste into Notepad and save as .dxf"); }
   catch (e) { msg("Copy was blocked by the browser.", true); }
@@ -2437,6 +3033,7 @@ $("tpl").onclick = () => {
 };
 
 if (inHost) { $("dl").title = "Gives a .zip with the .dxf inside"; }
+if (FAB) { $("bClr").onclick(); msg(""); $("fname").textContent = "No drawing yet. Choose the steel GA."; } else
 $("bClr").onclick(); msg("");
 }
 </script>
