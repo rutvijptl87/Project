@@ -1048,10 +1048,14 @@ button,select,input{font:inherit;color:inherit}
 
   // ---------- page fitting ----------
   var PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
-  function fit(box, paper, margin) {
+  function fit(box, paper, margin, tight) {
     var w = box[2] - box[0] || 1, h = box[3] - box[1] || 1, P = PAPER[paper] || PAPER.A3;
     var land = w >= h, pw = land ? P[0] : P[1], ph = land ? P[1] : P[0];
     var s = Math.min((pw - 2 * margin) / w, (ph - 2 * margin) / h);
+    if (tight) { // sheet edge to edge: page cut to the sheet's shape when it is close to the paper's
+      var pw2 = w * s + 2 * margin, ph2 = h * s + 2 * margin;
+      if (pw2 / pw > 0.88 && ph2 / ph > 0.88) { pw = Math.round(pw2 * 10) / 10; ph = Math.round(ph2 * 10) / 10; s = Math.min((pw - 2 * margin) / w, (ph - 2 * margin) / h); }
+    }
     var ox = (pw - w * s) / 2, oy = (ph - h * s) / 2;
     return { pw: pw, ph: ph, s: s, ox: ox, oy: oy, box: box, land: land };
   }
@@ -1201,7 +1205,7 @@ button,select,input{font:inherit;color:inherit}
     opt = opt || {};
     var boxes = opt.boxes || [opt.main && res.bbox.main ? res.bbox.main : res.bbox.all], doc = null, f;
     boxes.forEach(function (bx, i) {
-      f = fit(bx, opt.paper || "A3", opt.boxes ? 5 : 10);
+      f = opt.boxes ? fit(bx, opt.paper || "A3", 1, true) : fit(bx, opt.paper || "A3", 3);
       var fmt = [f.pw, f.ph].sort(function (a, b) { return b - a; }), ori = f.land ? "landscape" : "portrait";
       if (!doc) doc = new jsPDF({ orientation: ori, unit: "mm", format: fmt, compress: true });
       else doc.addPage(fmt, ori);
@@ -1788,8 +1792,10 @@ async function save(name, data) {
 const MIME = n => /\.pdf$/i.test(n) ? "application/pdf" : /\.zip$/i.test(n) ? "application/zip" : "application/octet-stream";
 async function pdfFiles() {
   const J = window.jspdf.jsPDF, base = { paper: S.paper, mono: S.ink === "mono", lw: S.lw === "thin" ? "thin" : "dwg", wm: wmText() };
-  const sh = S.res.sheets.length > 1 ? S.res.sheets : null, out = [], used = {};
-  if (sh && S.mode === "separate") {
+  const sh = S.res.sheets.length ? S.res.sheets : null, out = [], used = {};
+  if (sh && sh.length === 1) { // one sheet: cropped to its border, edge to edge
+    out.push({ name: safe(`${S.name} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: [sh[0].box] }, base)).doc.output("arraybuffer") });
+  } else if (sh && S.mode === "separate") {
     for (const x of sh) {
       msg(`Making ${x.layout ? "layout" : "sheet"} ${x.no} of ${sh.length}…`); await tick();
       let fn = safe(x.layout ? `${S.name} - ${x.name}` : `${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
