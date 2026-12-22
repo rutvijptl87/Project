@@ -1572,6 +1572,14 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     function rowOf(y) { for (var i = 0; i < hy.length - 1; i++) if (y >= hy[i] && y <= hy[i + 1]) return i; return -1; }
     sc.rows = [];
     function cellOf(x) { for (var i = 0; i < vx.length - 1; i++) if (x >= vx[i] - h * 0.1 && x < vx[i + 1]) return i; return -1; }
+    // beam schedules: the LEFT / RIGHT (side) columns of extra top bars at the supports
+    var lrL = -1, lrR = -1;
+    if (sc.kind === "beam" || sc.kind === "lintel") inside.forEach(function (t) {
+      var u = t.text.toUpperCase().replace(/%%[UO]/g, "").trim();
+      if (/^(LEFT|L\.?H\.?S\.?)(\s*(SIDE|SUPPORT|END))?$/.test(u)) lrL = cellOf(t.x + h * 0.2);
+      if (/^(RIGHT|R\.?H\.?S\.?)(\s*(SIDE|SUPPORT|END))?$/.test(u)) lrR = cellOf(t.x + h * 0.2);
+    });
+    sc.lr = lrL >= 0 && lrR >= 0 && lrL !== lrR;
     if (sc.kind === "column" && inside.some(function (t) { return /COLUMN\s*MARK/i.test(t.text); })) {
       inside.forEach(function (t) {
         if (/COLUMN\s*MARK/i.test(t.text)) {
@@ -1597,7 +1605,12 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
         var z = u.text.match(SIZE); if (z) sizes.push([u.x, [+z[1], +z[2]]]);
       });
       nums.sort(function (a, c) { return a[0] - c[0]; }); sizes.sort(function (a, c) { return a[0] - c[0]; });
-      marks.forEach(function (mk) { sc.rows.push({ mark: mk, t: t, nums: nums.map(function (n) { return n[1]; }), sizes: sizes.map(function (n) { return n[1]; }) }); });
+      var lt = null, rt = null;
+      if (sc.lr && r >= 0) {
+        var cellText = function (ci) { var parts = inside.filter(function (u) { return u !== t && rowOf(u.y) === r && cellOf(u.x + h * 0.2) === ci; }).sort(function (a, c) { return c.y - a.y || a.x - c.x; }); return parts.map(function (u) { return u.text; }).join(" + "); };
+        lt = cellText(lrL); rt = cellText(lrR);
+      }
+      marks.forEach(function (mk) { sc.rows.push({ mark: mk, t: t, nums: nums.map(function (n) { return n[1]; }), sizes: sizes.map(function (n) { return n[1]; }), left: lt, right: rt }); });
     });
   }
   function uniq(a, tol) { a.sort(function (x, y) { return x - y; }); var o = []; a.forEach(function (v) { if (!o.length || v - o[o.length - 1] > tol) o.push(v); }); return o; }
@@ -1659,6 +1672,7 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     });
     var k = geometry(res, issues, planCols, known, scheds);
     beamWidths(res, issues, planBeams, k || 1);
+    continuity(res, issues, planBeams, planCols, k || 1);
     // in a schedule but never shown on a plan
     Object.keys(known).forEach(function (mk) {
       var fam = familyOf(mk);
@@ -1861,6 +1875,107 @@ dialog.dict::backdrop{background:rgba(0,0,0,.45)}
     });
   }
 
+
+  // ---------- continuous beams: top bars over a shared support must agree ----------
+  // "3 -25", "2-25+1-20", "3#25", "2-T20 + 1-T16" -> {25:3} etc.; "-" or blank -> {}; null when not readable
+  function barsOf(s) {
+    var u = String(s == null ? "" : s).toUpperCase().replace(/%%C/g, "#").replace(/[\u00d8\u00f8\u03c6\u03a6]/g, "#").trim();
+    if (!u || /^[-\u2013\u2014\s.]*$|^(NIL|NONE|NA|N\/A)$/.test(u)) return {};
+    var o = {}, n = 0, re = /(\d{1,2})\s*(?:NOS\.?)?\s*[-#]?\s*(?:T|Y|TOR|#)?\s*-?\s*(\d{1,2})(?!\s*@|\d)/g, m;
+    var rest = u.replace(/\(.*?\)/g, "");
+    while ((m = re.exec(rest))) { var d = +m[2]; if (d < 6 || d > 40) continue; o[d] = (o[d] || 0) + +m[1]; n++; }
+    return n ? o : null;
+  }
+  function barsText(o) { var k = Object.keys(o).map(Number).sort(function (a, b) { return b - a; }); return k.length ? k.map(function (d) { return o[d] + "-" + d; }).join("+") : "-"; }
+  function sameBars(a, b) { var ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every(function (d) { return a[d] === b[d]; }); }
+  function continuity(res, issues, planBeams, planCols, k) {
+    if (planBeams.length < 2) return;
+    var segs = segments(res), rects = rectsOf(res), out = {};
+    // each plan label: its beam's line (between the two edge lines beside it) and its schedule left / right top bars
+    var B = [];
+    planBeams.forEach(function (pb) {
+      var rows = onSheet(res, pb.ent.filter(function (e) { return (e.sc.kind === "beam" || e.sc.kind === "lintel") && e.sc.lr; }), pb.t);
+      if (!rows.length) return;
+      var row = rows[0].row, want = schedSizes([rows[0]], ["beam", "lintel"]), W = (want[0] ? want[0].a : 230) / k;
+      var t = pb.t, a = t.prims[0] ? t.prims[0].a : 0, hz = Math.abs(Math.sin(a)) < 0.3, vt = Math.abs(Math.cos(a)) < 0.3;
+      if (!hz && !vt) return;
+      var rev = hz ? Math.cos(a) < 0 : Math.sin(a) < 0, L = t.text.length * t.th * 0.8;
+      var s0 = hz ? t.x : t.y, mid = rev ? s0 - L / 2 : s0 + L / 2, perp = hz ? t.y : t.x;
+      var offs = [];
+      segs.forEach(function (g) {
+        if (!!g.hz !== hz) return;
+        var a0 = hz ? g.x0 : g.y0, a1 = hz ? g.x1 : g.y1, c = hz ? g.y0 : g.x0;
+        if (a0 <= mid && a1 >= mid && Math.abs(c - perp) < Math.max(t.th * 4, W * 1.5)) offs.push(c);
+      });
+      offs.sort(function (x, y) { return x - y; });
+      var best = null;
+      for (var i = 0; i < offs.length; i++) for (var j = i + 1; j < offs.length; j++) {
+        var g = offs[j] - offs[i]; if (g < W * 0.6 || g > W * 1.6) continue;
+        var c = (offs[i] + offs[j]) / 2, sc = Math.abs(g - W) + Math.abs(c - perp) * 0.5;
+        if (!best || sc < best.sc) best = { sc: sc, c: c, e: [offs[i], offs[j]], w: g };
+      }
+      if (!best) return;
+      B.push({ mk: pb.mk, t: t, hz: hz, rev: rev, mid: mid, c: best.c, e: best.e, w: best.w, row: row, sheet: sheetOf(res, t.x, t.y) });
+    });
+    // every beam label on the plans (also those whose beam lines were not found): no pair is made across one of them
+    var allLab = planBeams.map(function (pb) {
+      var t = pb.t, a = t.prims[0] ? t.prims[0].a : 0, hz = Math.abs(Math.sin(a)) < 0.3, vt = Math.abs(Math.cos(a)) < 0.3;
+      if (!hz && !vt) return null;
+      var rev = hz ? Math.cos(a) < 0 : Math.sin(a) < 0, L = t.text.length * t.th * 0.8, s0 = hz ? t.x : t.y;
+      return { t: t, hz: hz, mid: rev ? s0 - L / 2 : s0 + L / 2, perp: hz ? t.y : t.x, sheet: sheetOf(res, t.x, t.y) };
+    }).filter(Boolean);
+    // labels on one line, in order; a pair is continuous when the beam edges (or a support) run between them with no long break
+    var lim = 1000 / k;
+    ["h", "v"].forEach(function (dir) {
+      var L = B.filter(function (b) { return b.hz === (dir === "h"); });
+      var lines = [];
+      L.sort(function (a, b) { return a.c - b.c; }).forEach(function (b) {
+        var ln = lines.filter(function (l) { return l.sheet === b.sheet && Math.abs(l.c - b.c) <= Math.max(l.w, b.w) * 0.5; })[0];
+        if (ln) ln.items.push(b); else lines.push({ c: b.c, w: b.w, sheet: b.sheet, items: [b] });
+      });
+      lines.forEach(function (ln) {
+        var it = ln.items.sort(function (a, b) { return a.mid - b.mid; });
+        for (var i = 0; i + 1 < it.length; i++) {
+          var A = it[i], C = it[i + 1], lo = A.mid, hi = C.mid;
+          if (hi - lo < Math.max(A.w, C.w) * 2) continue;
+          var tol = Math.max(A.w, C.w) / 2 + A.t.th * 4;
+          if (allLab.some(function (q) { return q.t !== A.t && q.t !== C.t && q.hz === A.hz && q.sheet === A.sheet && q.mid > lo && q.mid < hi && Math.abs(q.perp - ln.c) <= tol; })) continue;
+          var iv = [];
+          segs.forEach(function (g) {
+            if (!!g.hz !== A.hz) return;
+            var c = A.hz ? g.y0 : g.x0, a0 = A.hz ? g.x0 : g.y0, a1 = A.hz ? g.x1 : g.y1;
+            if (a1 < lo || a0 > hi) return;
+            if ([A.e[0], A.e[1], C.e[0], C.e[1]].some(function (e) { return Math.abs(c - e) <= Math.max(A.w, C.w) * 0.04; })) iv.push([a0, a1]);
+          });
+          var cl = Math.min(A.e[0], C.e[0]), ch = Math.max(A.e[1], C.e[1]), sup = [];
+          rects.forEach(function (r) {
+            var p0 = A.hz ? r.y0 : r.x0, p1 = A.hz ? r.y1 : r.x1, a0 = A.hz ? r.x0 : r.y0, a1 = A.hz ? r.x1 : r.y1;
+            if (p1 < cl || p0 > ch || a1 < lo || a0 > hi || a1 - a0 > lim * 1.5 || p1 - p0 > lim * 3) return;
+            iv.push([a0, a1]); sup.push(r);
+          });
+          iv.sort(function (x, y) { return x[0] - y[0]; });
+          var at = lo, gapMax = 0, gapAt = null;
+          iv.forEach(function (v) { if (v[0] > at) { if (v[0] - at > gapMax) { gapMax = v[0] - at; gapAt = (at + v[0]) / 2; } } at = Math.max(at, v[1]); });
+          if (hi > at && hi - at > gapMax) { gapMax = hi - at; gapAt = (at + hi) / 2; }
+          if (gapMax > lim) continue; // not continuous here
+          // where the support is: a column outline between them, else the widest break in the beam lines
+          var s0 = sup.sort(function (x, y) { return (x.x1 - x.x0) * (x.y1 - x.y0) - (y.x1 - y.x0) * (y.y1 - y.y0); }).filter(function (r) { var a0 = A.hz ? r.x0 : r.y0, a1 = A.hz ? r.x1 : r.y1; return a0 > lo && a1 < hi; }).pop();
+          var spt = s0 ? (A.hz ? (s0.x0 + s0.x1) / 2 : (s0.y0 + s0.y1) / 2) : gapAt !== null ? gapAt : (lo + hi) / 2;
+          var X = A.hz ? spt : ln.c, Y = A.hz ? ln.c : spt;
+          var first = A.rev ? C : A, second = A.rev ? A : C;               // reading direction of the labels: left to right, bottom to top
+          var ra = barsOf(first.row.right), lb = barsOf(second.row.left);
+          if (!ra || !lb || sameBars(ra, lb)) continue;
+          var col = null, cd = Infinity;
+          planCols.forEach(function (pc) { if (sheetOf(res, pc.t.x, pc.t.y) !== A.sheet) return; var d = Math.hypot(pc.t.x - X, pc.t.y - Y); if (d < cd && d < Math.max(A.w, C.w) * 6 + pc.t.th * 4) { cd = d; col = pc.mk; } });
+          var key = Math.round(X / (A.w * 2)) + "," + Math.round(Y / (A.w * 2)); if (out[key]) continue; out[key] = 1;
+          var where = col ? " at " + col : " where " + first.mk + " meets " + second.mk;
+          var msg = "Extra top bars" + where + " do not match across the support: " + first.mk + " right side has " + barsText(ra) + ", " + second.mk + " left side has " + barsText(lb) + (first.mk === second.mk ? " (same mark on both spans)." : ".");
+          var it2 = issue("Schedule", "Major", res, A.t, msg, { kind: "edit", note: "The beams are continuous over this support, so the top bars there are one set. Make " + first.mk + " right side and " + second.mk + " left side the same (normally the larger), or show that the beams are not continuous here." });
+          it2.x = X; it2.y = Y; it2.r = Math.max(A.w, C.w) * 3; it2.h = null; issues.push(it2);
+        }
+      });
+    });
+  }
 
   // ---------- one drawing, one answer: marks, plates, embedment and detail numbers must agree everywhere ----------
   var SECTION_WORD = "(?:PL\\.?|PLATE|SHS|RHS|CHS|ISMB|ISMC|ISLB|ISJB|ISHB|ISA|ISMC|NPB|WPB|UB|UC|PIPE|TUBE|FLAT|ANGLE)";
