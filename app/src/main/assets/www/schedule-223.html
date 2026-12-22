@@ -475,7 +475,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var S = 1 / 25, R0 = 0.8, firstLine = P.lines.length;
     // local y-up coordinates (row top = 0) -> P (y down)
     function X(x) { return ox + x; } function Y(y) { return oy - y; }
-    function pl(pts, closed, ly, col) { addPl(P, pts.map(function (p) { return [X(p[0]), Y(p[1]), -(p[2] || 0)]; }), closed, ly, col); }
+    var DXo = 0; // sideways offset used while drawing parts of the ring detail
+    function pl(pts, closed, ly, col) { addPl(P, pts.map(function (p) { return [X(p[0] + DXo), Y(p[1]), -(p[2] || 0)]; }), closed, ly, col); }
     function circ(x, y, r, ly, col) { P.circles.push({ x: X(x), y: Y(y), r: r, ly: ly, col: col }); }
     function line(x0, y0, x1, y1, ly) { var n = P.lines.length; P.seg(X(x0), Y(y0), X(x1), Y(y1)); if (ly) for (var i = n; i < P.lines.length; i++) P.lines[i].ly = ly; }
     function txt(s, x, y, h, al, st, ly, rot) { P.texts.push({ s: s, x: X(x), y: Y(y), h: h, wf: 1, al: al, rot: rot || 0, st: st, ly: ly }); }
@@ -486,10 +487,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     // ring detail drawn exploded: inner rings in a row, then the outer link below them, then cross rings one under another
     function diagH(p) {
       var c = p.sec, Db = c.Bc * S;
-      if (isWall(p)) return 9.85 + Db + 6.34 + 5.4 + 7;
-      var h = 9.85 + Db + 4.1 + Db + 0.8 + 5;
-      if (c.s >= 2) pairIdx(c.s).forEach(function (g) { h += (g.length > 1 ? Db * (g[1] - g[0]) / (c.s + 1) : 0) + 1.6 + 3.3; });
-      return h;
+      if (isWall(p)) return 9.85 + Db + 6.34 + 7;
+      // office format: links overlap a little, each offset so it can be read
+      return 9.85 + Db * (c.s >= 2 ? 1.4 : 1.5) + 1.6 + 6;
     }
     T.panels.forEach(function (p) { if (!p) return; var c = p.sec; Hd = Math.max(Hd, diagH(p)); Hs = Math.max(Hs, 8.99 + c.b * S + 6.2); if (showMarks) HMK = Math.max(HMK, p.marks.length * 3.6 + 2); });
     var H = Hd + Hs + HST + HMK;
@@ -513,7 +513,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       // links: drawn in the section and again, without bars, in the ring detail above
       var shift = (-9.85) - by(c.top[0]);
       var yT = by(c.top[0]), yB = by(c.bot[0]), xL = bx(c.top[0]), xR = bx(c.top[c.top.length - 1]);
-      function both(fn) { fn(0, true); fn(shift, false); }
+      var Wb = (xRb() - xLb()), vDx = c.s >= 2 ? 0.175 * Wb : 0;
+      function xLb() { return bx(c.top[0]); } function xRb() { return bx(c.top[c.top.length - 1]); }
+      function both(fn) { fn(0, true); DXo = vDx; fn(shift, false); DXo = 0; }
       function ring(x1, x2, dy) { var t = yT + dy, b = yB + dy;
         pl([[x1 + 0.28, t - 1.41], [x1 - 0.57, t - 0.56, -0.668], [x1, t + 0.8], [x2, t + 0.8, -0.414], [x2 + 0.8, t], [x2 + 0.8, b, -0.414], [x2, b - 0.8], [x1, b - 0.8, -0.414], [x1 - 0.8, b], [x1 - 0.8, t, -0.668], [x1 + 0.56, t + 0.57], [x1 + 1.41, t - 0.28]], false, Ly.link); }
       function tie(xx, dy) { var t = yT + dy, b = yB + dy; pl([[xx + 0.8, b + 1.2], [xx + 0.8, b, -1], [xx - 0.8, b], [xx - 0.8, t, -1], [xx + 0.8, t], [xx + 0.8, t - 1.2]], false, Ly.link); }
@@ -536,15 +538,14 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
           pl([[xR - 1.46, ym - 0.8], [xR, ym - 0.8, 1], [xR, ym + 0.8], [xR - 1.46, ym + 0.8]], false, Ly.bar, 4);
         }
       });
-      var Dsh = yT - yB, perDy = shift - (Dsh + 4.1); // outer link in the ring detail sits under the inner rings
-      var cur = yB + perDy - 0.8 - 3.3 - 0.8;           // and the cross rings under that, one below another
+      // ring detail: inner rings on top, outer link a little lower (and right), cross rings on it shifted left
+      var Dsh = yT - yB, perDy = shift - (c.s >= 2 ? 0.4 : 0.5) * Dsh;
       if (c.s >= 2) both(function (dy, sec) { // horizontal rings over the short-face bars
         var ys0 = c.lft.map(function (b) { return by(b); }), xL = bx(c.top[0]), xR = bx(c.top[c.top.length - 1]);
         pairIdx(ys0.length).forEach(function (g) {
-          var o = 0;
-          if (!sec) { o = cur - ys0[g[0]]; cur -= (g.length > 1 ? ys0[g[0]] - ys0[g[1]] : 0) + 1.6 + 3.3; }
-          var y1 = ys0[g[0]] + (sec ? 0 : o), y2 = (g.length > 1 ? ys0[g[1]] : ys0[g[0]]) + (sec ? 0 : o);
-          if (g.length === 1) pl([[xR - 1.2, y1 - 0.8], [xR, y1 - 0.8, -1], [xR, y1 + 0.8], [xL, y1 + 0.8, -1], [xL, y1 - 0.8], [xL + 1.2, y1 - 0.8]], false, Ly.link);
+          var o = sec ? 0 : perDy; DXo = sec ? 0 : -vDx;
+          var y1 = ys0[g[0]] + o, y2 = (g.length > 1 ? ys0[g[1]] : ys0[g[0]]) + o;
+          if (g.length === 1) pl([[xR - 1.2, y1 - 0.8], [xR, y1 - 0.8, 1], [xR, y1 + 0.8], [xL, y1 + 0.8, 1], [xL, y1 - 0.8], [xL + 1.2, y1 - 0.8]], false, Ly.link);
           else pl([[xR - 1.41, y1 + 0.28], [xR - 0.56, y1 - 0.57, -0.668], [xR + 0.8, y1], [xR + 0.8, y2, -0.414], [xR, y2 - 0.8], [xL, y2 - 0.8, -0.414], [xL - 0.8, y2], [xL - 0.8, y1, -0.414], [xL, y1 + 0.8], [xR, y1 + 0.8, -0.668], [xR + 0.57, y1 - 0.56], [xR - 0.28, y1 - 1.41]], false, Ly.link);
         });
       });
@@ -554,12 +555,13 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var laps = isWall(p);
       both(function (dy, sec) {
         if (!sec && laps) return;
-        if (!sec) dy = perDy;
+        if (!sec) { dy = perDy; DXo = vDx; }
         var t = yT + dy, b = yB + dy;
         pl([[xR + 0.8, t], [xR + 0.8, b, -0.414], [xR, b - 0.8], [xL, b - 0.8, -0.414], [xL - 0.8, b], [xL - 0.8, t, -0.414], [xL, t + 0.8], [xR, t + 0.8, -0.414]], true, Ly.link);
         if (!sec) { pl([[xL + 1.6, t - 0.46], [xL + 0.57, t + 0.57, 1], [xL - 0.56, t - 0.56]], false, Ly.link); }
       });
-      var b2 = yB + shift - 5.4; // lapped U pieces sit clear below the row of rings
+      DXo = 0;
+      var b2 = yB + shift; // lapped U pieces, as in the office drawing
       if (laps) {
       pl([[xR - 3.82, b2 - 4.14], [xR - 3.19, b2 - 5.10, 0.199], [xR - 2.62, b2 - 5.34, 0.414], [xR - 1.82, b2 - 4.54], [xR - 1.82, b2 + 1.22, 0.414], [xR - 2.62, b2 + 2.02], [xL + 1.55, b2 + 2.02, 0.414], [xL + 0.75, b2 + 1.22], [xL + 0.75, b2 - 4.54, 0.668], [xL + 2.12, b2 - 5.10], [xL + 2.97, b2 - 4.25]], false, Ly.link);
       pl([[xR - 0.82, b2 - 0.18], [xR - 0.19, b2 + 0.79, -0.199], [xR + 0.38, b2 + 1.02, -0.414], [xR + 1.18, b2 + 0.22], [xR + 1.18, b2 - 5.54, -0.414], [xR + 0.38, b2 - 6.34], [xL + 4.55, b2 - 6.34, -0.414], [xL + 3.75, b2 - 5.54], [xL + 3.75, b2 + 0.22, -0.668], [xL + 5.12, b2 + 0.79], [xL + 5.97, b2 - 0.06]], false, Ly.link);
