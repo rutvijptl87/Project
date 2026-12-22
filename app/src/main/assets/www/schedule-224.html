@@ -546,7 +546,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
           var o = sec ? 0 : perDy; DXo = sec ? 0 : -vDx;
           var y1 = ys0[g[0]] + o, y2 = (g.length > 1 ? ys0[g[1]] : ys0[g[0]]) + o;
           if (g.length === 1) pl([[xR - 1.2, y1 - 0.8], [xR, y1 - 0.8, 1], [xR, y1 + 0.8], [xL, y1 + 0.8, 1], [xL, y1 - 0.8], [xL + 1.2, y1 - 0.8]], false, Ly.link);
-          else pl([[xR - 1.41, y1 + 0.28], [xR - 0.56, y1 - 0.57, -0.668], [xR + 0.8, y1], [xR + 0.8, y2, -0.414], [xR, y2 - 0.8], [xL, y2 - 0.8, -0.414], [xL - 0.8, y2], [xL - 0.8, y1, -0.414], [xL, y1 + 0.8], [xR, y1 + 0.8, -0.668], [xR + 0.57, y1 - 0.56], [xR - 0.28, y1 - 1.41]], false, Ly.link);
+          else { var t = y1, b = y2, m = xL + xR;
+            pl([[xL + 0.28, t - 1.41], [xL - 0.57, t - 0.56, -0.668], [xL, t + 0.8], [xR, t + 0.8, -0.414], [xR + 0.8, t], [xR + 0.8, b, -0.414], [xR, b - 0.8], [xL, b - 0.8, -0.414], [xL - 0.8, b], [xL - 0.8, t, -0.668], [xL + 0.56, t + 0.57], [xL + 1.41, t - 0.28]]
+              .map(function (q) { return [m - q[0], q[1], -(q[2] || 0)]; }), false, Ly.link); }
         });
       });
       // perimeter link in the section, and as two lapped U pieces in the ring detail
@@ -555,10 +557,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var laps = isWall(p);
       both(function (dy, sec) {
         if (!sec && laps) return;
-        if (!sec) { dy = perDy; DXo = vDx; }
+        if (!sec) { DXo = vDx; ring(xL, xR, perDy); return; }
         var t = yT + dy, b = yB + dy;
         pl([[xR + 0.8, t], [xR + 0.8, b, -0.414], [xR, b - 0.8], [xL, b - 0.8, -0.414], [xL - 0.8, b], [xL - 0.8, t, -0.414], [xL, t + 0.8], [xR, t + 0.8, -0.414]], true, Ly.link);
-        if (!sec) { pl([[xL + 1.6, t - 0.46], [xL + 0.57, t + 0.57, 1], [xL - 0.56, t - 0.56]], false, Ly.link); }
       });
       DXo = 0;
       var b2 = yB + shift; // lapped U pieces, as in the office drawing
@@ -615,7 +616,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       if (!Lv || !G) return;
       if (levels.indexOf(Lv) < 0) levels.push(Lv);
       if (r[1] && !grade[Lv]) grade[Lv] = gradeText(r[1]);
-      var sz = parseSize(r[3]), cov = +(clean(r[6]).replace(/[^\d.]/g, "")) || (sz && Math.min(sz[0], sz[1]) < 200 ? 25 : 40); // 25 mm cover below 200 mm width
+      var sz = parseSize(r[3]), cov = +(clean(r[6]).replace(/[^\d.]/g, "")) || (sz && Math.min(sz[0], sz[1]) <= 200 ? 25 : 40); // 25 mm cover for 200 mm width and less
       if (!sz) return;
       var sec = columnSection(sz, r[4], cov);
       if (!sec) return;
