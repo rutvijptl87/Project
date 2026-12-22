@@ -1223,7 +1223,9 @@ button,select,input{font:inherit;color:inherit}
       var dk = d ? d.join(",") : ""; if (dk !== lastD) { doc.setLineDashPattern(d || [], 0); lastD = dk; }
     }
     var x0 = f.box[0] - 1e-6, x1 = f.box[2] + 1e-6, y0 = f.box[1], y1 = f.box[3];
-    if (clip) { doc.saveGraphicsState(); doc.rect(X(f.box[0]), Y(f.box[3]), (f.box[2] - f.box[0]) * f.s, (f.box[3] - f.box[1]) * f.s, null); doc.clip(); doc.discardPath(); }
+    // sheets: clip a little outside the sheet box (the page margin), so a border line on the box edge is drawn whole on all four sides
+    var pad = clip ? Math.max(0.5, Math.min(f.ox, f.oy)) / f.s : 0;
+    if (clip) { x0 -= pad; x1 += pad; y0 -= pad; y1 += pad; doc.saveGraphicsState(); doc.rect(X(f.box[0]) - pad * f.s, Y(f.box[3]) - pad * f.s, (f.box[2] - f.box[0] + 2 * pad) * f.s, (f.box[3] - f.box[1] + 2 * pad) * f.s, null); doc.clip(); doc.discardPath(); }
     var cull = clip || (opt.main && res.bbox.outliers);
     res.prims.forEach(function (p) {
       var c = inkOf(p.col, opt);
