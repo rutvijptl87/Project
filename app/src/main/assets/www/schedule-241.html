@@ -954,8 +954,10 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
           var size = pick(sz.y), steel = pick(sty);
           if (!marks[k] || !parseSize(size) || !parseSteel(steel).length) return;
           // a "FLARE 1350MM" written in the column's cells of this level
-          var fl = T.filter(function (t) { return inCol(t, c) && band(t) && /FLARE\s*\d{2,4}/i.test(t.s); })[0];
-          rows.push([level || "LEVEL", gr ? gr.s : "", marks[k], size, steel, "", "", fl ? +fl.s.match(/FLARE\s*(\d{2,4})/i)[1] : 0]);
+          // "FLARE 1350MM", "FLARE1350", "1240 MM FLARE", "FLARE = 1350 MM"
+          var flNum = function (str) { var m = String(str).match(/FLARE\s*[:=\-]?\s*(\d{2,4})/i) || String(str).match(/(\d{2,4})\s*(?:MM\.?)?\s*FLARE/i); return m ? +m[1] : 0; };
+          var fl = T.filter(function (t) { return inCol(t, c) && band(t) && flNum(t.s); })[0];
+          rows.push([level || "LEVEL", gr ? gr.s : "", marks[k], size, steel, "", "", fl ? flNum(fl.s) : 0]);
         });
       });
       if (rows.length > n0) found++;
