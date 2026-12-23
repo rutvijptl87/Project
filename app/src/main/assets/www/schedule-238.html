@@ -944,7 +944,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
           var pick = function (y) { var c2 = T.filter(function (t) { return inCol(t, c) && Math.abs(t.y - y) < 0.45 * gap; }); return c2.map(function (t) { return t.s; }).join(" "); };
           var size = pick(sz.y), steel = pick(sty);
           if (!marks[k] || !parseSize(size) || !parseSteel(steel).length) return;
-          rows.push([level || "LEVEL", gr ? gr.s : "", marks[k], size, steel, "", ""]);
+          // a "FLARE 1350MM" written in the column's cells of this level
+          var fl = T.filter(function (t) { return inCol(t, c) && band(t) && /FLARE\s*\d{2,4}/i.test(t.s); })[0];
+          rows.push([level || "LEVEL", gr ? gr.s : "", marks[k], size, steel, "", "", fl ? +fl.s.match(/FLARE\s*(\d{2,4})/i)[1] : 0]);
         });
       });
       if (rows.length > n0) found++;
@@ -952,6 +954,30 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       void right;
     });
     return { rows: rows, tables: found, notes: notes };
+  }
+  // flared columns from a drawn column schedule: the level with "FLARE ..." is the flared storey; the level under it gives the
+  // section below the flare. Bars added above the flare, half on each face, are taken as the extra flare bars.
+  function flareRowsFromDrawing(texts, segs) {
+    var r = scheduleFromDrawing(texts, segs), out = [];
+    var levels = []; r.rows.forEach(function (x) { if (levels.indexOf(x[0]) < 0) levels.push(x[0]); });
+    r.rows.forEach(function (x) {
+      if (!x[7]) return;
+      var li = levels.indexOf(x[0]), below = null;
+      for (var j = li + 1; j < levels.length && !below; j++) below = r.rows.filter(function (y) { return y[0] === levels[j] && y[2] === x[2]; })[0] || null;
+      var up = parseSize(x[3]), dn = below ? parseSize(below[3]) : null;
+      var sz = function (z) { return z ? Math.max(z[0], z[1]) + "X" + Math.min(z[0], z[1]) : ""; };
+      var extra = "";
+      if (below) {
+        var a = {}, b = {}; parseSteel(x[4]).forEach(function (d) { a[d.d] = (a[d.d] || 0) + d.n; }); parseSteel(below[4]).forEach(function (d) { b[d.d] = (b[d.d] || 0) + d.n; });
+        var add = Object.keys(a).map(Number).filter(function (d) { return a[d] - (b[d] || 0) > 0; }).sort(function (p, q) { return q - p; });
+        var p0 = parseSteel(x[4])[0], pre = p0 ? p0.p : "T";
+        extra = add.map(function (d) { return Math.ceil((a[d] - (b[d] || 0)) / 2) + "-" + pre + d; }).join("+");
+      }
+      var lv = String(x[0]).split(/\s+TO\s+/i);
+      out.push({ marks: String(x[2]).replace(/\n/g, ",").replace(/,\s*/g, ","), size: below ? sz(dn) : "", steel: below ? colSteel(below[4]) : "", flare: String(x[7]),
+        side: "R", extra: extra, steelTop: colSteel(x[4]), sizeTop: sz(up), lvlTop: lv.length === 2 ? lv[0].trim() : "", lvlBot: lv.length === 2 ? lv[1].trim() : "", level: x[0], grade: x[1] });
+    });
+    return { rows: out, tables: r.tables, notes: r.notes };
   }
   function ringTablesFromRows(rows) { var t = ringTables({ title: "", rows: rows }); t.forEach(function (x) { x.name = x.t.title; x.count = x.t.data.length; x.unit = "columns"; }); return t; }
 
@@ -1321,7 +1347,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return s.join("");
   }
 
-  var API = { flareTables: flareTables, makePrims: makePrims, drawSheet: drawSheet, splitLine: splitLine, sheetSize: function () { return { w: SHEET.w, h: SHEET.h, strip: SHEET.strip, layers: SHEET.layers, styles: SHEET.styles }; }, sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  var API = { flareTables: flareTables, flareRowsFromDrawing: flareRowsFromDrawing, makePrims: makePrims, drawSheet: drawSheet, splitLine: splitLine, sheetSize: function () { return { w: SHEET.w, h: SHEET.h, strip: SHEET.strip, layers: SHEET.layers, styles: SHEET.styles }; }, sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
 })(this);
 
@@ -2601,7 +2627,13 @@ if (FLARE) {
   document.querySelector(".title h1").textContent = "Flare Column Details";
   document.querySelector(".title p").textContent = "Elevation of each flared column with the flare bars, links and levels, the section below and above the flare, on the company sheet.";
   document.title = "Flare Column Details";
-  $("secFile").hidden = true; $("secList").hidden = true; $("secLay").hidden = true; $("flOpts").hidden = false; $("tpl").hidden = true;
+  $("secList").hidden = true; $("secLay").hidden = true; $("flOpts").hidden = false; $("tpl").hidden = true;
+  $("file").accept = ".dwg,.dxf";
+  const l1f = [...document.querySelectorAll(".lab")].find(x => /Excel input/.test(x.textContent)); if (l1f) l1f.textContent = "1 · Column schedule drawing (optional)";
+  $("dropT").textContent = "Choose or drop a .dxf or .dwg";
+  $("dropS").textContent = "Column schedule with FLARE 1350MM written under the flared columns: fills the table";
+  $("fname").textContent = "No drawing. Type the columns in the table, or choose the column schedule drawing.";
+  const l2f = [...$("flOpts").querySelectorAll(".lab")].find(x => /Levels/.test(x.textContent)); if (l2f) l2f.textContent = "2 · Levels (when not read from the drawing)";
   $("arr").closest("div").hidden = true; $("scale").value = "1";
   $("shOn").checked = true; $("shOn").closest("label").style.display = "none"; $("shBox").hidden = $("shFirm").hidden = false;
   $("sh_title").placeholder = "FLARE COLUMN DETAIL";
@@ -2658,6 +2690,7 @@ function fabFields() {
   return f;
 }
 function loadBuf(buf, name) {
+  if (FLARE) { msg("For flare columns choose the column schedule as a .dxf or .dwg file.", true); return; }
   if (FAB) { msg("Choose the steel GA as a .dwg or .dxf file.", true); return; }
   let wb;
   try { wb = XLSX.read(buf, { type: "array" }); } catch (e) { msg("Could not read this file as Excel.", true); return; }
@@ -2683,6 +2716,7 @@ $("bClr").onclick = () => {
   $("fname").textContent = "No file. Choose or drop an Excel input."; $("warn").textContent = ""; $("pvtitle").textContent = "Preview";
   $("bClr").hidden = true;
   $("list").innerHTML = "<li><label>No file loaded</label></li>";
+  if (FLARE) { state.file = "Flare column details"; state.base = "Flare column details"; $("fname").textContent = "No drawing. Type the columns in the table, or choose the column schedule drawing."; }
   render(); msg("Cleared.");
 };
 
@@ -2702,7 +2736,7 @@ function renderList() {
 
 function render() {
   if (FLARE) {
-    const rows = state.flare.map(r => Object.assign({}, r, { lvlBot: $("flBot").value, lvlTop: $("flTop").value }));
+    const rows = state.flare.map(r => Object.assign({}, r, { lvlBot: r.lvlBot || $("flBot").value, lvlTop: r.lvlTop || $("flTop").value }));
     const tables = C.flareTables(rows);
     ["dl", "cp"].forEach(id => $(id).disabled = !tables.length);
     if (!tables.length) { $("cv").innerHTML = ""; $("pvinfo").textContent = "Fill in at least one column: marks, size like 2000X300 and steel"; state.dxf = ""; return; }
@@ -2710,7 +2744,7 @@ function render() {
     const P = C.layoutAll(tables, { sheet: f }), sc = +$("scale").value;
     state.dxf = C.toDXF(P, sc);
     $("cv").innerHTML = C.toSVG(P); state.svgW = P.w + 12; applyZoom();
-    $("pvtitle").textContent = "Flare column details";
+    $("pvtitle").textContent = state.file || "Flare column details";
     $("pvinfo").textContent = `${P.sheets} sheet${P.sheets > 1 ? "s" : ""} · ${tables.length} flared column${tables.length > 1 ? "s" : ""}`;
     return;
   }
@@ -2806,6 +2840,19 @@ async function loadDrawing(buf, name) {
       const nm = g.members.length, np = g.plates.length, blank = g.plates.filter(p => !p.b || !p.nos).length;
       $("warn").textContent = `Read from the GA: ${nm} member${nm === 1 ? "" : "s"}, ${np} plate${np === 1 ? "" : "s"}${g.notes.some(t => /no member schedule/.test(t)) ? " (no member schedule found: sections listed, fill lengths and numbers)" : ""}.` + (blank ? ` ${blank} plate${blank > 1 ? "s need" : " needs"} size or numbers: fill them in the table.` : "") + " Check lengths and numbers against the GA before issue.";
       msg(""); fabTables(); render(); return;
+    }
+    if (FLARE) {
+      const g = C.flareRowsFromDrawing(tl.texts, tl.segs);
+      if (!g.rows.length) { msg(g.tables ? "The column schedule in " + name + " was read, but no column has FLARE written under it (like FLARE 1350MM)." : "No column schedule found in " + name + ". It needs SIZE and STEEL rows, a COLUMN MARKED row, and FLARE 1350MM under the flared columns.", true); return; }
+      const base = state.flare[state.flare.length - 1] || FLDEF;
+      state.flare = g.rows.map(x => ({ marks: x.marks, size: x.size, steel: x.steel, flare: x.flare, side: base.side || "R", H: base.H, hs: base.hs, Db: base.Db, extra: x.extra || base.extra, emb: base.emb, steelTop: x.steelTop, links: base.links, cover: "", lvlBot: x.lvlBot, lvlTop: x.lvlTop }));
+      if (g.rows[0].lvlBot) $("flBot").value = g.rows[0].lvlBot; if (g.rows[0].lvlTop) $("flTop").value = g.rows[0].lvlTop;
+      flSave(); flTable();
+      state.file = name; state.base = name.replace(/\.[^.]+$/, "") + " - flare columns";
+      $("fname").textContent = name; $("bClr").hidden = false;
+      const noBelow = g.rows.filter(x => !x.size).length;
+      $("warn").textContent = `Read from the drawing: ${g.rows.length} flared column${g.rows.length > 1 ? "s" : ""}. Sizes and steel below and above the flare, flare length and levels are from the schedule; extra flare bars are half the bars added above the flare. Fill total height, flare start, beam depth and flare side for each, and check before issue.` + (noBelow ? ` ${noBelow} column${noBelow > 1 ? "s have" : " has"} no level below the flare in the schedule: type the size and steel below.` : "");
+      msg(""); render(); return;
     }
     const r = C.scheduleFromDrawing(tl.texts, tl.segs);
     if (!r.rows.length) { msg("No column schedule found in " + name + ". It needs a table with SIZE and STEEL rows and a COLUMN MARKED row." + (r.notes.length ? " " + r.notes[0] : ""), true); return; }
