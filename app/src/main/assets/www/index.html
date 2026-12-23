@@ -56,16 +56,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,syste
 </style>
 <div class="app">
   <nav class="tree" aria-label="Tools">
-    <div class="brand"><b>Creator Drawing Tools</b><span>Creator Consultant · Version 2.3.4</span></div>
+    <div class="brand"><b>Creator Drawing Tools</b><span>Creator Consultant · Version 2.3.5</span></div>
     <div class="nav">
       <div class="grp">
         <div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>Drafting</div>
         <ul><li><a href="#schedule" data-t="schedule"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="15" height="13"/><path d="M2.5 7.5h15M2.5 11.5h15M7.5 7.5v9"/></svg><span>Schedule to DXF<small>Excel schedule → DXF</small></span></a></li>
           <li><a href="#rings" data-t="rings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="6.5" width="15" height="7" rx="1"/><rect x="5" y="8" width="4" height="4" rx=".8"/><rect x="11" y="8" width="4" height="4" rx=".8"/></svg><span>Column Ring Details<small>Excel → column sections</small></span></a></li></ul>
-      </div>
-      <div class="grp">
-        <div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>Steel</div>
-        <ul><li><a href="#fab" data-t="fab"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 6.5h15M2.5 13.5h15M10 6.5v7"/><path d="M2.5 4.5v4M17.5 4.5v4M2.5 11.5v4M17.5 11.5v4"/></svg><span>Fabrication Drawing<small>Steel GA → shop sheets, MS qty</small></span></a></li></ul>
       </div>
       <div class="grp">
         <div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>Conversion</div>
@@ -82,8 +78,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,syste
 </div>
 <script>
 {
-const T = { fab: "schedule-234.html#fab", rings: "schedule-234.html#rings", schedule: "schedule-234.html", dwg: "dwg-234.html", checker: "checker-234.html" };
-const NAMES = { fab: "Fabrication Drawing", rings: "Column Ring Details", schedule: "Schedule to DXF", dwg: "DWG to DXF & PDF", checker: "Drawing Checker" };
+const T = { rings: "schedule-235.html#rings", schedule: "schedule-235.html", dwg: "dwg-235.html", checker: "checker-235.html" };
+const NAMES = { rings: "Column Ring Details", schedule: "Schedule to DXF", dwg: "DWG to DXF & PDF", checker: "Drawing Checker" };
 const pane = document.getElementById("pane"), frames = {};
 let last = "schedule";
 try { last = localStorage.getItem("cc-suite-tool") || last; } catch (e) {}
