@@ -669,20 +669,25 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
         if (r >= 2) { line(X0 - 0.55, Y0 - 0.55, X0 + 0.55, Y0 + 0.55, Ly.bar); line(X0 - 0.55, Y0 + 0.55, X0 + 0.55, Y0 - 0.55, Ly.bar); }
       });
       circ(rcx, rcy, rl, Ly.link);
-      // ring detail: one circular ring, ends lapped (second turn drawn just outside) and bent in with 135 degree hooks
-      var cx = rcx, cy = -9.85 - rl, a0 = Math.PI * 0.30, lap = Math.PI * 0.42, pts = [], segN = 8;
-      var at = function (r, a) { return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
-      var b4 = function (da) { return Math.tan(da / 4); };
-      // hook at the start, bent inwards
-      var h0 = at(rl - 1.25, a0 - 0.35), e0 = at(rl, a0);
-      pts.push([h0[0], h0[1]]);
-      pts.push([e0[0], e0[1], b4(-(2 * Math.PI) / segN)]);
-      for (var i = 1; i < segN; i++) { var q = at(rl, a0 - 2 * Math.PI * i / segN); pts.push([q[0], q[1], b4(-(2 * Math.PI) / segN)]); }
-      // lap: step out a little and run on past the start
-      var q0 = at(rl + 0.55, a0); pts.push([q0[0], q0[1], b4(-lap)]);
-      var e1 = at(rl + 0.55, a0 - lap); pts.push([e1[0], e1[1]]);
-      var h1 = at(rl - 0.7, a0 - lap + 0.35); pts.push([h1[0], h1[1]]);
-      pl(pts, false, Ly.link);
+      // ring detail: one circular ring whose two ends hook round the top bar with 135 degree hooks (as the corner hooks of the rectangular rings)
+      var hookRing = function (cx, cy, full, ly, col) {
+        var B = [cx, cy + rl - R0], at = function (dx, dy) { return [B[0] + dx, B[1] + dy]; };
+        var top = at(0, R0), s1 = at(-0.57, -0.57), s0 = at(0.43, -1.57), e1 = at(0.57, -0.57), e2 = at(-0.43, -1.57);
+        var pts = [[s0[0], s0[1]], [s1[0], s1[1], -0.668]];
+        if (full) {
+          pts.push([top[0], top[1], -0.414]);
+          [0, -1, -2, -3].forEach(function (q, i) { var a = Math.PI / 2 + (q - 1) * Math.PI / 2; pts.push([cx + rl * Math.cos(a), cy + rl * Math.sin(a), -0.414]); });
+          pts[pts.length - 1][2] = -0.668; // last quarter ends at the top again, then round the bar
+          pts.pop(); pts.push([top[0], top[1], -0.668]);
+          pts.push([e1[0], e1[1]], [e2[0], e2[1]]);
+          pl(pts, false, ly, col);
+        } else { // section: just the two hooks on the top bar (the link circle is drawn on its own)
+          pts.push([top[0], top[1]]); pl(pts, false, ly, col);
+          pl([[top[0], top[1], -0.668], [e1[0], e1[1]], [e2[0], e2[1]]], false, ly, col);
+        }
+      };
+      hookRing(rcx, -9.85 - rl, true, Ly.link);
+      hookRing(rcx, rcy, false, Ly.bar, 4);
       // diameter
       var dy0 = rTop + 2.4;
       line(rx0, rcy, rx0, dy0 + 1, Ly.dim); line(rx0 + Ws, rcy, rx0 + Ws, dy0 + 1, Ly.dim); line(rx0, dy0, rx0 + Ws, dy0, Ly.dim);
