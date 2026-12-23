@@ -671,3 +671,9 @@ User asked for two follow-ups on the account role:
 - 2026-12 prod fix: revenue-statement excel crashed (500) in production on mixed tz-aware/naive dates (`TypeError: can't compare offset-naive and offset-aware datetimes` in sort). bucket_of() now normalizes naive → UTC. Reproduced in preview with a tz-aware probe row → 200. RevenueStatementButton toast now shows detail + HTTP status.
 
 - 2026-12-18: cherry-picked GitHub commit 0d78950 (rutvijptl87/Project) — BILL TO client/company name in Roboto-Bold on invoice PDF; notification bell shows date+time via new formatDateTime() in lib/format.js. Only those 3 files changed.
+
+## 2026-12-23
+- Cherry-picked afcc56f, 187592e, de156a1 from rutvijptl87/Project (client page Site Visits card, "Not linked to a project" filter, auto-link by job no.); bebf848 already present.
+- Site visit auto-link now matches project Job No OR Project Name (unique match only); startup backfill links existing unlinked visits by job no. and assigns per-project visit number.
+- Fixed missing selectedIds state in SalesOrdersPage.jsx (lint blocker).
+- Pending: confirm on production (job 3444) after redeploy.

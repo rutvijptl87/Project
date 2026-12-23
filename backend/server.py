@@ -7412,13 +7412,14 @@ async def get_site_visit(vid: str):
 
 
 async def _project_id_for_job_no(job_no: Optional[str]) -> Optional[str]:
-    """Project id for a typed job no., only when exactly one project has that job no."""
+    """Project id for a typed job no., only when exactly one project has that job no. or name."""
     import re
     jn = str(job_no or "").strip()
     if not jn:
         return None
+    rx = {"$regex": "^\\s*" + re.escape(jn) + "\\s*$", "$options": "i"}
     rows = await db.projects.find(
-        {"job_no": {"$regex": "^\\s*" + re.escape(jn) + "\\s*$", "$options": "i"}},
+        {"$or": [{"job_no": rx}, {"name": rx}]},
         {"_id": 0, "id": 1},
     ).limit(2).to_list(2)
     return rows[0]["id"] if len(rows) == 1 and rows[0].get("id") else None
@@ -14271,6 +14272,23 @@ async def on_startup():
     global _receipt_bucket
     _photo_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="site_visit_photos")
     _receipt_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="receipt_attachments")
+    # Backfill: link site visits saved without a project when their job no. matches exactly one project (idempotent)
+    try:
+        loose = await db.site_visits.find(
+            {"project_id": {"$in": [None, ""]}, "job_no": {"$nin": [None, ""]}},
+            {"_id": 0, "id": 1, "job_no": 1, "created_at": 1}).to_list(length=None)
+        loose.sort(key=lambda x: str(x.get("created_at") or ""))
+        linked = 0
+        for v in loose:
+            pid = await _project_id_for_job_no(v.get("job_no"))
+            if pid:
+                n = await _project_visit_no(pid)
+                await db.site_visits.update_one({"id": v["id"]}, {"$set": {"project_id": pid, "project_visit_no": n}})
+                linked += 1
+        if linked:
+            logger.info(f"Linked {linked} site visits to projects by job no.")
+    except Exception as e:
+        logger.warning(f"site visit link backfill skipped: {e}")
     # One-time backfill: per-project visit numbers for legacy site visits (idempotent)
     try:
         legacy = await db.site_visits.find(

@@ -47,6 +47,7 @@ const SalesOrdersPage = () => {
 
   const [sales_orders, setSalesOrders] = useState([]);
   const [total, setTotal] = useState(0);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
   const limit = 25;
   const [loading, setLoading] = useState(true);
