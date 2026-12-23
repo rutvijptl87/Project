@@ -302,7 +302,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   // ---------------- text normalisation ----------------
   function clean(v) {
     if (v === null || v === undefined) return "";
-    return String(v).replace(/[–—−]/g, "-").replace(/\r/g, "").replace(/[^\x20-\x7E\n]/g, "").trim();
+    return String(v).replace(/[–—−]/g, "-").replace(/\r/g, "").replace(/[\u00d8\u00f8\u2300\u03a6\u03c6\u2205]/g, "%%C").replace(/[^\x20-\x7E\n]/g, "").trim();
   }
   function dash(v) { v = clean(v); return v === "" ? "-" : v; }
 
@@ -471,7 +471,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var u = clean(v).toUpperCase().replace(/%%C/g, "\u00d8").replace(/\u2300|\u03a6|\u03c6/g, "\u00d8").trim();
     var m = u.match(/^(\d+(?:\.\d+)?)\s*[X*]\s*(\d+(?:\.\d+)?)$/); if (m) return [+m[1], +m[2]];
     // circular columns: 450 DIA, DIA 450, Ø450, 450Ø, D450, 450 CIRCULAR
-    m = u.match(/^(?:\u00d8|DIA\.?|D)\s*(\d{3,4})(?:\s*(?:MM|DIA\.?|CIRCULAR|CIRC\.?))?$/) || u.match(/^(\d{3,4})\s*(?:MM)?\s*(?:\u00d8|DIA\.?|CIRCULAR|CIRC\.?)(?:\s*(?:COL\.?|COLUMN))?$/);
+    m = u.match(/^(?:\u00d8|DIA\.?|D|CIRCULAR|CIRC\.?)\s*(\d{3,4})(?:\s*(?:MM|DIA\.?|CIRCULAR|CIRC\.?))?$/) || u.match(/^(\d{3,4})\s*(?:MM)?\s*(?:\u00d8|DIA\.?|CIRCULAR|CIRC\.?)(?:\s*(?:COL\.?|COLUMN))?$/);
     if (m) { var r = [+m[1], +m[1]]; r.circ = true; return r; }
     return null;
   }
