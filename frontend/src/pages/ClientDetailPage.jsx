@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, API } from '../lib/api';
 import { parseSaveError } from '../components/DuplicateAlert';
 import { formatINR } from '../lib/format';
-import { ArrowLeft, Phone, Mail, Eye, FileText, Users, Building2, FileSignature, Pencil, Trash2, Save, X, ArrowRightLeft, CheckSquare, Download } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, Eye, FileText, Users, Building2, FileSignature, Pencil, Trash2, Save, X, ArrowRightLeft, CheckSquare, Download, ClipboardList } from 'lucide-react';
 import { downloadFile } from '../lib/download';
 import Modal from '../components/Modal';
 import Swal from 'sweetalert2';
@@ -107,6 +107,7 @@ const ClientDetailPage = () => {
   const audits = data.audits || [];
   const documents = data.documents || [];
   const linkedArchitects = data.architects || [];
+  const siteVisits = data.site_visits || [];
   // Combined list of projects + audits so they show in one "work items" table.
   const combined = [
     ...projects.map((p) => ({ ...p, __kind: 'project' })),
@@ -425,6 +426,67 @@ const ClientDetailPage = () => {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Site visits linked to this client (directly or via its projects / audits) */}
+      <div className="card overflow-hidden mt-6" data-testid="client-site-visits-card">
+        <div className="p-5 border-b flex items-center justify-between flex-wrap gap-2" style={{ borderColor: 'var(--cc-border)' }}>
+          <h2 className="font-head text-xl font-bold flex items-center gap-2" style={{ color: 'var(--cc-dark-green)' }}>
+            <ClipboardList size={18}/> Site Visits linked to {c.name} ({siteVisits.length})
+          </h2>
+          <Link to="/site-visits" className="btn btn-outline btn-sm" data-testid="client-go-to-site-visits">Manage Site Visits</Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="cc-table" data-testid="client-site-visits-table">
+            <thead>
+              <tr>
+                <th>Visit</th>
+                <th>Date</th>
+                <th>Job / Project</th>
+                <th className="hidden md:table-cell">Title</th>
+                <th className="hidden md:table-cell">Site Location</th>
+                <th className="hidden lg:table-cell">Engineer</th>
+                <th>Status</th>
+                <th className="text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {siteVisits.length === 0 ? (
+                <tr><td colSpan={8} className="text-center py-8" style={{ color: 'var(--cc-text-muted)' }}>No site visits linked to this client yet.</td></tr>
+              ) : siteVisits.map((v) => {
+                const isDraft = (v.status || '').toLowerCase() === 'draft';
+                return (
+                  <tr key={v.id} data-testid={`client-sv-row-${v.visit_code}`}>
+                    <td className="font-mono-data text-xs font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
+                      {v.project_visit_no ? `Visit ${v.project_visit_no}` : v.visit_code}
+                      {v.project_visit_no && <div className="text-[10px] font-normal" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</div>}
+                    </td>
+                    <td className="text-xs font-mono-data">{(v.visit_date || v.created_at || '').slice(0, 10) || '—'}</td>
+                    <td className="text-sm">
+                      {v.project_id ? (
+                        <Link to={`/projects/${v.project_id}`} className="link-underline">{v.job_no || v.project_code || v.project_name || 'Project'}</Link>
+                      ) : (v.job_no || <span className="text-gray-400">—</span>)}
+                      {v.project_name && <div className="text-[11px]" style={{ color: 'var(--cc-text-muted)' }}>{v.project_name}</div>}
+                    </td>
+                    <td className="text-sm max-w-[220px] hidden md:table-cell"><div className="line-clamp-2">{v.inspection_title || '—'}</div></td>
+                    <td className="text-sm max-w-[220px] hidden md:table-cell"><div className="line-clamp-2">{v.site_location || v.plot_no || '—'}</div></td>
+                    <td className="text-xs hidden lg:table-cell">{v.engineer_name || v.created_by_username || '—'}</td>
+                    <td>
+                      <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase" style={{ background: isDraft ? '#FEF3C7' : '#D1FAE5', color: isDraft ? '#92400E' : '#065F46' }}>
+                        {(v.status || 'submitted').toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="text-center">
+                      <Link to={`/site-visits/${v.id}`} className="btn btn-outline btn-sm" title="View site visit" data-testid={`client-sv-open-${v.visit_code}`}>
+                        <Eye size={13}/> View
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

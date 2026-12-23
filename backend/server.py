@@ -2088,6 +2088,41 @@ async def export_architect_ledger(architect_id: str):
     audit_payments = await db.audit_payments.find({"audit_id": {"$in": audit_ids}}, {"_id": 0}).to_list(None) if audit_ids else []
     return await _build_contact_ledger_xlsx(architect, "architect", projects, audits, invoices, payments, audit_payments)
 
+async def _client_site_visits(client_doc: dict, projects: list, audits: list) -> list:
+    """Site visits linked to a client directly or through its projects / audits."""
+    import re
+    ors: list = []
+    project_ids = [p["id"] for p in projects if p.get("id")]
+    if project_ids:
+        ors.append({"project_id": {"$in": project_ids}})
+    job_keys = set()
+    for p in projects:
+        for k in ("job_no", "project_code"):
+            v = str(p.get(k) or "").strip()
+            if v:
+                job_keys.add(v)
+    for a in audits:
+        v = str(a.get("audit_code") or "").strip()
+        if v:
+            job_keys.add(v)
+    for v in job_keys:
+        ors.append({"job_no": {"$regex": "^\\s*" + re.escape(v) + "\\s*$", "$options": "i"}})
+    for k in ("name", "company"):
+        v = str(client_doc.get(k) or "").strip()
+        if v:
+            ors.append({"customer": {"$regex": "^\\s*" + re.escape(v) + "\\s*$", "$options": "i"}})
+    if not ors:
+        return []
+    rows = await db.site_visits.find(
+        {"$or": ors},
+        {"_id": 0, "photos": 0, "engineer_signature": 0, "site_person_signature": 0, "checklist": 0},
+    ).sort("created_at", -1).to_list(1000)
+    for r in rows:
+        await _enrich_site_visit(r)
+    rows.sort(key=lambda r: (r.get("visit_date") or r.get("created_at") or ""), reverse=True)
+    return rows
+
+
 @api_router.get("/clients/{client_id}")
 async def get_client_detail(client_id: str):
     client_doc = await db.clients.find_one({"id": client_id}, {"_id": 0})
@@ -2107,6 +2142,10 @@ async def get_client_detail(client_id: str):
     for d in documents:
         await _enrich_document(d)
         d.setdefault("client_name", client_doc.get("name", ""))
+    # Site visits for this client. Visits carry no client_id, so link them
+    # through the client's projects (project_id), through a job / project /
+    # audit number typed on the visit (job_no), or by the customer name.
+    site_visits = await _client_site_visits(client_doc, projects, audits)
     total_quoted = sum(p.get("quoted_amount", 0) for p in projects) + sum(a.get("total_amount", 0) for a in audits)
     total_received = sum(p.get("received_amount", 0) for p in projects) + sum(a.get("received_amount", 0) for a in audits)
     total_outstanding = round(total_quoted - total_received, 2)
@@ -2153,6 +2192,7 @@ async def get_client_detail(client_id: str):
         "audits": audits,
         "documents": documents,
         "architects": linked_architects,
+        "site_visits": site_visits,
         "stats": {
             "total_projects": len(projects),
             "total_audits": len(audits),
