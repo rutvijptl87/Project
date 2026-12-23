@@ -32,6 +32,13 @@ const SiteVisitsPage = () => {
   const engineerFilter = searchParams.get('engineer') || '';
   const engineerName = searchParams.get('engineer_name') || '';
   const monthFilter = searchParams.get('month') || '';
+  const unlinkedFilter = searchParams.get('unlinked') === '1';
+  const setUnlinked = (on) => {
+    const next = new URLSearchParams(searchParams);
+    if (on) next.set('unlinked', '1'); else next.delete('unlinked');
+    setSearchParams(next, { replace: true });
+    setPage(1);
+  };
   const setEngineerFilter = (eng) => {
     const next = new URLSearchParams(searchParams);
     if (eng) { next.set('engineer', eng.user_id); next.set('engineer_name', eng.name); next.set('month', eng.month); }
@@ -67,6 +74,7 @@ const SiteVisitsPage = () => {
         search: debouncedQ,
         engineer_id: engineerFilter || undefined,
         month: monthFilter || undefined,
+        unlinked: unlinkedFilter ? true : undefined,
       };
       const r = await api.get('/site-visits/paginated', { params });
       setItems(r.data.data || []);
@@ -79,7 +87,7 @@ const SiteVisitsPage = () => {
     }
   };
 
-  useEffect(() => { load(); }, [page, statusFilter, debouncedQ, engineerFilter, monthFilter]); // eslint-disable-line
+  useEffect(() => { load(); }, [page, statusFilter, debouncedQ, engineerFilter, monthFilter, unlinkedFilter]); // eslint-disable-line
 
   const filtered = items;
   const setStatus = (s) => {
@@ -189,6 +197,19 @@ const SiteVisitsPage = () => {
             </button>
           );
         })}
+        <button
+          onClick={() => setUnlinked(!unlinkedFilter)}
+          className="px-3 py-1 rounded-full text-xs font-semibold"
+          title="Visits saved without a Linked Project. They don't show on any project page."
+          style={{
+            background: unlinkedFilter ? '#92400E' : 'transparent',
+            color: unlinkedFilter ? 'white' : '#92400E',
+            border: '1px solid #F59E0B',
+          }}
+          data-testid="filter-unlinked"
+        >
+          Not linked to a project{unlinkedFilter && <span style={{ opacity: 0.8 }}> · {total}</span>}
+        </button>
       </div>
 
       {loading ? (
