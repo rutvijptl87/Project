@@ -92,7 +92,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     <p>Footing, column, beam and slab schedules from the Excel input sheet, drawn as AutoCAD tables.</p>
   </section>
 
-  <section>
+  <section id="secFile">
     <p class="lab">1 · Excel input</p>
     <label class="drop" id="drop">
       <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.dwg,.dxf">
@@ -105,6 +105,15 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   <section id="secList">
     <p class="lab">2 · Schedules to draw</p>
     <ul class="list" id="list"><li><label>Loading…</label></li></ul>
+  </section>
+
+  <section id="flOpts" hidden>
+    <p class="lab">1 · Levels</p>
+    <div class="row2">
+      <div><label class="lab nar" for="flBot">Bottom level</label><input class="txt" id="flBot" autocomplete="off" spellcheck="false" value="GROUND FLOOR"></div>
+      <div><label class="lab nar" for="flTop">Top level</label><input class="txt" id="flTop" autocomplete="off" spellcheck="false" value="1ST FLOOR"></div>
+    </div>
+    <p class="hint" style="font-size:13px;margin-top:10px">Type each flared column in the table on the right. Total height is floor to floor; the flare starts at the given height above the bottom level and widens up to the beam soffit.</p>
   </section>
 
   <section id="fabOpts" hidden>
@@ -733,6 +742,145 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return out;
   }
 
+  // ---------------- flared column detail ----------------
+  // T: { kind:"flare", marks, size:"2000X300", steel, flare (mm), side "R"|"L"|"B", H (floor to floor), hs (flare start above floor),
+  //      Db (beam depth), extra "11-T16", emb (extra bars below flare start), steelTop, links "8 @ 150", cover, lvlBot, lvlTop }
+  function flareInfo(T) {
+    var sz = parseSize(T.size) || [2000, 300], W = Math.max(sz[0], sz[1]), t = Math.min(sz[0], sz[1]);
+    var F = +T.flare || 0, side = /^L/i.test(T.side || "") ? "L" : /^B/i.test(T.side || "") ? "B" : "R";
+    var H = +T.H || 3000, hs = Math.min(+T.hs || 1200, H - 300), Db = +T.Db || 600, emb = +T.emb || 1000;
+    var cov = +T.cover || (t <= 200 ? 25 : 40), top = W + F * (side === "B" ? 2 : 1);
+    return { W: W, t: t, F: F, side: side, H: H, hs: hs, Db: Math.min(Db, H - hs - 100), emb: Math.min(emb, hs), cov: cov, Wtop: top };
+  }
+  function layoutFlare(T, ox, oy, P) {
+    var I = flareInfo(T), W = I.W, F = I.F, H = I.H, hs = I.hs, Db = I.Db, cov = I.cov, tk = I.t;
+    var big = Math.max(I.Wtop + 2200, H * 1.35 + 2 * tk + 2400) / 25 > 330;
+    var S = big ? 1 / 50 : 1 / 25, k = 1 / S; // k: mm per paper mm
+    var Ly = { link: "Link", bar: "Reinforcement", col: "COLUMN", dim: "DIM-STRUCTURAL", txt: "tex1", head: "Schedule Header" };
+    var L = { lines: [], plines: [], circles: [], texts: [] };
+    function ln(x0, y0, x1, y1, ly, col) { L.lines.push([x0, y0, x1, y1, ly, col]); }
+    function pl(pts, c, ly, col) { L.plines.push({ pts: pts, c: c, ly: ly, col: col }); }
+    function ci(x, y, r, ly, col) { L.circles.push([x, y, r, ly, col]); }
+    function tx(s, x, y, h, al, rot, st, ly) { L.texts.push({ s: s, x: x, y: y, h: h, al: al || "C", rot: rot || 0, st: st || "romand", ly: ly || Ly.txt }); }
+    // mirror for a flare on the left: draw as right, then flip x about the column
+    var flip = I.side === "L";
+    var yTop = H + Math.max(700, H * 0.22), slope = function (y) { return y <= hs ? 0 : y >= H - Db ? F : F * (y - hs) / (H - Db - hs); };
+    var xRight = function (y) { return W + slope(y); }, xLeft = function (y) { return I.side === "B" ? -slope(y) : 0; };
+    // outline
+    var outR = [[W, 0], [W, hs], [W + F, H - Db], [W + F, yTop]], outL = I.side === "B" ? [[0, 0], [0, hs], [-F, H - Db], [-F, yTop]] : [[0, 0], [0, yTop]];
+    pl(outR.map(function (q) { return [q[0], q[1]]; }), false, Ly.col); pl(outL.map(function (q) { return [q[0], q[1]]; }), false, Ly.col);
+    var xl0 = xLeft(yTop), xr0 = xRight(yTop), zz = function (xa, xb, y) { var m = (xa + xb) / 2, a = 0.9 * k; pl([[xa - 150, y], [m - a, y], [m - a / 2, y + 2.2 * a], [m + a / 2, y - 2.2 * a], [m + a, y], [xb + 150, y]], false, Ly.col); };
+    zz(xl0, xr0, yTop);
+    // ground line, floor and beam stubs each side
+    ln(xLeft(0) - 900, 0, W + F + 900, 0, Ly.col);
+    var bl = xLeft(H), br = xRight(H);
+    [[bl - 800, bl], [br, br + 800]].forEach(function (seg, i) {
+      ln(seg[0], H, seg[1], H, Ly.col); ln(seg[0], H - Db, seg[1], H - Db, Ly.col);
+      var xb = i ? seg[1] : seg[0], a = 0.8 * k; pl([[xb, H + 150], [xb, H - Db / 2 + a], [xb - a, H - Db / 2 + a / 2], [xb + a, H - Db / 2 - a / 2], [xb, H - Db / 2 - a], [xb, H - Db - 150]], false, Ly.col);
+    });
+    // level marks
+    function lvl(x, y, label) { var a = 1.4 * k; pl([[x, y], [x - a * 0.6, y + a], [x + a * 0.6, y + a]], true, Ly.txt); ln(x - a * 0.6, y + a, x + 9 * k, y + a, Ly.txt); tx(label, x + 1.5 * k, y + a + 0.9 * k, 2.5, "L"); tx("LVL", x + 1.5 * k, y + a - 3.2 * k, 2.5, "L"); }
+    lvl(W + F + 300, 0, (T.lvlBot || "GROUND FLOOR").toUpperCase());
+    lvl(br + 200, H, (T.lvlTop || "1ST FLOOR").toUpperCase());
+    // main bars: the bars of the long faces, at their places across the width
+    var secB = columnSection([W, tk], T.steel || "", cov), secT = columnSection([I.Wtop, tk], T.steelTop || T.steel || "", cov);
+    var xsB = secB ? secB.top.map(function (b) { return W / 2 + b.x; }) : [cov + 20, W - cov - 20];
+    xsB.forEach(function (x) { ln(x, 0, x, yTop - 100, Ly.bar, 4); });
+    // extra flare bars: up from below the flare start, along the flare, then up in the widened part
+    var ex = parseSteel(T.extra || ""), ne = ex.reduce(function (a, d) { return a + d.n; }, 0), exd = ex.length ? ex[0].d : 16;
+    if (F > 0 && ne > 0) {
+      var m = (H - Db - hs) / F, g = Math.min(120, (W - 2 * cov) / Math.max(ne, 1) / 1.2), sides = I.side === "B" ? [1, -1] : [1];
+      sides.forEach(function (sg) {
+        for (var i = 0; i < ne; i++) {
+          var fi = ne === 1 ? 1 : i / (ne - 1);                                   // 0: innermost, 1: next to the face
+          var xs = sg > 0 ? W - cov - 25 - (ne - 1 - i) * g : cov + 25 + (ne - 1 - i) * g;
+          var xt = sg > 0 ? W + cov + 25 + (F - 2 * cov - 50) * fi : -(cov + 25 + (F - 2 * cov - 50) * fi);
+          var c0 = (cov + 25) * Math.sqrt(1 + m * m) + (ne - 1 - i) * g * 0.6 * m;   // offset of the sloping part inside the face
+          var yAt = function (x) { return hs + c0 + m * Math.abs(x - (sg > 0 ? W : 0)) * (Math.sign(x - (sg > 0 ? W : 0)) === sg ? 1 : -1); };
+          var y1 = yAt(xs), y2 = yAt(xt), yb = hs - I.emb;
+          pl([[xs, yb], [xs, y1], [xt, y2], [xt, yTop - 100]], false, Ly.bar, 4);
+          if (i === Math.floor(ne / 2) && sg > 0) { var mx = (xs + xt) / 2, my = (y1 + y2) / 2; L.lead = [mx, my]; }
+        }
+      });
+    }
+    // links up the column
+    var sp = +((String(T.links || "").match(/@\s*(\d+)/) || [])[1]) || 150;
+    for (var y = sp / 2; y < yTop - 150; y += sp) ln(xLeft(y) + cov, y, xRight(y) - cov, y, Ly.link);
+    // dimensions (values written as given)
+    function dimV(x, y0, y1, label, rot) {
+      ln(x, y0, x, y1, Ly.dim); var a = 1.4 * k, b = 0.35 * k;
+      pl([[x, y0], [x - b, y0 + a], [x + b, y0 + a]], true, Ly.dim); pl([[x, y1], [x - b, y1 - a], [x + b, y1 - a]], true, Ly.dim);
+      tx(label, x - 1.2 * k, (y0 + y1) / 2, 2.5, "C", 90);
+    }
+    function dimH(y, x0, x1, label, under) {
+      ln(x0, y, x1, y, Ly.dim); var a = 1.4 * k, b = 0.35 * k;
+      pl([[x0, y], [x0 + a, y - b], [x0 + a, y + b]], true, Ly.dim); pl([[x1, y], [x1 - a, y - b], [x1 - a, y + b]], true, Ly.dim);
+      tx(label, (x0 + x1) / 2, y + 1.0 * k, 2.5, "C"); if (under) tx(under, (x0 + x1) / 2, y - 3.4 * k, 2.5, "C");
+    }
+    var xd = xLeft(0) - 600;
+    ln(xLeft(0) - 100, 0, xd - 200, 0, Ly.dim); ln(bl - 820, H, xd - 200, H, Ly.dim);
+    dimV(xd, 0, H, String(T.H || H) + " (FLOOR HEIGHT)");
+    dimV(xd + 300, H - Db, H, String(Db));
+    var xe = W + 300, xh = W + 650;
+    ln(W + 50, hs, xh + 150, hs, Ly.dim); ln(W + 50, hs - I.emb, xe + 150, hs - I.emb, Ly.dim);
+    if (F > 0 && ne > 0) dimV(xe, hs - I.emb, hs, String(I.emb));
+    dimV(xh, 0, hs, String(hs));
+    if (F > 0) { var yf = hs + (H - Db - hs) * 0.3; ln(W, hs, W, yf + 120, Ly.dim); ln(W + F, H - Db, W + F, yf - 120, Ly.dim); dimH(yf, W, W + F, String(F), "FLARE"); }
+    if (L.lead) { var lx = W + F + 250, ly2 = hs + (H - Db - hs) * 0.75; ln(L.lead[0], L.lead[1], lx, ly2, Ly.txt); ln(lx, ly2, lx + 6 * k, ly2, Ly.txt); tx(String(T.extra).toUpperCase(), lx + 0.5 * k, ly2 + 1.0 * k, 2.5, "L"); tx("EXTRA" + (I.side === "B" ? " (EACH SIDE)" : ""), lx + 0.5 * k, ly2 - 3.4 * k, 2.5, "L"); }
+    if (T.links) tx("LINKS " + String(T.links).toUpperCase(), (xLeft(H * 0.45) + xRight(H * 0.45)) / 2 - (F > 0 ? 0 : 0), H * 0.45, 2.5, "C", 90);
+    // sections: as below the flare (under the elevation) and as above it (over the elevation)
+    function section(sec, wd, cx, cy, steelTxt, under) {
+      var x0 = cx - wd / 2, y0 = cy - tk / 2, rb = 0.62 * k;
+      pl([[x0, y0], [x0 + wd, y0], [x0 + wd, y0 + tk], [x0, y0 + tk]], true, Ly.col);
+      if (sec) {
+        var bx = function (b) { return cx + b.x; }, by = function (b) { return cy + b.y; };
+        var xL2 = bx(sec.top[0]), xR2 = bx(sec.top[sec.top.length - 1]), yT2 = by(sec.top[0]), yB2 = by(sec.bot[0]);
+        pl([[xL2 - rb, yB2 - rb], [xR2 + rb, yB2 - rb], [xR2 + rb, yT2 + rb], [xL2 - rb, yT2 + rb]], true, Ly.link);
+        var inner = []; for (var i = 1; i < sec.top.length - 1; i++) inner.push(i);
+        var n = inner.length, mid = n % 2 ? (n - 1) / 2 : -1; if (mid > 0 && mid % 2) mid -= 1;
+        for (var j = 0; j < n;) {
+          if (j === mid) { var xx = bx(sec.top[inner[j]]); ln(xx, yB2 - rb, xx, yT2 + rb, Ly.link); j++; }
+          else if (j + 1 < n) { var xa = bx(sec.top[inner[j]]) - rb * 0.6, xb2 = bx(sec.top[inner[j + 1]]) + rb * 0.6; pl([[xa, yB2 - rb * 0.6], [xb2, yB2 - rb * 0.6], [xb2, yT2 + rb * 0.6], [xa, yT2 + rb * 0.6]], true, Ly.link); j += 2; }
+          else { j++; }
+        }
+        var rank = {}; sec.dias.forEach(function (d, i2) { rank[d.d] = i2; });
+        sec.bars.forEach(function (b) { var X0 = bx(b), Y0 = by(b), r = rank[b.d]; ci(X0, Y0, rb * 0.8, Ly.bar, 4); if (r === 1) ci(X0, Y0, rb * 0.4, Ly.bar, 4); if (r >= 2) { ln(X0 - rb * 0.5, Y0 - rb * 0.5, X0 + rb * 0.5, Y0 + rb * 0.5, Ly.bar, 4); ln(X0 - rb * 0.5, Y0 + rb * 0.5, X0 + rb * 0.5, Y0 - rb * 0.5, Ly.bar, 4); } });
+      }
+      dimH(y0 + tk + 2.6 * k, x0, x0 + wd, String(wd));
+      ln(x0, y0 + tk + 0.6 * k, x0, y0 + tk + 3.4 * k, Ly.dim); ln(x0 + wd, y0 + tk + 0.6 * k, x0 + wd, y0 + tk + 3.4 * k, Ly.dim);
+      dimV(x0 - 2.6 * k, y0, y0 + tk, String(tk));
+      tx(steelTxt, cx, y0 - 3.6 * k, 2.5, "C");
+      if (under) { var mk = String(under).toUpperCase(); tx(mk, cx, y0 - 9 * k, 3.6, "C", 0, "SC-COL2", Ly.head); }
+    }
+    var cxB = W / 2, cxT = (xl0 + xr0) / 2;
+    section(secB, W, cxB, -14 * k - tk / 2, colSteel(T.steel || ""), T.marks || "");
+    section(secT, I.Wtop, cxT, yTop + 12 * k + tk / 2, colSteel(T.steelTop || T.steel || ""), "");
+    // flip for a left-hand flare, then place: y up (mm) -> paper (y down)
+    if (flip) {
+      var fx = function (x) { return W - x; };
+      L.lines.forEach(function (l) { l[0] = fx(l[0]); l[2] = fx(l[2]); });
+      L.plines.forEach(function (q) { q.pts = q.pts.map(function (p2) { return [fx(p2[0]), p2[1], -(p2[2] || 0)]; }); });
+      L.circles.forEach(function (c2) { c2[0] = fx(c2[0]); });
+      L.texts.forEach(function (t2) { t2.x = fx(t2.x); if (!t2.rot) t2.al = t2.al === "L" ? "R" : t2.al === "R" ? "L" : t2.al; });
+    }
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    var grow = function (x, y) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
+    L.lines.forEach(function (l) { grow(l[0], l[1]); grow(l[2], l[3]); });
+    L.plines.forEach(function (q) { q.pts.forEach(function (p2) { grow(p2[0], p2[1]); }); });
+    L.texts.forEach(function (t2) { var w = String(t2.s).length * t2.h * 0.8 * k; if (t2.rot) grow(t2.x, t2.y); else grow(t2.al === "L" ? t2.x + w : t2.al === "R" ? t2.x - w : t2.x + w / 2, t2.y); if (!t2.rot && t2.al === "C") grow(t2.x - w / 2, t2.y); });
+    var PX = function (x) { return ox + (x - minX) * S; }, PY = function (y) { return oy + (maxY + 3 * k - y) * S; };
+    L.lines.forEach(function (l) { P.lines.push(Object.assign([PX(l[0]), PY(l[1]), PX(l[2]), PY(l[3])], { ly: l[4], col: l[5] })); });
+    L.plines.forEach(function (q) { addPl(P, q.pts.map(function (p2) { return [PX(p2[0]), PY(p2[1]), -(p2[2] || 0)]; }), q.c, q.ly, q.col); });
+    L.circles.forEach(function (c2) { P.circles.push({ x: PX(c2[0]), y: PY(c2[1]), r: c2[2] * S, ly: c2[3], col: c2[4] }); });
+    L.texts.forEach(function (t2) { P.texts.push({ s: t2.s, x: PX(t2.x), y: PY(t2.y), h: t2.h, wf: 1, al: t2.al, va: "M", rot: t2.rot, st: t2.st, ly: t2.ly }); });
+    return { w: (maxX - minX) * S + 4, h: (maxY - minY + 6 * k) * S };
+  }
+  function flareTables(rows) {
+    return rows.filter(function (r) { return r && parseSize(r.size); }).map(function (r, i) {
+      return { key: "FLARE " + (i + 1), name: "FLARE " + (r.marks || i + 1), count: 1, unit: "column", t: Object.assign({ fam: "fc", kind: "flare", title: "FLARE COLUMN DETAIL" }, r) };
+    });
+  }
+
   // ---------------- read a column schedule drawn in a DWG/DXF ----------------
   // texts: [{s, cx, cy, h, rot}] (centre of the text, drawing units, y up); segs: [[x0,y0,x1,y1]] straight lines.
   // Finds each "COLUMN MARKED" table (SIZE / STEEL rows per level, marks in the last row) and returns COLUMN sheet rows.
@@ -1026,11 +1174,11 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   // tables placed row by row inside the drawing area of the sheet; a new sheet when the area is full
   function layoutOnSheets(tables, opt) {
     var P = makePrims(), f = opt.sheet || {}, M = 14, AW0 = SHEET.strip - 2 * M, AH = SHEET.h - 2 * M, gapX = 14, gapY = 12;
-    var typ = opt.typical !== false && tables.some(function (tb) { return tb.t.kind === "rings"; });
+    var typ = opt.typical !== false && tables.some(function (tb) { return tb.t.kind === "rings" || tb.t.kind === "flare"; });
     var AW = typ ? AW0 - TYPICAL.w - gapX : AW0;
     var sheets = [[]], x = 0, y = 0, rowH = 0;
     tables.forEach(function (tb) {
-      var lay = tb.t.kind === "rings" ? layoutRings : layoutTable;
+      var lay = tb.t.kind === "rings" ? layoutRings : tb.t.kind === "flare" ? layoutFlare : layoutTable;
       var sz = lay(tb.t, 0, 0, makePrims());
       if (x > 0 && x + sz.w > AW) { x = 0; y += rowH + gapY; rowH = 0; }
       if (y > 0 && y + sz.h > AH) { sheets.push([]); x = 0; y = 0; rowH = 0; }
@@ -1057,7 +1205,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var limitH = opt.arrange === "wide" ? 420 : 1e9;
     tables.forEach(function (tb) {
       // estimate height first by dry run
-      var lay = tb.t.kind === "rings" ? layoutRings : layoutTable;
+      var lay = tb.t.kind === "rings" ? layoutRings : tb.t.kind === "flare" ? layoutFlare : layoutTable;
       var dry = makePrims(); var sz = lay(tb.t, 0, 0, dry);
       if (y > 0 && y + sz.h > limitH) { x += colW + gap * 1.5; y = 0; colW = 0; }
       var s = lay(tb.t, x, y, P);
@@ -1173,7 +1321,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     return s.join("");
   }
 
-  var API = { makePrims: makePrims, drawSheet: drawSheet, splitLine: splitLine, sheetSize: function () { return { w: SHEET.w, h: SHEET.h, strip: SHEET.strip, layers: SHEET.layers, styles: SHEET.styles }; }, sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
+  var API = { flareTables: flareTables, makePrims: makePrims, drawSheet: drawSheet, splitLine: splitLine, sheetSize: function () { return { w: SHEET.w, h: SHEET.h, strip: SHEET.strip, layers: SHEET.layers, styles: SHEET.styles }; }, sheetFirm: function () { return Object.assign({}, SHEET.firm || {}); }, scheduleFromDrawing: scheduleFromDrawing, ringTablesFromRows: ringTablesFromRows, columnSection: columnSection, setLayers: setLayers, DEFAULT_LAYERS: DEFAULT_LAYERS, bar: bar, colSteel: colSteel, stirrup: stirrup, buildTables: buildTables, layoutAll: layoutAll, toDXF: toDXF, toSVG: toSVG };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.RCCSched = API;
 })(this);
 
@@ -2425,6 +2573,45 @@ if (FAB) {
   $("fWast").addEventListener("input", () => soon());
 }
 let soonT = 0; function soon() { clearTimeout(soonT); soonT = setTimeout(render, 450); }
+// opened from the "Flare Column Details" menu item: the flared columns are typed in a table, no file
+const FLARE = location.hash === "#flare";
+const FLCOLS = [["marks", "Column marks", "7em"], ["size", "Size below flare", "7em"], ["steel", "Steel below flare", "9em"], ["flare", "Flare mm", "5em"], ["side", "Flare side", "6em"],
+  ["H", "Total height mm", "5.5em"], ["hs", "Flare starts at mm", "5.5em"], ["Db", "Beam depth mm", "5em"], ["extra", "Extra flare bars", "6.5em"], ["emb", "Extra bars below flare start mm", "5.5em"],
+  ["steelTop", "Steel above flare", "9em"], ["links", "Links", "6em"], ["cover", "Cover mm (blank: auto)", "4.5em"]];
+const FLDEF = { marks: "PW13", size: "2000X300", steel: "8-T20+28-T16", flare: "1350", side: "R", H: "3000", hs: "1200", Db: "600", extra: "11-T16", emb: "1000", steelTop: "8-T20+49-T16", links: "8 @ 150", cover: "" };
+state.flare = [];
+function flSave() { try { localStorage.setItem("cc-flare-rows", JSON.stringify({ rows: state.flare, bot: $("flBot").value, top: $("flTop").value })); } catch (e) {} }
+function flTable() {
+  const E = $("fabEdit"); E.hidden = false;
+  E.innerHTML = `<h3>Flared columns <small>one row per column type; sizes and heights in mm</small></h3>
+    <div class="tw"><table style="min-width:1250px"><thead><tr>${FLCOLS.map(c => `<th>${c[1]}</th>`).join("")}<th></th></tr></thead><tbody>${state.flare.map((r, i) => `<tr data-i="${i}">` + FLCOLS.map(c => c[0] === "side"
+      ? `<td><select data-f="side" style="min-width:6.5em" aria-label="Flare side ${esc(r.marks || i + 1)}"><option value="R"${r.side === "R" ? " selected" : ""}>Right</option><option value="L"${r.side === "L" ? " selected" : ""}>Left</option><option value="B"${r.side === "B" ? " selected" : ""}>Both</option></select></td>`
+      : `<td><input data-f="${c[0]}" value="${esc(r[c[0]] == null ? "" : r[c[0]])}" style="min-width:${c[2]}" aria-label="${c[1]} ${esc(r.marks || i + 1)}" spellcheck="false" autocomplete="off"></td>`).join("")
+      + `<td><button class="x" data-del aria-label="Delete ${esc(r.marks || "row")}">×</button></td></tr>`).join("")}</tbody></table></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="add" id="flAdd">+ Add column</button><button class="add" id="flDup">Copy last row</button></div>`;
+  E.querySelectorAll("tbody input, tbody select").forEach(el => {
+    const r = state.flare[+el.closest("tr").dataset.i];
+    el.addEventListener("input", () => { r[el.dataset.f] = el.dataset.f === "marks" || el.dataset.f === "size" || /steel|extra|links/i.test(el.dataset.f) ? el.value.toUpperCase() : el.value; flSave(); soon(); });
+  });
+  E.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { state.flare.splice(+b.closest("tr").dataset.i, 1); flSave(); flTable(); render(); });
+  $("flAdd").onclick = () => { state.flare.push(Object.assign({}, FLDEF, { marks: "" })); flSave(); flTable(); render(); const rows = E.querySelectorAll("tbody tr"); rows[rows.length - 1].querySelector("input").focus(); };
+  $("flDup").onclick = () => { const last = state.flare[state.flare.length - 1] || FLDEF; state.flare.push(Object.assign({}, last, { marks: "" })); flSave(); flTable(); render(); const rows = E.querySelectorAll("tbody tr"); rows[rows.length - 1].querySelector("input").focus(); };
+}
+if (FLARE) {
+  document.querySelector(".title h1").textContent = "Flare Column Details";
+  document.querySelector(".title p").textContent = "Elevation of each flared column with the flare bars, links and levels, the section below and above the flare, on the company sheet.";
+  document.title = "Flare Column Details";
+  $("secFile").hidden = true; $("secList").hidden = true; $("secLay").hidden = true; $("flOpts").hidden = false; $("tpl").hidden = true;
+  $("arr").closest("div").hidden = true; $("scale").value = "1";
+  $("shOn").checked = true; $("shOn").closest("label").style.display = "none"; $("shBox").hidden = $("shFirm").hidden = false;
+  $("sh_title").placeholder = "FLARE COLUMN DETAIL";
+  let fs = {}; try { fs = JSON.parse(localStorage.getItem("cc-flare-rows") || "{}"); } catch (e) {}
+  state.flare = fs.rows && fs.rows.length ? fs.rows : [Object.assign({}, FLDEF)];
+  if (fs.bot) $("flBot").value = fs.bot; if (fs.top) $("flTop").value = fs.top;
+  ["flBot", "flTop"].forEach(id => $(id).addEventListener("input", () => { flSave(); soon(); }));
+  state.file = "Flare column details"; state.base = "Flare column details";
+  flTable();
+}
 const MCOLS = [["mark", "Mark", "4.5em"], ["desc", "Description", "11em"], ["sec", "Section", "10em"], ["len", "Length mm", "6em"], ["nos", "Nos", "4em"], ["endA", "Plate end A", "5.5em"], ["endB", "Plate end B", "5.5em"], ["kgm", "kg/m", "5.5em"]];
 const PCOLS = [["mark", "Mark", "4.5em"], ["desc", "Description", "13em"], ["b", "B mm", "5em"], ["l", "L mm", "5em"], ["t", "Thk", "4em"], ["nos", "Nos", "4em"], ["holes", "Holes no.-dia", "6.5em"], ["shape", "Shape", "6em"]];
 function fabTables() {
@@ -2514,6 +2701,19 @@ function renderList() {
 }
 
 function render() {
+  if (FLARE) {
+    const rows = state.flare.map(r => Object.assign({}, r, { lvlBot: $("flBot").value, lvlTop: $("flTop").value }));
+    const tables = C.flareTables(rows);
+    ["dl", "cp"].forEach(id => $(id).disabled = !tables.length);
+    if (!tables.length) { $("cv").innerHTML = ""; $("pvinfo").textContent = "Fill in at least one column: marks, size like 2000X300 and steel"; state.dxf = ""; return; }
+    const f = sheetFields(tables); if (!$("sh_title").value.trim()) f.title = "FLARE COLUMN DETAIL";
+    const P = C.layoutAll(tables, { sheet: f }), sc = +$("scale").value;
+    state.dxf = C.toDXF(P, sc);
+    $("cv").innerHTML = C.toSVG(P); state.svgW = P.w + 12; applyZoom();
+    $("pvtitle").textContent = "Flare column details";
+    $("pvinfo").textContent = `${P.sheets} sheet${P.sheets > 1 ? "s" : ""} · ${tables.length} flared column${tables.length > 1 ? "s" : ""}`;
+    return;
+  }
   if (FAB) {
     const has = state.fab.members.length || state.fab.plates.length;
     ["dl", "cp", "pdf", "xl"].forEach(id => $(id).disabled = !has);
@@ -2692,7 +2892,7 @@ $("tpl").onclick = () => {
 };
 
 if (inHost) { $("dl").title = "Gives a .zip with the .dxf inside"; }
-if (FAB) { $("bClr").onclick(); msg(""); $("fname").textContent = "No drawing yet. Choose the steel GA."; } else
+if (FLARE) { render(); } else if (FAB) { $("bClr").onclick(); msg(""); $("fname").textContent = "No drawing yet. Choose the steel GA."; } else
 $("bClr").onclick(); msg("");
 }
 </script>
