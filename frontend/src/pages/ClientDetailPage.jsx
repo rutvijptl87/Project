@@ -431,7 +431,9 @@ const ClientDetailPage = () => {
         </div>
       </div>
 
-      {/* Site visits linked to this client (directly or via its projects / audits) */}
+      {/* Site visits linked to this client — same table as the project page's Site Visit History.
+          Visits come from the client's projects (project_id, as on the project page); visits saved
+          without a linked project are also picked up by job no. or customer name and marked. */}
       <div className="card overflow-hidden mt-6" data-testid="client-site-visits-card">
         <div className="p-5 border-b flex items-center justify-between flex-wrap gap-2" style={{ borderColor: 'var(--cc-border)' }}>
           <h2 className="font-head text-xl font-bold flex items-center gap-2" style={{ color: 'var(--cc-dark-green)' }}>
@@ -439,57 +441,63 @@ const ClientDetailPage = () => {
           </h2>
           <Link to="/site-visits" className="btn btn-outline btn-sm" data-testid="client-go-to-site-visits">Manage Site Visits</Link>
         </div>
-        <div className="overflow-x-auto">
-          <table className="cc-table" data-testid="client-site-visits-table">
-            <thead>
-              <tr>
-                <th>Visit</th>
-                <th>Date</th>
-                <th>Job / Project</th>
-                <th className="hidden md:table-cell">Title</th>
-                <th className="hidden md:table-cell">Site Location</th>
-                <th className="hidden lg:table-cell">Engineer</th>
-                <th>Status</th>
-                <th className="text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {siteVisits.length === 0 ? (
-                <tr><td colSpan={8} className="text-center py-8" style={{ color: 'var(--cc-text-muted)' }}>No site visits linked to this client yet.</td></tr>
-              ) : siteVisits.map((v) => {
-                const isDraft = (v.status || '').toLowerCase() === 'draft';
-                return (
-                  <tr key={v.id} data-testid={`client-sv-row-${v.visit_code}`}>
-                    <td className="font-mono-data text-xs font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
-                      {v.project_visit_no ? `Visit ${v.project_visit_no}` : v.visit_code}
-                      {v.project_visit_no && <div className="text-[10px] font-normal" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</div>}
-                    </td>
-                    <td className="text-xs font-mono-data">{(v.visit_date || v.created_at || '').slice(0, 10) || '—'}</td>
-                    <td className="text-sm">
-                      {v.project_id ? (
-                        <Link to={`/projects/${v.project_id}`} className="link-underline">{v.job_no || v.project_code || v.project_name || 'Project'}</Link>
-                      ) : (v.job_no || <span className="text-gray-400">—</span>)}
-                      {v.project_name && <div className="text-[11px]" style={{ color: 'var(--cc-text-muted)' }}>{v.project_name}</div>}
-                    </td>
-                    <td className="text-sm max-w-[220px] hidden md:table-cell"><div className="line-clamp-2">{v.inspection_title || '—'}</div></td>
-                    <td className="text-sm max-w-[220px] hidden md:table-cell"><div className="line-clamp-2">{v.site_location || v.plot_no || '—'}</div></td>
-                    <td className="text-xs hidden lg:table-cell">{v.engineer_name || v.created_by_username || '—'}</td>
-                    <td>
-                      <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase" style={{ background: isDraft ? '#FEF3C7' : '#D1FAE5', color: isDraft ? '#92400E' : '#065F46' }}>
-                        {(v.status || 'submitted').toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="text-center">
-                      <Link to={`/site-visits/${v.id}`} className="btn btn-outline btn-sm" title="View site visit" data-testid={`client-sv-open-${v.visit_code}`}>
-                        <Eye size={13}/> View
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {siteVisits.length === 0 ? (
+          <div className="text-center py-6 text-sm" style={{ color: 'var(--cc-text-muted)' }} data-testid="client-sv-empty">
+            No site visits linked to this client yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" data-testid="client-site-visits-table">
+              <thead>
+                <tr style={{ background: 'var(--cc-surface)', color: 'var(--cc-dark-green)' }}>
+                  <th className="text-left px-3 py-2 font-semibold">Visit No.</th>
+                  <th className="text-left px-3 py-2 font-semibold">Inspection</th>
+                  <th className="text-left px-3 py-2 font-semibold hidden md:table-cell">Date</th>
+                  <th className="text-left px-3 py-2 font-semibold hidden lg:table-cell">Engineer</th>
+                  <th className="text-left px-3 py-2 font-semibold hidden sm:table-cell">Status</th>
+                  <th className="text-right px-3 py-2 font-semibold">Open</th>
+                </tr>
+              </thead>
+              <tbody>
+                {siteVisits.map((v) => {
+                  const isDraft = (v.status || '').toLowerCase() === 'draft';
+                  const jobLabel = v.job_no || v.project_code || '';
+                  return (
+                    <tr key={v.id} className="border-t hover:bg-emerald-50/40" style={{ borderColor: 'var(--cc-border)' }} data-testid={`client-sv-row-${v.visit_code}`}>
+                      <td className="px-3 py-2 font-mono-data font-semibold" style={{ color: 'var(--cc-dark-green)' }}>
+                        {v.project_visit_no ? `Visit ${v.project_visit_no}` : v.visit_code}
+                        {v.project_visit_no && <div className="text-[10px] font-normal" style={{ color: 'var(--cc-text-muted)' }}>{v.visit_code}</div>}
+                      </td>
+                      <td className="px-3 py-2">
+                        {v.inspection_title || '—'}
+                        <div className="text-[11px]" style={{ color: 'var(--cc-text-muted)' }}>
+                          {v.project_id ? (
+                            <Link to={`/projects/${v.project_id}`} className="link-underline">{jobLabel ? `Job ${jobLabel}` : (v.project_name || 'Project')}</Link>
+                          ) : (
+                            <>
+                              {jobLabel && <span>Job {jobLabel} · </span>}
+                              <span className="font-semibold" style={{ color: '#92400E' }} title="Saved without a linked project, so it does not appear on any project page">Not linked to a project</span>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-xs font-mono-data hidden md:table-cell">{(v.visit_date || '').slice(0, 10) || '—'}</td>
+                      <td className="px-3 py-2 text-xs hidden lg:table-cell">{v.engineer_name || v.created_by_username || '—'}</td>
+                      <td className="px-3 py-2 hidden sm:table-cell">
+                        <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase" style={{ background: isDraft ? '#FEF3C7' : '#D1FAE5', color: isDraft ? '#92400E' : '#065F46' }}>
+                          {(v.status || 'submitted').toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <Link to={`/site-visits/${v.id}`} className="btn btn-outline btn-sm" data-testid={`client-sv-open-${v.visit_code}`}>Open</Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Architects linked to this client (via projects / audits) */}
