@@ -748,9 +748,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   function flareInfo(T) {
     var sz = parseSize(T.size) || [2000, 300], W = Math.max(sz[0], sz[1]), t = Math.min(sz[0], sz[1]);
     var F = +T.flare || 0, side = /^L/i.test(T.side || "") ? "L" : /^B/i.test(T.side || "") ? "B" : "R";
-    var H = +T.H || 3000, hs = Math.min(+T.hs || 1200, H - 300), Db = +T.Db || 600, emb = +T.emb || 1000;
+    var H = +T.H || 3000, hsIn = String(T.hs == null ? "" : T.hs).trim(), hs = hsIn === "" || isNaN(+hsIn) ? 1200 : Math.max(0, Math.min(+hsIn, H - 300)), Db = +T.Db || 600, emb = +T.emb || 1000;
     var cov = +T.cover || (t <= 200 ? 25 : 40), top = W + F * (side === "B" ? 2 : 1);
-    return { W: W, t: t, F: F, side: side, H: H, hs: hs, Db: Math.min(Db, H - hs - 100), emb: Math.min(emb, hs), cov: cov, Wtop: top };
+    return { W: W, t: t, F: F, side: side, H: H, hs: hs, Db: Math.min(Db, H - hs - 100), emb: emb, cov: cov, Wtop: top };
   }
   function layoutFlare(T, ox, oy, P) {
     var I = flareInfo(T), W = I.W, F = I.F, H = I.H, hs = I.hs, Db = I.Db, cov = I.cov, tk = I.t;
@@ -767,12 +767,15 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var yTop = H + Math.max(700, H * 0.22), slope = function (y) { return y <= hs ? 0 : y >= H - Db ? F : F * (y - hs) / (H - Db - hs); };
     var xRight = function (y) { return W + slope(y); }, xLeft = function (y) { return I.side === "B" ? -slope(y) : 0; };
     // outline
-    var outR = [[W, 0], [W, hs], [W + F, H - Db], [W + F, yTop]], outL = I.side === "B" ? [[0, 0], [0, hs], [-F, H - Db], [-F, yTop]] : [[0, 0], [0, yTop]];
+    // flare bars reaching below the floor: the column below is drawn too, and the bars are anchored into it
+    var below = hs - I.emb < 0, yLow = below ? hs - I.emb - 350 : 0;
+    var outR = [[W, yLow], [W, hs], [W + F, H - Db], [W + F, yTop]], outL = I.side === "B" ? [[0, yLow], [0, hs], [-F, H - Db], [-F, yTop]] : [[0, yLow], [0, yTop]];
     pl(outR.map(function (q) { return [q[0], q[1]]; }), false, Ly.col); pl(outL.map(function (q) { return [q[0], q[1]]; }), false, Ly.col);
     var xl0 = xLeft(yTop), xr0 = xRight(yTop), zz = function (xa, xb, y) { var m = (xa + xb) / 2, a = 0.9 * k; pl([[xa - 150, y], [m - a, y], [m - a / 2, y + 2.2 * a], [m + a / 2, y - 2.2 * a], [m + a, y], [xb + 150, y]], false, Ly.col); };
     zz(xl0, xr0, yTop);
     // ground line, floor and beam stubs each side
-    ln(xLeft(0) - 900, 0, W + F + 900, 0, Ly.col);
+    if (below) { ln(xLeft(0) - 900, 0, xLeft(0), 0, Ly.col); ln(W, 0, W + F + 900, 0, Ly.col); zz(xLeft(0), W, yLow); }
+    else ln(xLeft(0) - 900, 0, W + F + 900, 0, Ly.col);
     var bl = xLeft(H), br = xRight(H);
     [[bl - 800, bl], [br, br + 800]].forEach(function (seg, i) {
       ln(seg[0], H, seg[1], H, Ly.col); ln(seg[0], H - Db, seg[1], H - Db, Ly.col);
@@ -785,7 +788,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     // main bars: the bars of the long faces, at their places across the width
     var secB = columnSection([W, tk], T.steel || "", cov), secT = columnSection([I.Wtop, tk], T.steelTop || T.steel || "", cov);
     var xsB = secB ? secB.top.map(function (b) { return W / 2 + b.x; }) : [cov + 20, W - cov - 20];
-    xsB.forEach(function (x) { ln(x, 0, x, yTop - 100, Ly.bar, 4); });
+    xsB.forEach(function (x) { ln(x, below ? yLow + 100 : 0, x, yTop - 100, Ly.bar, 4); });
     // extra flare bars: up from below the flare start, along the flare, then up in the widened part
     var ex = parseSteel(T.extra || ""), ne = ex.reduce(function (a, d) { return a + d.n; }, 0), exd = ex.length ? ex[0].d : 16;
     if (F > 0 && ne > 0) {
@@ -805,7 +808,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     }
     // links up the column
     var sp = +((String(T.links || "").match(/@\s*(\d+)/) || [])[1]) || 150;
-    for (var y = sp / 2; y < yTop - 150; y += sp) ln(xLeft(y) + cov, y, xRight(y) - cov, y, Ly.link);
+    for (var y = below ? yLow + sp / 2 : sp / 2; y < yTop - 150; y += sp) ln(xLeft(y) + cov, y, xRight(y) - cov, y, Ly.link);
     // dimensions (values written as given)
     function dimV(x, y0, y1, label, rot) {
       ln(x, y0, x, y1, Ly.dim); var a = 1.4 * k, b = 0.35 * k;
@@ -823,8 +826,9 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     dimV(xd + 300, H - Db, H, String(Db));
     var xe = W + 300, xh = W + 650;
     ln(W + 50, hs, xh + 150, hs, Ly.dim); ln(W + 50, hs - I.emb, xe + 150, hs - I.emb, Ly.dim);
-    if (F > 0 && ne > 0) dimV(xe, hs - I.emb, hs, String(I.emb));
-    dimV(xh, 0, hs, String(hs));
+    if (F > 0 && ne > 0) dimV(xe, hs - I.emb, hs, String(I.emb) + (below ? " (ANCHORAGE)" : ""));
+    if (hs > 0) dimV(xh, 0, hs, String(hs));
+    if (below && F > 0 && ne > 0) tx("FLARE BARS ANCHORED " + I.emb + " BELOW " + (hs > 0 ? "FLARE START" : "FLOOR"), W / 2, yLow - 5.5 * k, 2.2, "C");
     if (F > 0) { var yf = hs + (H - Db - hs) * 0.3; ln(W, hs, W, yf + 120, Ly.dim); ln(W + F, H - Db, W + F, yf - 120, Ly.dim); dimH(yf, W, W + F, String(F), "FLARE"); }
     if (L.lead) { var lx = W + F + 250, ly2 = hs + (H - Db - hs) * 0.75; ln(L.lead[0], L.lead[1], lx, ly2, Ly.txt); ln(lx, ly2, lx + 6 * k, ly2, Ly.txt); tx(String(T.extra).toUpperCase(), lx + 0.5 * k, ly2 + 1.0 * k, 2.5, "L"); tx("EXTRA" + (I.side === "B" ? " (EACH SIDE)" : ""), lx + 0.5 * k, ly2 - 3.4 * k, 2.5, "L"); }
     if (T.links) tx("LINKS " + String(T.links).toUpperCase(), (xLeft(H * 0.45) + xRight(H * 0.45)) / 2 - (F > 0 ? 0 : 0), H * 0.45, 2.5, "C", 90);
@@ -853,7 +857,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       if (under) { var mk = String(under).toUpperCase(); tx(mk, cx, y0 - 9 * k, 3.6, "C", 0, "SC-COL2", Ly.head); }
     }
     var cxB = W / 2, cxT = (xl0 + xr0) / 2;
-    section(secB, W, cxB, -14 * k - tk / 2, colSteel(T.steel || ""), T.marks || "");
+    section(secB, W, cxB, yLow - 14 * k - tk / 2, colSteel(T.steel || ""), T.marks || "");
     section(secT, I.Wtop, cxT, yTop + 12 * k + tk / 2, colSteel(T.steelTop || T.steel || ""), "");
     // flip for a left-hand flare, then place: y up (mm) -> paper (y down)
     if (flip) {
