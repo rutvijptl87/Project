@@ -7326,10 +7326,14 @@ async def list_site_visits_paginated(
     project_id: Optional[str] = None,
     engineer_id: Optional[str] = None,
     month: Optional[str] = None,
+    unlinked: Optional[bool] = False,
 ):
     q: dict = {}
     if project_id:
         q["project_id"] = project_id
+    elif unlinked:
+        # Visits saved without a Linked Project (they never show on a project page)
+        q["project_id"] = {"$in": [None, ""]}
     if mine:
         user = get_current_user_safe()
         if user:
@@ -7407,9 +7411,25 @@ async def get_site_visit(vid: str):
     return v
 
 
+async def _project_id_for_job_no(job_no: Optional[str]) -> Optional[str]:
+    """Project id for a typed job no., only when exactly one project has that job no."""
+    import re
+    jn = str(job_no or "").strip()
+    if not jn:
+        return None
+    rows = await db.projects.find(
+        {"job_no": {"$regex": "^\\s*" + re.escape(jn) + "\\s*$", "$options": "i"}},
+        {"_id": 0, "id": 1},
+    ).limit(2).to_list(2)
+    return rows[0]["id"] if len(rows) == 1 and rows[0].get("id") else None
+
+
 @api_router.post("/site-visits", response_model=SiteVisit)
 async def create_site_visit(data: SiteVisitIn):
     user = get_current_user_safe() or {}
+    # Link the project automatically when only a job no. was typed and it matches one project
+    if not data.project_id:
+        data.project_id = await _project_id_for_job_no(data.job_no)
     doc = {
         "id": _new_id(),
         "visit_code": await _next_visit_code(),
@@ -7464,6 +7484,9 @@ async def update_site_visit(vid: str, data: SiteVisitIn):
     existing = await db.site_visits.find_one({"id": vid}, {"_id": 0})
     if not existing:
         raise HTTPException(404, "Site visit not found")
+    # Link the project automatically when only a job no. was typed and it matches one project
+    if not data.project_id:
+        data.project_id = await _project_id_for_job_no(data.job_no)
     update = {
         "template_id": data.template_id or existing.get("template_id"),
         "template_name": data.template_name or existing.get("template_name", ""),
@@ -7489,6 +7512,9 @@ async def update_site_visit(vid: str, data: SiteVisitIn):
         "site_person_signature": data.site_person_signature or existing.get("site_person_signature", ""),
         "status": data.status or existing.get("status", "submitted"),
     }
+    # Give the visit a running number in its new project when the project link changes
+    if (update["project_id"] or None) != (existing.get("project_id") or None):
+        update["project_visit_no"] = await _project_visit_no(update["project_id"]) if update["project_id"] else None
     _stamp_edit(update)
     await db.site_visits.update_one({"id": vid}, {"$set": update})
     merged = {**existing, **update}
