@@ -904,9 +904,9 @@ button,select,input{font:inherit;color:inherit}
         var pe = (db.entities || []).filter(function (e) { return String(e.ownerBlockRecordSoftId || "").toUpperCase() === br; });
         if (!pe.length && b && b.entities) pe = b.entities;
         if (!pe.length) return;
-        var a = prims.length, nvp = 0;
+        var a = prims.length, nvp = 0, ltops = [];
         ldEnds = []; mtGroups = [];
-        pe.forEach(function (e) { if (e.type !== "VIEWPORT") ent(e, I, ctx0, 0); });
+        pe.forEach(function (e) { if (e.type === "VIEWPORT") return; var a0 = prims.length; ent(e, I, ctx0, 0); if (prims.length > a0) ltops.push({ e: e, a: a0 - a, b: prims.length - a }); });
         fitLeaderTexts();
         pe.forEach(function (e) {
           if (e.type !== "VIEWPORT") return;
@@ -928,7 +928,10 @@ button,select,input{font:inherit;color:inherit}
         if (prims.length === a) return;
         var bx = extents(prims.slice(a)).all, w = bx[2] - bx[0], h = bx[3] - bx[1];
         shiftPrims(prims, a, offX - bx[0], -bx[1]);
-        sheets.push({ box: [offX, 0, offX + w, h], name: lay.name, no: sheets.length + 1, layout: true });
+        // several sheets drawn side by side on one layout: one page each
+        var inner = []; try { inner = findSheets(prims.slice(a), ltops); } catch (er) { inner = []; }
+        if (inner.length > 1) inner.forEach(function (sh, i) { sheets.push({ box: sh.box, name: lay.name + " " + (i + 1) + " of " + inner.length, no: sheets.length + 1, layout: true }); });
+        else sheets.push({ box: [offX, 0, offX + w, h], name: lay.name, no: sheets.length + 1, layout: true });
         info.push({ name: lay.name, viewports: nvp });
         offX += w + Math.max(w, h) * 0.15;
       });
@@ -1623,7 +1626,7 @@ function setupSheets(askNow) {
   $("sheetSec").hidden = false; $("tabs").hidden = !many; $("mode").hidden = !many;
   $("tabs").innerHTML = ""; if (askNow !== false) $("ask").hidden = true;
   $("markRow").hidden = S.src === "layouts";
-  if (S.src === "layouts") $("sheetLab").textContent = many ? sh.length + " layouts with drawings" : "1 layout: " + (sh[0] ? sh[0].name : "");
+  if (S.src === "layouts") $("sheetLab").textContent = many ? sh.length + (sh.some(x => / of \d+$/.test(x.name)) ? " sheets in the layouts" : " layouts with drawings") : "1 layout: " + (sh[0] ? sh[0].name : "");
   else $("sheetLab").textContent = many ? sh.length + " sheets in this drawing" + (S.manual ? " (marked by hand)" : "") : "Only one sheet found. If this drawing has more, mark them by hand.";
   if (S.sel >= sh.length) S.sel = -1;
   if (!many) { S.sel = -1; pdfLabel(); return; }
