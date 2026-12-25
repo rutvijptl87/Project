@@ -951,6 +951,7 @@ button,select,input{font:inherit;color:inherit}
     fitLeaderTexts();
     var out = { prims: prims, stats: stats, bbox: extents(prims), dims: dims };
     out.sheets = findSheets(prims, tops);
+    if (!out.sheets.length) { var gr = drawingGroups(prims); if (gr.length > 1) { out.sheets = gr; out.groups = true; } }
     return out;
   }
 
@@ -1150,8 +1151,22 @@ button,select,input{font:inherit;color:inherit}
     cands.sort(function (x, y) { return y.area - x.area; });
     var keep = [];
     var TB0 = /\b(DWG|DRG|DRAWING)\b|TITLE|DRAWN|CHECKED|APPROVED|SCALE|CLIENT|PROJECT|REV(\.|ISION)?\b|SHEET|CONSULTANT/i, txt0 = prims.filter(function (p) { return p.k === 3; });
+    // a sheet border has (almost) nothing just outside it; a plan outline has column marks, beam names, grids round it
+    function crowdOut(k) {
+      var w = k.b[2] - k.b[0], h = k.b[3] - k.b[1], band = 0.08 * Math.max(w, h), nin = 0, nout = 0;
+      for (var i = 0; i < prims.length; i++) {
+        var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2;
+        if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) nin++;
+        else if (cx > k.b[0] - band && cx < k.b[2] + band && cy > k.b[1] - band && cy < k.b[3] + band && q[2] - q[0] < w * 0.3 && q[3] - q[1] < h * 0.3) nout++;
+      }
+      return nout > Math.max(12, nin * 0.04);
+    }
     function looksSheet(k) { // border block, double border, or title-block words inside
-      if (k.ins) return true;
+      if (crowdOut(k)) return false;
+      if (k.ins) { // a border block has a rectangle along its edges; a plan drawn as a block does not
+        var bw = k.b[2] - k.b[0], bh = k.b[3] - k.b[1];
+        if (cands.some(function (c) { return !c.ins && Math.abs(c.b[0] - k.b[0]) < bw * 0.03 && Math.abs(c.b[2] - k.b[2]) < bw * 0.03 && Math.abs(c.b[1] - k.b[1]) < bh * 0.03 && Math.abs(c.b[3] - k.b[3]) < bh * 0.03; })) return true;
+      }
       var w = k.b[2] - k.b[0], h = k.b[3] - k.b[1];
       if (cands.some(function (c) { if (c === k || c.area >= k.area) return false; var l = c.b[0] - k.b[0], r = k.b[2] - c.b[2], bt = c.b[1] - k.b[1], tp = k.b[3] - c.b[3]; return l >= 0 && r >= 0 && bt >= 0 && tp >= 0 && l < w * 0.08 && r < w * 0.08 && bt < h * 0.08 && tp < h * 0.08; })) return true;
       var words = 0; for (var i = 0; i < txt0.length && words < 2; i++) { var t = txt0[i]; if (t.x > k.b[0] && t.x < k.b[2] && t.y > k.b[1] && t.y < k.b[3] && TB0.test(t.s)) words++; }
@@ -1185,9 +1200,67 @@ button,select,input{font:inherit;color:inherit}
       for (var i = 0; i < prims.length && n < 15; i++) { var q = prims[i].bb || (prims[i].bb = primBox(prims[i])), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; if (cx > k.b[0] && cx < k.b[2] && cy > k.b[1] && cy < k.b[3]) n++; }
       return n >= 15;
     });
-    if (!keep.length || keep.length === 1 && !looksSheet(keep[0])) return [];
+    // rectangles that are only beam outlines or plan boundaries are not sheets: at least one must look like a sheet
+    if (!keep.length || !keep.some(looksSheet)) return [];
     var bx0 = keep.map(function (k) { return k.b; });
     return order(bx0.map(function (b) { return growBox(prims, b, bx0); })).map(function (bx, i) { return { box: bx, name: sheetTitle(prims, bx) || "", no: i + 1 }; });
+  }
+  // a model with no sheet frames: each separate drawing (plan, details, legend) becomes its own page
+  function drawingGroups(prims) {
+    var ex = extents(prims).all, W = ex[2] - ex[0], H = ex[3] - ex[1];
+    if (!(W > 0 && H > 0) || prims.length < 30) return [];
+    var ths = prims.filter(function (p) { return p.k === 3 && p.h > 0; }).map(function (p) { return p.h; }).sort(function (a, b) { return a - b; });
+    var c = ths.length > 10 ? ths[ths.length >> 1] * 12 : Math.max(W, H) / 60;
+    c = Math.max(c, Math.sqrt(W * H / 4e5), Math.max(W, H) / 2000);
+    var nx = Math.ceil(W / c) + 1, ny = Math.ceil(H / c) + 1, lab = new Int32Array(nx * ny).fill(-1), occ = new Uint8Array(nx * ny);
+    var cell = function (v, o) { return Math.floor((v - o) / c); };
+    var boxes = prims.map(function (p) { return p.bb || (p.bb = primBox(p)); });
+    var huge = function (b) { return b[2] - b[0] > W * 0.6 && b[3] - b[1] > H * 0.6; };
+    boxes.forEach(function (b) {
+      if (huge(b) || !isFinite(b[0])) return;
+      for (var i = cell(b[0], ex[0]); i <= cell(b[2], ex[0]); i++) for (var j = cell(b[1], ex[1]); j <= cell(b[3], ex[1]); j++) occ[j * nx + i] = 1;
+    });
+    var n = 0, st = [];
+    for (var k = 0; k < occ.length; k++) {
+      if (!occ[k] || lab[k] >= 0) continue;
+      lab[k] = n; st.push(k);
+      while (st.length) {
+        var q = st.pop(), qi = q % nx, qj = (q - qi) / nx;
+        for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
+          var ii = qi + di, jj = qj + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+          var r = jj * nx + ii; if (occ[r] && lab[r] < 0) { lab[r] = n; st.push(r); }
+        }
+      }
+      n++;
+    }
+    var G = []; for (var g = 0; g < n; g++) G.push({ b: [Infinity, Infinity, -Infinity, -Infinity], n: 0 });
+    boxes.forEach(function (b) {
+      if (huge(b) || !isFinite(b[0])) return;
+      var id = lab[cell(b[1], ex[1]) * nx + cell(b[0], ex[0])]; if (id < 0) return;
+      var o = G[id]; o.n++; o.b = [Math.min(o.b[0], b[0]), Math.min(o.b[1], b[1]), Math.max(o.b[2], b[2]), Math.max(o.b[3], b[3])];
+    });
+    G = G.filter(function (o) { return o.n > 0; });
+    // small bits (a north arrow, a stray note) join the nearest drawing; far stray dots are left out
+    var dist = function (a, b) { var dx = Math.max(0, a[0] - b[2], b[0] - a[2]), dy = Math.max(0, a[1] - b[3], b[1] - a[3]); return Math.sqrt(dx * dx + dy * dy); };
+    var big = G.filter(function (o) { return o.n >= 25; });
+    if (big.length < 2) return [];
+    G.forEach(function (o) {
+      if (o.n >= 25) return;
+      var best = null, bd = Infinity; big.forEach(function (B) { var d = dist(o.b, B.b); if (d < bd) { bd = d; best = B; } });
+      if (best && bd <= c * 4) best.b = [Math.min(best.b[0], o.b[0]), Math.min(best.b[1], o.b[1]), Math.max(best.b[2], o.b[2]), Math.max(best.b[3], o.b[3])];
+      else if (o.n >= 5) big.push(o);
+    });
+    var pad = c * 0.3, bx = order(big.map(function (o) { return [o.b[0] - pad, o.b[1] - pad, o.b[2] + pad, o.b[3] + pad]; }));
+    return bx.map(function (b, i) { return { box: b, name: groupTitle(prims, b) || "", no: i + 1 }; });
+  }
+  function groupTitle(prims, b) {
+    var best = null;
+    prims.forEach(function (p) {
+      if (p.k !== 3 || !(p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]) || !/[A-Za-z]{3}/.test(p.s || "")) return;
+      var sc = p.h * (/LAYOUT|PLAN|DETAIL|SECTION|ELEVATION|SCHEDULE|LEGEND|NOTES/i.test(p.s) ? 1.15 : 1);
+      if (!best || sc > best.sc) best = { sc: sc, s: p.s };
+    });
+    return best ? best.s.replace(/\s+/g, " ").trim().slice(0, 60) : "";
   }
   // reading order: rows top to bottom, then left to right
   function order(boxes) {
@@ -1452,7 +1525,7 @@ button,select,input{font:inherit;color:inherit}
     if (L.length % 2) out.push(L[L.length - 1]);
     return out.join(nl);
   }
-  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, textsAndLines: textsAndLines, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
+  var API = { cleanDXF: cleanDXF, pdfSafe: pdfSafe, setMeasure: setMeasure, textRuns: textRuns, mtextParas: mtextParas, wrapRuns: wrapRuns, build: build, textsAndLines: textsAndLines, layoutList: layoutList, stampPDF: stampPDF, toPDF: toPDF, draw: draw, watermarkCanvas: watermarkCanvas, makeSheets: makeSheets, drawingGroups: drawingGroups, fit: fit, PAPER: PAPER, mtextLines: mtextLines };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.DwgRender = API;
 })(this);
 </script>
@@ -1620,23 +1693,25 @@ function box() {
 }
 const wmText = () => S.wmOn ? S.wm.trim().toUpperCase() : "";
 function wmStore() { try { localStorage.setItem("cc-dwg-wm", JSON.stringify({ t: S.wm, on: S.wmOn })); } catch (e) {} }
-const sheetName = sh => sh.layout ? sh.name : "Sheet " + sh.no + (sh.name ? " · " + sh.name : "");
+const isGrp = () => S.src !== "layouts" && S.res && S.res.groups && !S.manual;
+const sheetName = sh => sh.layout ? sh.name : (isGrp() ? "Drawing " : "Sheet ") + sh.no + (sh.name ? " · " + sh.name : "");
 function setupSheets(askNow) {
   const sh = S.res.sheets, many = sh.length > 1;
   $("sheetSec").hidden = false; $("tabs").hidden = !many; $("mode").hidden = !many;
   $("tabs").innerHTML = ""; if (askNow !== false) $("ask").hidden = true;
   $("markRow").hidden = S.src === "layouts";
   if (S.src === "layouts") $("sheetLab").textContent = many ? sh.length + (sh.some(x => / of \d+$/.test(x.name)) ? " sheets in the layouts" : " layouts with drawings") : "1 layout: " + (sh[0] ? sh[0].name : "");
+  else if (isGrp()) $("sheetLab").textContent = sh.length + " drawings in the model (no sheet frames, so each drawing is one page)";
   else $("sheetLab").textContent = many ? sh.length + " sheets in this drawing" + (S.manual ? " (marked by hand)" : "") : "Only one sheet found. If this drawing has more, mark them by hand.";
   if (S.sel >= sh.length) S.sel = -1;
   if (!many) { S.sel = -1; pdfLabel(); return; }
   const mk = (label, i) => { const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", i === S.sel ? "true" : "false");
     b.onclick = () => { S.sel = i; $("tabs").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false")); fitView(); render(); chips(S.ver, S.lastDb); }; $("tabs").appendChild(b); };
-  mk(S.src === "layouts" ? "All layouts" : "All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
+  mk(S.src === "layouts" ? "All layouts" : isGrp() ? "All drawings" : "All sheets", -1); sh.forEach((x, i) => mk(sheetName(x), i));
   pdfLabel();
   if (askNow === false) return;
-  $("askT").textContent = sh.length + (S.src === "layouts" ? " layouts found" : " sheets found");
-  $("askP").textContent = "This drawing has " + sh.length + " sheets: " + sh.map(x => x.name || ("Sheet " + x.no)).join(", ") + ". How do you want the PDF?";
+  $("askT").textContent = sh.length + (S.src === "layouts" ? " layouts found" : isGrp() ? " drawings found" : " sheets found");
+  $("askP").textContent = (isGrp() ? "The model has no sheet frames, so each drawing is one page. " + sh.length + " drawings: " : "This drawing has " + sh.length + " sheets: ") + sh.map(x => x.name || ("Sheet " + x.no)).join(", ") + ". How do you want the PDF?";
   $("ask").hidden = false;
 }
 // ---------- marking sheets by hand ----------
@@ -1826,13 +1901,13 @@ async function pdfFiles() {
     out.push({ name: safe(`${S.name} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: [sh[0].box] }, base)).doc.output("arraybuffer") });
   } else if (sh && S.mode === "separate") {
     for (const x of sh) {
-      msg(`Making ${x.layout ? "layout" : "sheet"} ${x.no} of ${sh.length}…`); await tick();
-      let fn = safe(x.layout ? `${S.name} - ${x.name}` : `${S.name} - Sheet ${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
+      msg(`Making ${x.layout ? "layout" : isGrp() ? "drawing" : "sheet"} ${x.no} of ${sh.length}…`); await tick();
+      let fn = safe(x.layout ? `${S.name} - ${x.name}` : `${S.name} - ${isGrp() ? "" : "Sheet "}${x.no}${x.name ? " - " + x.name : ""}`) + ".pdf";
       if (used[fn]) fn = fn.replace(/\.pdf$/, ` (${x.no}).pdf`); used[fn] = 1;
       out.push({ name: fn, data: R.toPDF(J, S.res, Object.assign({ boxes: [x.box] }, base)).doc.output("arraybuffer") });
     }
   } else if (sh && S.mode === "pages") {
-    out.push({ name: safe(`${S.name} ${sh.length} ${S.src === "layouts" ? "layouts" : "sheets"} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base)).doc.output("arraybuffer") });
+    out.push({ name: safe(`${S.name} ${sh.length} ${S.src === "layouts" ? "layouts" : isGrp() ? "drawings" : "sheets"} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ boxes: sh.map(x => x.box) }, base)).doc.output("arraybuffer") });
   } else {
     out.push({ name: safe(`${S.name} ${S.paper}`) + ".pdf", data: R.toPDF(J, S.res, Object.assign({ main: S.area === "main" && S.res.bbox.outliers }, base)).doc.output("arraybuffer") });
   }
@@ -2024,7 +2099,7 @@ async function run(kind, how) {
   try {
     msg(kind === "pdf" ? "Making PDF…" : "Preparing DXF…"); await tick();
     const files = kind === "pdf" ? await pdfFiles() : dxfFiles();
-    const zipName = kind === "pdf" ? safe(`${S.name} ${files.length} ${S.src === "layouts" ? "layouts" : "sheets"} PDF`) + ".zip" : S.batch && S.batch.length > 1 ? safe(`${files.length} drawings DXF`) + ".zip" : safe(S.name) + " DXF.zip";
+    const zipName = kind === "pdf" ? safe(`${S.name} ${files.length} ${S.src === "layouts" ? "layouts" : isGrp() ? "drawings" : "sheets"} PDF`) + ".zip" : S.batch && S.batch.length > 1 ? safe(`${files.length} drawings DXF`) + ".zip" : safe(S.name) + " DXF.zip";
     if (how === "share") await share(files); else await download(files, zipName);
   } catch (e) { msg((kind === "pdf" ? "PDF" : "DXF") + " could not be made: " + (e.message || e), true); }
   finally { S.busy = false; }
