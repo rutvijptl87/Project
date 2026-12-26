@@ -11111,25 +11111,35 @@ async def _build_invoice_document_pdf(invoice: dict) -> bytes:
     c.setFont("Roboto", 8.5)
     c.drawString(bx + gstin_w, gstin_row_y, invoice.get("client_gstin") or "\u2014")
     
+    # Left texts of both rows, so the second column starts clear of the longer one
+    gstin_text = invoice.get("client_gstin") or "\u2014"
+    mob_text = invoice.get("client_mobile") or "\u2014"
+    mob_w = pdfmetrics.stringWidth("Mobile: ", "Roboto", 8.5)
+    left_end = max(
+        gstin_w + pdfmetrics.stringWidth(gstin_text, "Roboto", 8.5),
+        mob_w + pdfmetrics.stringWidth(mob_text, "Roboto", 8.5),
+    )
+    # Second column: 40 mm as before, pushed right only if a long value needs it
+    col2_x = bx + max(40 * mm, left_end + 6 * mm)
+
     c.setFont("Roboto", 8.5)
-    c.drawString(bx + 40 * mm, gstin_row_y, "Place of Supply:")
+    c.drawString(col2_x, gstin_row_y, "Place of Supply:")
     pos_w = pdfmetrics.stringWidth("Place of Supply: ", "Roboto", 8.5)
     c.setFont("Roboto", 8.5)
     pos = invoice.get("place_of_supply") or "\u2014"
-    c.drawString(bx + 40 * mm + pos_w, gstin_row_y, format_place_of_supply(pos, invoice.get("client_gstin")))
+    c.drawString(col2_x + pos_w, gstin_row_y, format_place_of_supply(pos, invoice.get("client_gstin")))
 
-    # Mobile / PAN row
+    # Mobile / PAN row (PAN lines up under Place of Supply)
     c.setFont("Roboto", 8.5)
     c.drawString(bx, mob_row_y, "Mobile:")
-    mob_w = pdfmetrics.stringWidth("Mobile: ", "Roboto", 8.5)
     c.setFont("Roboto", 8.5)
-    c.drawString(bx + mob_w, mob_row_y, invoice.get("client_mobile") or "\u2014")
+    c.drawString(bx + mob_w, mob_row_y, mob_text)
     
     c.setFont("Roboto", 8.5)
-    c.drawString(bx + 32 * mm, mob_row_y, "PAN Number:")
+    c.drawString(col2_x, mob_row_y, "PAN Number:")
     bill_pan_w = pdfmetrics.stringWidth("PAN Number: ", "Roboto", 8.5)
     c.setFont("Roboto", 8.5)
-    c.drawString(bx + 32 * mm + bill_pan_w, mob_row_y, invoice.get("client_pan") or "\u2014")
+    c.drawString(col2_x + bill_pan_w, mob_row_y, invoice.get("client_pan") or "\u2014")
 
     # ── Services table ────────────────────────────────────────────────────
     # Column widths (all in pts): matching user requested layout
