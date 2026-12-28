@@ -810,52 +810,57 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     function pl(pts, c, ly, col) { L.plines.push({ pts: pts, c: c, ly: ly, col: col }); }
     function tx(s, x, y, h, al, rot, st, ly) { L.texts.push({ s: s, x: x, y: y, h: h, al: al || "C", rot: rot || 0, st: st || "romand", ly: ly || Ly.txt }); }
     var flip = I.side === "L", soff = H - Db, m = F > 0 ? (soff - hs) / F : 0;
-    var yTop = H + Math.max(500, Db * 0.8), below = hs - I.emb < 0, yLow = below ? hs - I.emb - 350 : 0;
+    var yTop = H + Math.max(1000, Db * 1.4), below = hs - I.emb < 0, yLow = below ? hs - I.emb - 350 : 0;
     var face = function (y) { return y <= hs || F <= 0 ? W : y >= soff ? W + F : W + (y - hs) / m; };      // right face of the concrete
     var faceL = function (y) { return !both || y <= hs || F <= 0 ? 0 : y >= soff ? -F : -(y - hs) / m; };
-    // outline: left face, lower right face, upper right face (the flare itself is shown by its bars, as in the office drawings)
-    ln(faceL(yLow), yLow, faceL(yLow), hs, Ly.col); ln(faceL(soff), soff, faceL(soff), yTop, Ly.col); if (!both) ln(0, hs, 0, soff, Ly.col);
-    ln(W, yLow, W, hs, Ly.col); ln(W + F, soff, W + F, yTop, Ly.col);
-    // break line across the top, and below when the column carries on under the floor
-    var zz = function (xa, xb, y) { var mid = (xa + xb) / 2, a = 0.9 * k; pl([[xa - 350, y], [mid - a, y], [mid - a / 2, y + 2.6 * a], [mid + a / 2, y - 0.6 * a], [mid + a, y], [xb + 350, y]], false, Ly.col); };
+    // outline as the office drawings: faces, the flare line from the flare start to the beam soffit
+    var LyO = "COLUMN", LyF = "FOOTING_CC";
+    if (both) { ln(0, yLow, 0, hs, LyO); if (F > 0) ln(0, hs, -F, soff, LyF); ln(-F, soff, -F, yTop, LyO); }
+    else ln(0, yLow, 0, yTop, LyO);
+    ln(W, yLow, W, hs, LyO); if (F > 0) ln(W, hs, W + F, soff, LyF); ln(W + F, soff, W + F, yTop, LyO);
+    // continuation line across the top with a break, and below when the column carries on under the floor
+    var zz = function (xa, xb, y) { var mid = (xa + xb) / 2, a = 0.9 * k; pl([[xa - 300, y], [mid - a, y], [mid - a / 2, y + 2.6 * a], [mid + a / 2, y - 0.6 * a], [mid + a, y], [xb + 200, y]], false, "BEAM SECTION_ASC"); };
     zz(faceL(yTop), W + F, yTop); if (below) zz(faceL(yLow), W, yLow);
-    // floor line and beam stubs with breaks, both sides
-    ln(faceL(0) - 900, 0, faceL(0), 0, Ly.col); ln(W, 0, W + F + 1100, 0, Ly.col);
-    var bl = faceL(H), br = W + F;
-    [[bl - 900, bl, -1], [br, br + 900, 1]].forEach(function (sg) {
-      ln(sg[0], H, sg[1], H, Ly.col); ln(sg[0], soff, sg[1], soff, Ly.col);
-      var xb = sg[2] < 0 ? sg[0] : sg[1], a = 0.8 * k; pl([[xb, H + 200], [xb, (H + soff) / 2 + a], [xb - a, (H + soff) / 2 + a / 2], [xb + a, (H + soff) / 2 - a / 2], [xb, (H + soff) / 2 - a], [xb, soff - 200]], false, Ly.col);
-    });
+    // beam stubs with breaks, both sides
+    var bl = faceL(H), br = W + F, xL0 = bl - 360, xR1 = br + 830;
+    ln(xL0, soff, bl, soff, "beam"); ln(xL0, H, bl, H, "beam"); ln(br, soff, xR1, soff, "beam"); ln(br, H, xR1, H, "beam");
+    [xL0, xR1].forEach(function (xb) { var a = 0.8 * k; pl([[xb, H + 115], [xb, (H + soff) / 2 + a], [xb + a, (H + soff) / 2 + a / 2], [xb - a, (H + soff) / 2 - a / 2], [xb, (H + soff) / 2 - a], [xb, soff - 160]], false, "beam"); });
     function lvl(x, y, l1) { var a = 1.6 * k; pl([[x, y], [x - a * 0.35, y + a], [x + 10 * k, y + a]], false, Ly.txt); tx(l1, x + 1.0 * k, y + a + 1.6 * k, 3.0, "L"); tx("LVL.", x + 3.2 * k, y + a - 1.6 * k, 3.0, "L"); }
-    lvl(W + F + 350, 0, (T.lvlBot || "GROUND FLOOR").toUpperCase());
+    var xLvl = W + Math.max(F, 0) + 350;
+    lvl(xLvl, 0, (T.lvlBot || "GROUND FLOOR").toUpperCase());
     lvl(br + 250, H, (T.lvlTop || "1ST FLOOR").toUpperCase());
-    // main bars of the column below the flare, straight through
+    // dimension positions on the left: beam depth, then floor height
+    var xbL = bl - 680, xfL = bl - 960;
+    // ground floor line: one line from the floor-height dimension, under the column, to past the level mark
+    ln(xfL - 60, 0, xLvl + 12 * k, 0, "0", 132);
+    // main bars: floor (or below it) to the continuation line
     var secB = columnSection([W, tk], T.steel || "", cov);
     var xsB = secB ? secB.top.map(function (b) { return W / 2 + b.x; }) : [cov + 20, W - cov - 20];
-    xsB.forEach(function (x) { ln(x, below ? yLow + 120 : 0, x, yTop - 60, Ly.bar, 4); });
-    if (both) xsB.forEach(function () {});
-    // extra flare bars: straight up from below the flare start (hook at the bottom), straight along the flare, straight up in the widened part
-    var ex = parseSteel(T.extra || ""), ne = ex.reduce(function (a, d) { return a + d.n; }, 0);
+    xsB.forEach(function (x) { ln(x, below ? yLow : 0, x, yTop, Ly.link, 4); });
+    // extra flare bars, one face shown (the other face is the same), in their own colour:
+    // hook at the bottom, straight up to the flare start, straight to the beam soffit, straight up in the widened part
+    var ex = parseSteel(T.extra || ""), ne = ex.reduce(function (a, d) { return a + d.n; }, 0), nd = Math.max(1, Math.floor(ne / 2));
     var gap = xsB.length > 1 ? (xsB[xsB.length - 1] - xsB[0]) / (xsB.length - 1) : 150, lead = null;
     if (F > 0 && ne > 0) {
-      var g = Math.min(gap, (W - 2 * cov - 50) / Math.max(ne, 1));
+      var g = Math.min(gap, (W - 2 * cov - 50) / nd);
       (both ? [1, -1] : [1]).forEach(function (sgn) {
-        for (var i = 0; i < ne; i++) {
-          var j = ne - 1 - i;                                                       // 0: next to the face
-          var xs = W - cov - 25 - j * g, xt = W + (F - cov - 25) * (ne - j) / ne;
-          var yk = hs + m * (xt - xs), yb = hs - I.emb, hk = 0.9 * k;
-          var P0 = [[xs + hk * 0.7, yb - hk * 0.7], [xs, yb], [xs, hs], [xt, yk], [xt, yTop - 60]];
+        for (var j = 0; j < nd; j++) {                                              // j = 0: next to the face
+          var xs = W - cov - 25 - j * g, xt = W + (F - cov) * (nd - j) / nd, yb = hs - I.emb;
+          var P0 = [[xs + 48, yb - 30], [xs, yb], [xs, hs], [xt, soff], [xt, yTop]];
           if (sgn < 0) P0 = P0.map(function (q) { return [W - q[0], q[1]]; });
-          pl(P0, false, Ly.bar, 4);
-          if (sgn > 0 && j === 0) lead = [xt - (xt - xs) * 0.12, yk - m * (xt - xs) * 0.12];
+          pl(P0, false, LyO, 6);
+          if (sgn > 0 && j === 0) lead = [xs + (xt - xs) * 0.82, hs + (soff - hs) * 0.82];
         }
       });
     }
-    // links, stopping at the flare
+    // links: face to face, to the flare line in the flare, none through the beam depth
     var sp = +((String(T.links || "").match(/@\s*(\d+)/) || [])[1]) || 150;
-    for (var y = below ? yLow + 120 : 75; y < yTop - 100; y += sp) ln(faceL(y) + cov, y, face(y) - cov, y, Ly.link);
+    for (var y = (below ? yLow : 0) + 75; y < yTop - 80; y += sp) {
+      if (y > soff - 30 && y < H + 100) continue;
+      ln(faceL(y) + 33, y, face(y) - 30, y, "LINKS_ASC", 22);
+    }
     // dimensions
-    function dimV(x, y0, y1, label, ext0) {
+    function dimV(x, y0, y1, label) {
       ln(x, y0, x, y1, Ly.dim); var a = 1.4 * k, b = 0.35 * k;
       pl([[x, y0], [x - b, y0 + a], [x + b, y0 + a]], true, Ly.dim); pl([[x, y1], [x - b, y1 - a], [x + b, y1 - a]], true, Ly.dim);
       tx(label, x - 1.4 * k, (y0 + y1) / 2, 2.5, "C", 90, "romand", Ly.dim);
@@ -863,20 +868,19 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     function dimH(y, x0, x1, label, under) {
       ln(x0, y, x1, y, Ly.dim); var a = 1.4 * k, b = 0.35 * k;
       pl([[x0, y], [x0 + a, y - b], [x0 + a, y + b]], true, Ly.dim); pl([[x1, y], [x1 - a, y - b], [x1 - a, y + b]], true, Ly.dim);
-      tx(label, (x0 + x1) / 2, y + 1.3 * k, 2.5, "C", 0, "romand", Ly.dim); if (under) tx(under, (x0 + x1) / 2, y - 1.9 * k, 2.5, "C", 0, "romand", Ly.lab);
+      tx(label, (x0 + x1) / 2, y + 1.3 * k, 3.0, "C", 0, "romand", Ly.dim); if (under) tx(under, (x0 + x1) / 2, y - 1.9 * k, 3.0, "C", 0, "romand", "text sh.");
     }
-    var xa = faceL(yTop), xz = W + F;
-    var yTd = yTop + 4 * k; ln(xa, yTop + 0.3 * k, xa, yTd + 0.6 * k, Ly.dim); ln(xz, yTop + 0.3 * k, xz, yTd + 0.6 * k, Ly.dim); dimH(yTd, xa, xz, String(xz - xa));
-    var yBd = yLow - 4.5 * k; ln(faceL(0), yLow - 0.3 * k, faceL(0), yBd - 0.6 * k, Ly.dim); ln(W, yLow - 0.3 * k, W, yBd - 0.6 * k, Ly.dim); dimH(yBd, faceL(0), W, String(W));
-    if (F > 0) { ln(W + F, soff - 0.3 * k, W + F, hs + 0.1 * k, Ly.dim); dimH(hs + 0.35 * k, W, W + F, String(F), "FLARE"); }
-    var xe = W + 4 * k, xh = xe + 6 * k;
-    ln(W + 0.3 * k, hs - I.emb, xe + 0.5 * k, hs - I.emb, Ly.dim); ln(W + 0.3 * k, 0, xh + 0.5 * k, 0, Ly.dim);
-    if (F > 0 && ne > 0) dimV(xe, hs - I.emb, hs, String(I.emb) + (below ? " (ANCHORAGE)" : ""));
+    if (F > 0) { var yF = hs + 312; ln(W + F, soff - 0.3 * k, W + F, yF - 0.4 * k, Ly.dim); dimH(yF, W, W + F, String(F), "FLARE"); }
+    var xe = W + 280, xh = W + 560;
+    if (F > 0 && ne > 0) { ln(W + 0.3 * k, hs - I.emb, xe + 0.5 * k, hs - I.emb, Ly.dim); dimV(xe, hs - I.emb, hs, String(I.emb) + (below ? " (ANCHORAGE)" : "")); }
     if (hs > 0) dimV(xh, 0, hs, String(hs));
-    var xb2 = br + 900 + 6 * k; ln(br + 900, H, xb2 + 0.6 * k, H, Ly.dim); ln(br + 900, soff, xb2 + 0.6 * k, soff, Ly.dim); dimV(xb2, soff, H, String(Db) + " BEAM DEPTH");
-    var xf = xb2 + 7 * k; ln(xb2 + 0.6 * k, H, xf + 0.6 * k, H, Ly.dim); ln(W + F + 1100, 0, xf + 0.6 * k, 0, Ly.dim); dimV(xf, 0, H, String(T.H || H) + " FLOOR HEIGHT");
-    if (lead) { var lx = W + F + 400, ly = hs + (soff - hs) * 0.62; ln(lead[0], lead[1], lx, ly, Ly.lab); ln(lx, ly, lx + 5.5 * k, ly, Ly.lab); tx(String(T.extra).toUpperCase(), lx + 0.4 * k, ly + 1.3 * k, 2.5, "L", 0, "romand", Ly.lab); tx("EXTRA" + (both ? " (EACH SIDE)" : ""), lx + 0.4 * k, ly - 1.5 * k, 2.5, "L", 0, "romand", Ly.lab); }
-    if (below && F > 0 && ne > 0) tx("FLARE BARS ANCHORED " + I.emb + " BELOW " + (hs > 0 ? "FLARE START" : "FLOOR"), W / 2, yBd - 2.6 * k, 2.2, "C");
+    // beam depth on both sides, floor height on the left
+    var xbR = xR1 + 680;
+    ln(xR1, H, xbR + 0.6 * k, H, Ly.dim); ln(xR1, soff, xbR + 0.6 * k, soff, Ly.dim); dimV(xbR, soff, H, "BEAM DEPTH");
+    ln(xbL - 0.6 * k, H, xL0, H, Ly.dim); ln(xbL - 0.6 * k, soff, xL0, soff, Ly.dim); dimV(xbL, soff, H, "BEAM DEPTH");
+    ln(xfL - 0.6 * k, H, xbL - 0.6 * k, H, Ly.dim); dimV(xfL, 0, H, "FLOOR HEIGHT");
+    if (lead) { var lx = W + F + 120, ly = hs + (soff - hs) * 0.55; ln(lead[0], lead[1], lx, ly, Ly.lab); ln(lx, ly, lx + 5.5 * k, ly, Ly.lab); tx(String(T.extra).toUpperCase(), lx + 0.4 * k, ly + 1.3 * k, 2.5, "L", 0, "romand", Ly.lab); tx("EXTRA" + (both ? " (EACH SIDE)" : ""), lx + 0.4 * k, ly - 1.5 * k, 2.5, "L", 0, "romand", Ly.lab); }
+    if (below && F > 0 && ne > 0) tx("FLARE BARS ANCHORED " + I.emb + " BELOW " + (hs > 0 ? "FLARE START" : "FLOOR"), W / 2, yLow - 4 * k, 2.2, "C");
     // left-hand flare: mirror the elevation about the column
     if (flip) {
       var fx = function (x) { return W - x; };
@@ -890,7 +894,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     L.lines.forEach(function (l) { grow(l[0], l[1]); grow(l[2], l[3]); }); L.plines.forEach(function (q) { q.pts.forEach(function (p2) { grow(p2[0], p2[1]); }); });
     L.texts.forEach(function (t2) { var w = String(t2.s).length * t2.h * 0.8 * k; if (t2.rot) grow(t2.x, t2.y); else if (t2.al === "L") grow(t2.x + w, t2.y); else if (t2.al === "R") grow(t2.x - w, t2.y); else { grow(t2.x - w / 2, t2.y); grow(t2.x + w / 2, t2.y); } });
     var topSec = officeSection(I.Wtop + "X" + tk, T.steelTop || T.steel || "", T.grade, T.cover, "section");
-    var botSec = officeSection(W + "X" + tk, T.steel || "", T.grade, T.cover, "both");
+    var botSec = officeSection(W + "X" + tk, T.steel || "", T.grade, T.cover, "section");
     var topH = topSec ? topSec.box[3] - topSec.box[1] + 8 : 0;
     var PX = function (x) { return ox + (x - minX) * S; }, PY = function (y) { return oy + topH + (maxY - y) * S; };
     L.lines.forEach(function (l) { P.lines.push(Object.assign([PX(l[0]), PY(l[1]), PX(l[2]), PY(l[3])], { ly: l[4], col: l[5] })); });
