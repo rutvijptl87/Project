@@ -537,6 +537,25 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var DXo = 0; // sideways offset used while drawing parts of the ring detail
     function pl(pts, closed, ly, col) { addPl(P, pts.map(function (p) { return [X(p[0] + DXo), Y(p[1]), -(p[2] || 0)]; }), closed, ly, col); }
     function circ(x, y, r, ly, col) { P.circles.push({ x: X(x), y: Y(y), r: r, ly: ly, col: col }); }
+    // bar symbols as the office legend: T10 plain, T12 ring in ring, T16 cross, T20 + with one quarter filled,
+    // T25 + with two opposite quarters filled, T32 solid; other sizes take the nearest legend size
+    function quarter(cx, cy, r, a0) {
+      var pts = [[X(cx), Y(cy)]];
+      for (var t = 0; t <= 6; t++) { var a = (a0 + t * 15) * Math.PI / 180; pts.push([X(cx + r * Math.cos(a)), Y(cy + r * Math.sin(a))]); }
+      P.fills.push({ r: [pts], ly: "Reinforcement", col: 4 });
+    }
+    function barSym(cx, cy, r, d) {
+      var keys = [10, 12, 16, 20, 25, 32], k = keys.reduce(function (b, x) { return Math.abs(x - d) < Math.abs(b - d) ? x : b; }, 10);
+      if (d <= 8) k = 10;
+      circ(cx, cy, r, "Reinforcement", 4);
+      var e = r * 0.69;
+      if (k === 12) circ(cx, cy, r * 0.5, "Reinforcement", 4);
+      else if (k === 16) { line(cx - e, cy - e, cx + e, cy + e, "Reinforcement", 4); line(cx - e, cy + e, cx + e, cy - e, "Reinforcement", 4); }
+      else if (k === 20 || k === 25) {
+        line(cx - r, cy, cx + r, cy, "Reinforcement", 4); line(cx, cy - r, cx, cy + r, "Reinforcement", 4);
+        if (k === 20) quarter(cx, cy, r, 0); else { quarter(cx, cy, r, 90); quarter(cx, cy, r, 270); }
+      } else if (k === 32) { quarter(cx, cy, r, 0); quarter(cx, cy, r, 90); quarter(cx, cy, r, 180); quarter(cx, cy, r, 270); }
+    }
     function line(x0, y0, x1, y1, ly) { var n = P.lines.length; P.seg(X(x0), Y(y0), X(x1), Y(y1)); if (ly) for (var i = n; i < P.lines.length; i++) P.lines[i].ly = ly; }
     function txt(s, x, y, h, al, st, ly, rot) { P.texts.push({ s: s, x: X(x), y: Y(y), h: h, wf: 1, al: al, rot: rot || 0, st: st, ly: ly }); }
     var LEFTW = 47.29, x = LEFTW, Hd = 30.43, Hs = 27.17, HST = 6.0, HMK = 8.2;
@@ -567,9 +586,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var rank = {}; c.dias.forEach(function (d, i) { rank[d.d] = i; });
       c.bars.forEach(function (b) {
         var X0 = bx(b), Y0 = by(b), r = rank[b.d];
-        circ(X0, Y0, R0, Ly.bar, 4);
-        if (r === 1) circ(X0, Y0, 0.4, Ly.bar, 4);
-        if (r >= 2) { line(X0 - 0.55, Y0 - 0.55, X0 + 0.55, Y0 + 0.55, Ly.bar); line(X0 - 0.55, Y0 + 0.55, X0 + 0.55, Y0 - 0.55, Ly.bar); }
+        barSym(X0, Y0, R0, b.d);
       });
       // links: drawn in the section and again, without bars, in the ring detail above
       var shift = (-9.85) - by(c.top[0]);
@@ -646,9 +663,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var nL = c.dias.length;
       c.dias.forEach(function (d, i) {
         var ly = rcy + (nL - 1) * 2.17 - i * 4.33, lx = rx0 + Ws + 4.86;
-        circ(lx, ly, 1.04, Ly.bar, 4);
-        if (i === 1) circ(lx, ly, 0.55, Ly.bar, 4);
-        if (i >= 2) { line(lx - 0.7, ly - 0.7, lx + 0.7, ly + 0.7, Ly.bar); line(lx - 0.7, ly + 0.7, lx + 0.7, ly - 0.7, Ly.bar); }
+        barSym(lx, ly, 1.04, d.d);
         txt(d.p + d.d, lx + 2.62, ly, 2.5, "L", "romand", Ly.txt);
       });
       // steel and marks
@@ -664,9 +679,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var rank = {}; c.dias.forEach(function (d, i) { rank[d.d] = i; });
       c.bars.forEach(function (b) {
         var X0 = rcx + b.x * S, Y0 = rcy + b.y * S, r = rank[b.d];
-        circ(X0, Y0, R0, Ly.bar, 4);
-        if (r === 1) circ(X0, Y0, 0.4, Ly.bar, 4);
-        if (r >= 2) { line(X0 - 0.55, Y0 - 0.55, X0 + 0.55, Y0 + 0.55, Ly.bar); line(X0 - 0.55, Y0 + 0.55, X0 + 0.55, Y0 - 0.55, Ly.bar); }
+        barSym(X0, Y0, R0, b.d);
       });
       circ(rcx, rcy, rl, Ly.link);
       // ring detail: one circular ring whose two ends hook round the top bar with 135 degree hooks (as the corner hooks of the rectangular rings)
@@ -696,9 +709,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
       var nL = c.dias.length;
       c.dias.forEach(function (d, i) {
         var ly = rcy + (nL - 1) * 2.17 - i * 4.33, lx = rx0 + Ws + 4.86;
-        circ(lx, ly, 1.04, Ly.bar, 4);
-        if (i === 1) circ(lx, ly, 0.55, Ly.bar, 4);
-        if (i >= 2) { line(lx - 0.7, ly - 0.7, lx + 0.7, ly + 0.7, Ly.bar); line(lx - 0.7, ly + 0.7, lx + 0.7, ly - 0.7, Ly.bar); }
+        barSym(lx, ly, 1.04, d.d);
         txt(d.p + d.d, lx + 2.62, ly, 2.5, "L", "romand", Ly.txt);
       });
       txt(p.steel, x + pw / 2, -(Hd + Hs + HST / 2), 2.5, "C", "romand", Ly.txt);
@@ -767,7 +778,8 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     var sec0 = band.panels[0].sec, o0 = P2.plines.filter(function (q) { return q.ly === "COLUMN" && q.c; }).pop();
     var xR = o0 ? Math.max.apply(null, o0.pts.map(function (p) { return p[0]; })) + 2.2 : Infinity;
     var inR = function (x, y) { return x > x0 + 0.5 && x < xR && y > y0 + 0.3 && y < y1 - 0.3; };
-    var out = { lines: [], plines: [], circles: [], texts: [] };
+    var out = { lines: [], plines: [], circles: [], texts: [], fills: [] };
+    (P2.fills || []).forEach(function (f) { if (keepLy[f.ly] && f.r[0].every(function (p) { return inR(p[0], p[1]); })) out.fills.push(f); });
     P2.lines.forEach(function (l) { if (keepLy[l.ly] && inR(l[0], l[1]) && inR(l[2], l[3])) out.lines.push(l); });
     P2.plines.forEach(function (q) { if (keepLy[q.ly] && q.pts.every(function (p) { return inR(p[0], p[1]); })) out.plines.push(q); });
     P2.circles.forEach(function (c) { if (keepLy[c.ly] && inR(c.x, c.y)) out.circles.push(c); });
@@ -786,6 +798,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     S.lines.forEach(function (l) { P.lines.push(Object.assign([l[0] + dx, l[1] + dy, l[2] + dx, l[3] + dy], { ly: l.ly, col: l.col })); });
     S.plines.forEach(function (q) { P.plines.push({ pts: q.pts.map(function (p) { return [p[0] + dx, p[1] + dy, p[2] || 0]; }), c: q.c, ly: q.ly, col: q.col }); });
     S.circles.forEach(function (c) { P.circles.push({ x: c.x + dx, y: c.y + dy, r: c.r, ly: c.ly, col: c.col }); });
+    (S.fills || []).forEach(function (f) { (P.fills || (P.fills = [])).push({ r: f.r.map(function (r) { return r.map(function (p) { return [p[0] + dx, p[1] + dy]; }); }), ly: f.ly, col: f.col }); });
     S.texts.forEach(function (t) { P.texts.push(Object.assign({}, t, { x: t.x + dx, y: t.y + dy })); });
   }
   function layoutFlare(T, ox, oy, P) {
