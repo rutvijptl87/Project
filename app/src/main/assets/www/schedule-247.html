@@ -289,7 +289,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
   // from the office drawing office foundation drawing: layer colour + lineweight, text style fonts, entity colours, text heights (mm at plot)
   var LAYER_PROPS = { "Schedule Border": [60, -3], "Schedule Line": [60, -3], "Lables": [4, -3], "Schedule Header": [4, -3], "text sh.": [3, -3],
     "N-SHCE-BOX-BORDER": [211, 13], "TITLE": [7, 9], "N-TEXT": [3, 13],
-    "Link": [4, 20], "Reinforcement": [4, 20], "COLUMN": [6, -3], "DIM-STRUCTURAL": [1, 9], "tex1": [4, -3] };
+    "Link": [4, 20], "Reinforcement": [4, 20], "COLUMN": [6, -3], "FOOTING_CC": [10, -3], "LINKS_ASC": [22, -3], "BEAM SECTION_ASC": [10, -3], "beam": [2, -3], "DIM-STRUCTURAL": [1, 9], "tex1": [4, -3] };
   var FONTS = { "SC-FTG1": "SANSS___.TTF", "SC-FGT2": "SANSS___.TTF", "SC-COL1": "swissl.ttf", "SC-COL2": "swissl.ttf", "ROMAND": "romand.shx", "RS": "romans.shx", "RO": "romans.shx",
     "SANSSERIF": "SANSS___.TTF", "ARIAL": "arial.ttf", "ROMANS": "romans.shx", "STANDARD": "txt" };
   var LOOK = {
@@ -823,7 +823,7 @@ select,.txt{width:100%;height:44px;border:1.5px solid var(--rule);background:var
     zz(faceL(yTop), W + F, yTop); if (below) zz(faceL(yLow), W, yLow);
     // beam stubs with breaks, both sides
     var bl = faceL(H), br = W + F, xL0 = bl - 360, xR1 = br + 830;
-    ln(xL0, soff, bl, soff, "beam"); ln(xL0, H, bl, H, "beam"); ln(br, soff, xR1, soff, "beam"); ln(br, H, xR1, H, "beam");
+    ln(xL0, soff, bl, soff, "beam", 2); ln(xL0, H, bl, H, "beam", 2); ln(br, soff, xR1, soff, "beam", 2); ln(br, H, xR1, H, "beam", 2);
     [xL0, xR1].forEach(function (xb) { var a = 0.8 * k; pl([[xb, H + 115], [xb, (H + soff) / 2 + a], [xb + a, (H + soff) / 2 + a / 2], [xb - a, (H + soff) / 2 - a / 2], [xb, (H + soff) / 2 - a], [xb, soff - 160]], false, "beam"); });
     function lvl(x, y, l1) { var a = 1.6 * k; pl([[x, y], [x - a * 0.35, y + a], [x + 10 * k, y + a]], false, Ly.txt); tx(l1, x + 1.0 * k, y + a + 1.6 * k, 3.0, "L"); tx("LVL.", x + 3.2 * k, y + a - 1.6 * k, 3.0, "L"); }
     var xLvl = W + Math.max(F, 0) + 350;
