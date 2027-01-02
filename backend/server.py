@@ -5363,6 +5363,35 @@ async def dashboard_stats():
     }
 
 
+async def _revenue_amount_lookup():
+    """Return a function payment -> revenue amount for the revenue chart and statement.
+
+    Payments auto-recorded from a Tax Invoice hold the client payable
+    (base + GST - TDS). Revenue counts the base value only: GST is excluded,
+    and TDS the client deducted is still counted (it is the firm's income).
+    Such payments carry taxable_amount; older ones without it are converted
+    with their invoice's base/payable ratio. Manual payments are unchanged."""
+    ratios: dict = {}
+    for inv in await db.invoices.find({"type": "tax"}, {"_id": 0}).to_list(100000):
+        no = inv.get("invoice_no")
+        if not no:
+            continue
+        amt = _compute_invoice_amounts(inv)
+        if amt["payable"] > 0:
+            ratios[no] = amt["base"] / amt["payable"]
+
+    def revenue(p: dict) -> float:
+        amount = float(p.get("amount") or 0)
+        if not p.get("invoice_no"):
+            return amount
+        if p.get("taxable_amount") is not None:
+            return float(p.get("taxable_amount") or 0)
+        r = ratios.get(p.get("invoice_no"))
+        return round(amount * r, 2) if r else amount
+
+    return revenue
+
+
 @api_router.get("/dashboard/monthly-revenue")
 async def dashboard_monthly_revenue(months: int = 12):
     _deny_engineer()
@@ -5399,9 +5428,10 @@ async def dashboard_monthly_revenue(months: int = 12):
         b["total"] = round(b["project_amount"] + b["audit_amount"] + b["other_amount"], 2)
         b["count"] += 1
 
-    project_pays = await db.payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
+    revenue_of = await _revenue_amount_lookup()
+    project_pays = await db.payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1, "invoice_no": 1, "taxable_amount": 1}).to_list(100000)
     for p in project_pays:
-        add(p.get("payment_date"), p.get("amount", 0), "project_amount")
+        add(p.get("payment_date"), revenue_of(p), "project_amount")
 
     audit_pays = await db.audit_payments.find({}, {"_id": 0, "amount": 1, "payment_date": 1}).to_list(100000)
     for p in audit_pays:
@@ -5459,15 +5489,17 @@ async def revenue_statement_excel(from_month: str, to_month: str):
     projects = {p["id"]: p for p in await db.projects.find({}, {"_id": 0, "id": 1, "project_code": 1, "job_no": 1, "name": 1, "client_name": 1}).to_list(100000)}
     audits = {a["id"]: a for a in await db.audits.find({}, {"_id": 0, "id": 1, "audit_code": 1, "name": 1, "client_name": 1, "title": 1}).to_list(100000)}
 
+    revenue_of = await _revenue_amount_lookup()
     for p in await db.payments.find({}, {"_id": 0}).to_list(100000):
         k, d = bucket_of(p.get("payment_date"))
         if k not in months:
             continue
         pr = projects.get(p.get("project_id"), {})
-        months[k]["project"] += float(p.get("amount") or 0)
+        rev = revenue_of(p)
+        months[k]["project"] += rev
         months[k]["count"] += 1
         months[k]["rows"].append((d, "Project", dash(pr.get("job_no") or pr.get("project_code") or p.get("project_code")), dash(pr.get("name")),
-                                  dash(pr.get("client_name")), dash(p.get("invoice_no")), dash(p.get("notes")), float(p.get("amount") or 0)))
+                                  dash(pr.get("client_name")), dash(p.get("invoice_no")), dash(p.get("notes")), rev))
     for p in await db.audit_payments.find({}, {"_id": 0}).to_list(100000):
         k, d = bucket_of(p.get("payment_date"))
         if k not in months:
